@@ -90,14 +90,6 @@ class CRUDSalesOrder(
         order_id: uuid.UUID,
         lines: Sequence[SalesOrderLineUpdateSchema],
     ) -> None:
-        """
-        Синхронизация состава строк спецификации:
-        - строка с существующим id → обновление полей;
-        - строка без id (или с чужим id) → создание;
-        - строки, отсутствующие во входящем списке → удаление.
-
-        Поля присваиваются явно (без model_dump/setattr) для strict-типизации.
-        """
         stmt = select(SalesOrderLineModel).where(
             SalesOrderLineModel.order_id == order_id
         )
@@ -106,7 +98,9 @@ class CRUDSalesOrder(
         }
 
         kept_ids: set[uuid.UUID] = set()
+        new_lines_to_add: list[SalesOrderLineModel] = []
 
+        # 1. Обновляем существующие и готовим новые
         for line_data in lines:
             existing: SalesOrderLineModel | None = (
                 existing_lines.get(line_data.id)
@@ -123,23 +117,30 @@ class CRUDSalesOrder(
                 existing.vat_rate_percent = line_data.vat_rate_percent
                 kept_ids.add(existing.id)
             else:
-                new_line = SalesOrderLineModel(
-                    order_id=order_id,
-                    line_no=line_data.line_no,
-                    goods_id=line_data.goods_id,
-                    quantity=line_data.quantity,
-                    price_with_vat=line_data.price_with_vat,
-                    discount_percent=line_data.discount_percent,
-                    vat_rate_percent=line_data.vat_rate_percent,
+                new_lines_to_add.append(
+                    SalesOrderLineModel(
+                        order_id=order_id,
+                        line_no=line_data.line_no,
+                        goods_id=line_data.goods_id,
+                        quantity=line_data.quantity,
+                        price_with_vat=line_data.price_with_vat,
+                        discount_percent=line_data.discount_percent,
+                        vat_rate_percent=line_data.vat_rate_percent,
+                    )
                 )
-                db.add(new_line)
 
+        # 2. Удаляем лишние (СНАЧАЛА УДАЛЯЕМ)
         for line_id, line in existing_lines.items():
             if line_id not in kept_ids:
                 await db.delete(line)
 
-        await db.flush()
+        await db.flush()  # Фиксируем удаление в БД, чтобы освободить line_no
 
+        # 3. Добавляем новые (ПОСЛЕ УДАЛЕНИЯ)
+        for new_line in new_lines_to_add:
+            db.add(new_line)
+
+        await db.flush()
     # ==================================================================
     # СПИСОК (ТЗ §2.6 — RLS-семантика) + СОРТИРОВКА + ФИЛЬТРЫ (SQL-уровень)
     # ==================================================================
@@ -508,7 +509,8 @@ class CRUDSalesOrder(
             model.deleted_at.is_(None),
             or_(
                 model.editing_by_user_id.is_(None),  # свободно
-                model.editing_since < cutoff,        # истекло
+                model.editing_by_user_id == user_id, # ✅ ЭТОТ ЖЕ пользователь
+                model.editing_since < cutoff,        # истекло время
             ),
         ]
         if not is_superadmin:

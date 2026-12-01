@@ -14,6 +14,10 @@ from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.sales.goods.models import SalesGoodsModel
 from app.core.notes.models import NotesModel
 from app.core.doctypes.models import DoctypeModel
+from app.modules.business_partners.companies.models import BpCompanyModel
+from app.modules.sales.regions.models import SalesRegionModel
+from app.modules.sales.orders.models import SalesOrderModel
+
 
 
 logger = logging.getLogger(__name__)
@@ -24,10 +28,13 @@ _MODEL_NAME_FIELD: dict[str, tuple[type, str]] = {
     "user": (UserModel, "name"),
     "role": (RoleModel, "name"),
     "tenant": (TenantModel, "name"),
+    "company": (BpCompanyModel, "name"),  
+    "region": (SalesRegionModel, "name"),   
     "warehouse": (InvWarehouseModel, "name"),
     "goods": (SalesGoodsModel, "name"),
     "note": (NotesModel, "title"),
     "doctype": (DoctypeModel, "doctype_name"),
+    "sales_order": (SalesOrderModel, "doc_number"),
 }
 
 async def get_user_emails(db: AsyncSession, user_ids: list[UUID]) -> list[str]:

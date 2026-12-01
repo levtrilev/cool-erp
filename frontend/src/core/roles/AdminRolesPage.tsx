@@ -184,14 +184,20 @@ export function AdminRolesPage() {
         onSuccess: async () => {
           toast({ title: "Удалено", description: "Роль успешно удалена" });
           queryClient.invalidateQueries({ queryKey: ["roles"] });
-          await refetch(); // Правило №25
+          await refetch();
           setDeleteRoleId(null);
         },
-        onError: () => {
+        onError: (error: any) => {
+          // ✅ Достаем текст ошибки из ответа бэкенда
+          const errorMessage =
+            error?.response?.data?.detail ||
+            error?.message ||
+            "Не удалось удалить роль";
+
           toast({
             variant: "destructive",
-            title: "Ошибка",
-            description: "Не удалось удалить роль",
+            title: "Ошибка удаления",
+            description: errorMessage,
           });
         },
       },

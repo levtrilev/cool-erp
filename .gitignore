@@ -1,7 +1,6 @@
 # ==========================================
 # Системные файлы операционных систем и IDE
 # ==========================================
-# Windows
 Thumbs.db
 Desktop.ini
 $RECYCLE.BIN/
@@ -24,7 +23,6 @@ $RECYCLE.BIN/
 # ==========================================
 # Бэкенд (Python / FastAPI)
 # ==========================================
-# Кэш компиляции Python
 **/__pycache__/
 *.py[cod]
 *$py.class
@@ -49,17 +47,33 @@ backend/venv/
 # Логи бэкенда
 *.log
 backend/*.log
+backend/requirements_bak.txt
+*.bak
 
-# Конфиденциальные данные (Файлы окружения)
-# ВАЖНО: backend/.env содержит пароли и ключи, его нельзя пушить в Git!
+# ==========================================
+# Секреты и окружение (КРИТИЧНО!)
+# ==========================================
 backend/.env
 .env
 .env.local
 .env.*.local
+# Шаблон — БЕЗ секретов, коммитим
+!.env.example
 
-# Бэкапы и временные файлы разработки
-backend/requirements_bak.txt
-*.bak
+# Ключи и сертификаты
+*.pem
+*.key
+*.crt
+*.p12
+secrets/
+# Certbot (сертификаты и приватные ключи)
+docker/certbot/conf/
+docker/certbot/www/
+
+# Дампы БД (содержат персональные данные)
+backend/init.sql
+*.sql
+!schema.sql
 
 # ==========================================
 # Фронтенд (Node.js / React / Vite)
@@ -79,20 +93,37 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Сгенерированная OpenAPI-спецификация
-frontend/openapi.json
-
 # Кэш сборщиков и TypeScript
 .npm/
 .eslintcache
 frontend/.tsbuildinfo
 
-# сгенерированный по OpenAPI код фронтенда
-# РЕКОМЕНДАЦИЯ: Если папка frontend/src/api/generated полностью создается 
-frontend/src/api/generated/
+
+# ⚠️ ВАЖНО: openapi.json и src/api/generated/ КОММИТИМ
+# (нужны для Docker-сборки)
+# Поэтому НЕ добавляем их сюда!
+frontend/openapi.json         
+frontend/src/api/generated/   
 
 # ==========================================
-# Инструменты анализа кода (Graphify)
+# Docker (локальные данные и кэш)
+# ==========================================
+# ВАЖНО: docker-compose.yml, Dockerfile, nginx.conf, entrypoint.sh
+# НЕ должны попасть сюда — они коммитятся!
+postgres_data/
+docker-compose.override.yml
+.docker/
+*.tar
+*.tar.gz
+
+# Игнорируем все сгенерированные скрипты
+docker/*.bat
+# Но оставляем 00_help.bat и сам генератор
+!docker/00_help.bat
+!docker/create_bats.py
+
+# ==========================================
+# Инструменты анализа кода
 # ==========================================
 # Граф знаний и отчеты (генерируются локально)
 graphify-out/

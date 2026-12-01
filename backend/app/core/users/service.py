@@ -41,9 +41,8 @@ class UserService:
 
         # 1. Создаём
         new_user = await crud_user.register_new_user(db, user_in=user_in)
-   
 
-        # 2. Аудит создания
+        # 2. Аудит создания (tenant_id — UUID, не строка!)
         await audit_service.log_data_create(
             db,
             tenant_id=new_user.tenant_id,
@@ -54,14 +53,13 @@ class UserService:
             changes={
                 "name": new_user.name,
                 "email": new_user.email,
-                "tenant_id": str(new_user.tenant_id),
+                "tenant_id": new_user.tenant_id,  # ✅ UUID
                 "is_admin": new_user.is_admin,
                 "is_superadmin": new_user.is_superadmin,
             },
         )
 
         await db.commit()
-        # ✅ Загружаем пользователя заново (вместо refresh)
         new_user = await crud_user.get(db, id=new_user.id)
         if new_user is None:
             raise ValueError("Пользователь не найден после создания")
@@ -100,11 +98,11 @@ class UserService:
         if user_changes.role_ids is not None and not current_session.is_admin and not current_session.is_superadmin:
             raise PermissionError("Назначение ролей доступно только администратору или суперадмину")
 
-        # 2. Собираем old_values ДО update
-        old_values: dict[str, uuid.UUID | str | bool | None] = {}
-        for field in UserUpdateSchema.model_fields:
-            if field in user_changes.model_dump(exclude_unset=True):
-                old_values[field] = getattr(db_user, field, None)
+        # 2. Собираем old_values ДО update (только по изменяемым полям!)
+        dump = user_changes.model_dump(exclude_unset=True)
+        old_values: dict[str, Any] = {}
+        for field in dump:
+            old_values[field] = getattr(db_user, field, None)
 
         # 3. Обновляем через CRUD
         updated_user, trigger_logout = await crud_user.update_user(
@@ -207,7 +205,7 @@ class UserService:
             changes={
                 "name": new_user.name,
                 "email": new_user.email,
-                "tenant_id": str(new_user.tenant_id),
+                "tenant_id": new_user.tenant_id,  # ✅ UUID
                 "is_new_tenant": is_new_tenant,
             },
         )

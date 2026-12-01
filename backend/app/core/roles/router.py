@@ -1,5 +1,6 @@
 """backend/app/core/roles/router.py"""
 
+import copy
 import logging
 import uuid
 from typing import Any
@@ -28,7 +29,7 @@ router = APIRouter(prefix="/roles", tags=["Roles"])
 # ==================================================================
 # СПИСОК РОЛЕЙ
 # ==================================================================
-@router.get("/", response_model=ApiResponse[PaginatedResponse[RoleResponseSchema]])
+@router.get("/", operation_id="getRolesRolesGet", response_model=ApiResponse[PaginatedResponse[RoleResponseSchema]])
 async def get_roles(
     db: DBSession,
     session: CurrentUser,
@@ -64,7 +65,7 @@ async def get_roles(
 # ==================================================================
 # ОДНА РОЛЬ
 # ==================================================================
-@router.get("/{role_id}", response_model=ApiResponse[RoleResponseSchema])
+@router.get("/{role_id}", operation_id="getRoleRolesRoleIdGet", response_model=ApiResponse[RoleResponseSchema])
 async def get_role(
     role_id: uuid.UUID,
     db: DBSession,
@@ -94,7 +95,7 @@ async def get_role(
 # ==================================================================
 # СОЗДАНИЕ РОЛИ (аудит в роутере — как goods)
 # ==================================================================
-@router.post("/", response_model=ApiResponse[RoleResponseSchema], status_code=201)
+@router.post("/", operation_id="createRoleRolesPost", response_model=ApiResponse[RoleResponseSchema], status_code=201)
 async def create_role(
     data: RoleCreateSchema,
     db: DBSession,
@@ -145,7 +146,7 @@ async def create_role(
 # ==================================================================
 # ОБНОВЛЕНИЕ РОЛИ (аудит в роутере — как goods)
 # ==================================================================
-@router.put("/{role_id}", response_model=ApiResponse[RoleResponseSchema])
+@router.put("/{role_id}", operation_id="updateRoleRolesRoleIdPut", response_model=ApiResponse[RoleResponseSchema])
 async def update_role(
     role_id: uuid.UUID,
     data: RoleUpdateSchema,
@@ -169,32 +170,24 @@ async def update_role(
 
     old_values: dict[str, Any] = {}
     dump = data.model_dump(exclude_unset=True)
+    scalar_fields = {"name", "description", "tenant_id"}
     for field in RoleUpdateSchema.model_fields:
-        if field in dump:
+        if field in dump and field in scalar_fields:
             old_values[field] = getattr(role_before, field, None)
 
     old_values["user_ids"] = (
-        [u.id for u in role_before.users] if role_before.users else []
+        copy.deepcopy([u.id for u in role_before.users]) if role_before.users else []
     )
-    old_values["section_ids"] = role_before.section_ids or []
+    old_values["section_ids"] = copy.deepcopy(role_before.section_ids or [])
 
     old_perms_stmt = select(PermissionModel).where(PermissionModel.role_id == role_id)
     old_perms_result = await db.execute(old_perms_stmt)
     old_perms = list(old_perms_result.scalars().all())
 
-    new_perms = dump.get("permissions", [])
-    
-    # ✅ Вызываем метод из сервиса
-    old_perm_str, new_perm_str = role_service.format_permissions_for_audit(
-        old_perms, new_perms
-    )
+    # ✅ передаем модели
+    old_values["permissions"] = old_perms
 
-    if old_perm_str:
-        old_values["permissions"] = old_perm_str
-        dump["permissions"] = new_perm_str
-    else:
-        old_values.pop("permissions", None)
-        dump.pop("permissions", None)
+
 
     try:
         role = await crud_role.update(
@@ -240,7 +233,7 @@ async def update_role(
 # ==================================================================
 # УДАЛЕНИЕ РОЛИ (аудит В СЕРВИСЕ)
 # ==================================================================
-@router.delete("/{role_id}", response_model=ApiResponse[RoleResponseSchema])
+@router.delete("/{role_id}", operation_id="deleteRoleRolesRoleIdDelete", response_model=ApiResponse[RoleResponseSchema])
 async def delete_role(
     role_id: uuid.UUID,
     db: DBSession,
@@ -276,7 +269,7 @@ async def delete_role(
 # ==================================================================
 # АГРЕГИРОВАННОЕ СОХРАНЕНИЕ РОЛИ (аудит в роутере — как goods)
 # ==================================================================
-@router.post("/save", response_model=ApiResponse[RoleResponseSchema], status_code=201)
+@router.post("/save", operation_id="saveRoleRolesSavePost", response_model=ApiResponse[RoleResponseSchema], status_code=201)
 async def save_role(
     data: RoleSaveSchema,
     db: DBSession,
@@ -300,14 +293,19 @@ async def save_role(
             is_superadmin=is_superadmin,
         )
         if role_before is not None:
+            # ✅ Копируем только скалярные поля (UUID, строки, числа).
+            # Поля-relationship (users, permissions, section_ids) обрабатываем отдельно ниже.
+            scalar_fields = {"name", "description", "tenant_id"}  # поля схемы, которые скалярные
             for field in RoleSaveSchema.model_fields:
-                if field in dump:
+                if field in dump and field in scalar_fields:
                     old_values[field] = getattr(role_before, field, None)
 
             old_values["user_ids"] = (
-                [u.id for u in role_before.users] if role_before.users else []
+                copy.deepcopy([u.id for u in role_before.users])
+                if role_before.users
+                else []
             )
-            old_values["section_ids"] = role_before.section_ids or []
+            old_values["section_ids"] = copy.deepcopy(role_before.section_ids or [])
 
             old_perms_stmt = select(PermissionModel).where(
                 PermissionModel.role_id == role_id
@@ -315,21 +313,23 @@ async def save_role(
             old_perms_result = await db.execute(old_perms_stmt)
             old_perms = list(old_perms_result.scalars().all())
 
-            new_perms = dump.get("permissions", [])
-            
-            # ✅ Вызываем метод из сервиса
-            old_perm_str, new_perm_str = role_service.format_permissions_for_audit(
-                old_perms, new_perms
-            )
-
-            if old_perm_str:
-                old_values["permissions"] = old_perm_str
-                dump["permissions"] = new_perm_str
-            else:
-                old_values.pop("permissions", None)
-                dump.pop("permissions", None)
+            # ✅ Для аудита: old — модели, new — словари из dump (dump не трогаем!)
+            old_values["permissions"] = [
+    {
+        "doctype": p.doctype,
+        "doctype_name": p.doctype_name or p.doctype,
+        "full_access": p.full_access,
+        "author": p.author,
+        "reader": p.reader,
+        "editor": p.editor,
+        "can_delete": p.can_delete,
+    }
+    for p in old_perms
+]
+            # dump["permissions"] оставляем как есть
 
     try:
+        # ✅ Явно указываем тип, чтобы Pylance знал, что это RoleModel
         role = await role_service.save_role(
             db,
             data=data,

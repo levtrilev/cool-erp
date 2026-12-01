@@ -51,6 +51,7 @@ class NoteService:
             changes=obj_in.model_dump(mode="json"),
         )
 
+        # ⚠️ НЕ коммитим здесь — коммит в роутере
         return note
 
     async def update(
@@ -71,9 +72,8 @@ class NoteService:
         
         if note_before is not None:
             dump = obj_in.model_dump(exclude_unset=True)
-            for field in NoteUpdateSchema.model_fields:
-                if field in dump:
-                    old_values[field] = getattr(note_before, field, None)
+            for field in dump:  # ✅ идем по dump, а не по model_fields
+                old_values[field] = getattr(note_before, field, None)
 
         # ✅ Сохраняем с проверкой версии и блокировки
         note = await crud_note.save_with_version(
@@ -98,6 +98,7 @@ class NoteService:
             new_values=obj_in.model_dump(exclude_unset=True),
         )
 
+        # ⚠️ НЕ коммитим здесь — коммит в роутере
         return note
 
     async def delete(

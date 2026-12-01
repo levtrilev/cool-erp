@@ -34,6 +34,7 @@ router = APIRouter(prefix="/sales/goods", tags=["Sales: goods"])
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[SalesGoodsResponseSchema]],
+    operation_id="listGoodsSalesGoodsGet",
 )
 async def list_goods(
     db: DBSession,
@@ -77,6 +78,7 @@ async def list_goods(
 @router.post(
     "/",
     response_model=ApiResponse[SalesGoodsResponseSchema],
+    operation_id="createGoodsSalesGoodsPost",
 )
 async def create_goods(
     data: SalesGoodsCreateSchema,
@@ -127,6 +129,7 @@ async def create_goods(
 @router.put(
     "/{goods_id}",
     response_model=ApiResponse[SalesGoodsResponseSchema],
+    operation_id="updateGoodsSalesGoodsGoodsIdPut",
 )
 async def update_goods(
     goods_id: uuid.UUID,
@@ -198,6 +201,7 @@ async def update_goods(
 @router.delete(
     "/{goods_id}",
     response_model=ApiResponse[SalesGoodsResponseSchema],
+    operation_id="deleteGoodsSalesGoodsGoodsIdDelete",
 )
 async def delete_goods(
     goods_id: uuid.UUID,
@@ -240,6 +244,7 @@ async def delete_goods(
 @router.post(
     "/{goods_id}/lock",
     response_model=ApiResponse[SalesGoodsResponseSchema],
+    operation_id="acquireGoodsLockSalesGoodsGoodsIdLockPost",
 )
 async def acquire_goods_lock(
     goods_id: uuid.UUID,
@@ -283,6 +288,7 @@ async def acquire_goods_lock(
 @router.delete(
     "/{goods_id}/lock",
     response_model=ApiResponse[SalesGoodsResponseSchema],
+    operation_id="releaseGoodsLockSalesGoodsGoodsIdLockDelete",
 )
 async def release_goods_lock(
     goods_id: uuid.UUID,

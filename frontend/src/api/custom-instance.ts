@@ -6,7 +6,12 @@ import type {
 } from "axios";
 
 export const AXIOS_INSTANCE = axios.create({
-  baseURL: "http://localhost:8000",
+  // В Docker: запросы идут на /api/v1/... (относительно домена).
+  // Nginx проксирует всё, что начинается с /api/, на backend:8000.
+  // В локальной разработке: напрямую на бэкенд.
+  baseURL: import.meta.env.VITE_API_URL 
+  ? "" // В Docker: пустая строка, путь уже содержит /api/v1/
+  : "http://localhost:8000", // Локально: напрямую на бэкенд
   headers: {
     "Content-Type": "application/json",
   },

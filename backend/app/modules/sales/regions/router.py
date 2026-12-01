@@ -41,6 +41,7 @@ router = APIRouter(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[SalesRegionResponseSchema]],
+    operation_id="listRegionsSalesRegionsGet",
 )
 async def list_regions(
     db: DBSession,
@@ -82,6 +83,7 @@ async def list_regions(
 @router.post(
     "/",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="createRegionSalesRegionsPost",
 )
 async def create_region(
     data: SalesRegionCreateSchema,
@@ -124,6 +126,7 @@ async def create_region(
 @router.get(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="getRegionSalesRegionsRegionIdGet",
 )
 async def get_region(
     region_id: uuid.UUID,
@@ -157,6 +160,7 @@ async def get_region(
 @router.put(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="updateRegionSalesRegionsRegionIdPut",
 )
 async def update_region(
     region_id: uuid.UUID,
@@ -279,6 +283,7 @@ async def update_region(
 @router.delete(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="deleteRegionSalesRegionsRegionIdDelete",
 )
 async def delete_region(
     region_id: uuid.UUID,
@@ -338,6 +343,7 @@ async def delete_region(
 @router.post(
     "/{region_id}/lock",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="acquireRegionLockSalesRegionsRegionIdLockPost",
 )
 async def acquire_region_lock(
     region_id: uuid.UUID,
@@ -393,6 +399,7 @@ async def acquire_region_lock(
 @router.delete(
     "/{region_id}/lock",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="releaseRegionLockSalesRegionsRegionIdLockDelete",
 )
 async def release_region_lock(
     region_id: uuid.UUID,

@@ -8,11 +8,12 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ReferenceSelect, type ReferenceItem } from "@/lib/reusable/ReferenceSelect";
 import { readUsersUsersGet } from "@/api/generated/users/users";
-import { useListAccessAuditApiV1AuditAccessGet } from "@/api/generated/audit-access-logs/audit-access-logs";
+import { useListAccessAudit } from "@/api/generated/audit-access-logs/audit-access-logs";
 import { User, X, CalendarIcon, Settings2, Search, LogIn, LogOut, ShieldAlert } from "lucide-react";
 import { AuditPagination } from "./AuditPagination";
 import { AuditHeader } from "./AuditHeader";
 import React from "react";
+import { AXIOS_INSTANCE } from "@/api/custom-instance";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface AuditAccessTabProps {
@@ -37,7 +38,7 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
     const [isExporting, setIsExporting] = useState(false);
     const exportRef = useRef(false); // ✅ Мгновенный флаг
 
-    const { data, isLoading, isFetching, refetch } = useListAccessAuditApiV1AuditAccessGet(
+    const { data, isLoading, isFetching, refetch } = useListAccessAudit(
         {
             skip,
             limit: pageSize,
@@ -60,36 +61,34 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
         if (statusFilter) params.append("status", statusFilter);
         if (startDate) params.append("start_date", startDate);
         if (endDate) params.append("end_date", endDate);
-        if (exportRef.current) return; // ✅ Если уже качаем — выходим
+
+        if (exportRef.current) return;
         exportRef.current = true;
         setIsExporting(true);
 
         try {
-            const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8000";
-            const response = await fetch(`${baseUrl}/api/v1/audit/export/access?${params.toString()}`, {
-                credentials: "include",
+            // ✅ Убрали хардкод и используем настроенный инстанс
+            const url = `/api/v1/audit/export/access?${params.toString()}`;
+            const response = await AXIOS_INSTANCE.get(url, {
+                responseType: "blob",
             });
 
-            if (!response.ok) {
-                alert("Ошибка при экспорте данных");
-                return;
-            }
-
-            const blob = await response.blob();
-            const url = window.URL.createObjectURL(blob);
+            // Скачиваем файл
+            const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
+            const downloadUrl = window.URL.createObjectURL(blob);
             const a = document.createElement("a");
-            a.href = url;
+            a.href = downloadUrl;
             a.download = `access_audit_${new Date().toISOString().slice(0, 10)}.csv`;
             document.body.appendChild(a);
             a.click();
             a.remove();
-            window.URL.revokeObjectURL(url);
+            window.URL.revokeObjectURL(downloadUrl);
         } catch (error) {
             console.error("Ошибка экспорта:", error);
             alert("Не удалось скачать файл");
         } finally {
             exportRef.current = false;
-            setIsExporting(false); // ✅ Снимаем блокировку в конце
+            setIsExporting(false);
         }
     };
 

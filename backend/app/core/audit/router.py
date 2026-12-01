@@ -4,7 +4,7 @@ import csv
 import logging
 from datetime import datetime, time, timedelta
 from io import StringIO
-from typing import Any, AsyncIterator, cast, Tuple
+from typing import Any, AsyncIterator
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -20,7 +20,7 @@ from app.core.users.models import UserModel as User
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1/audit", tags=["Audit: access logs"])
+router = APIRouter(prefix="/audit", tags=["Audit: access logs"])
 
 
 # ==================================================================
@@ -79,32 +79,6 @@ def _normalize_end_date(end_date: datetime) -> datetime:
     return end_date
 
 
-def _format_changes_for_csv(changes: dict[str, Any] | None) -> Tuple[str, str]:
-    """Разделяет изменения на 'Было' и 'Стало' для CSV."""
-    if not changes:
-        return "", ""
-
-    old_lines: list[str] = []
-    new_lines: list[str] = []
-
-    for field, val in changes.items():
-        if isinstance(val, dict):
-            val_dict = cast(dict[str, Any], val)
-            old_val = val_dict.get("old")
-            new_val = val_dict.get("new")
-
-            # ✅ None / "" → пустая строка в CSV (Excel-ячейка остаётся пустой)
-            old_str = str(old_val) if old_val not in (None, "") else ""
-            new_str = str(new_val) if new_val not in (None, "") else ""
-
-            old_lines.append(f"{field}: {old_str}" if old_str else f"{field}: ")
-            new_lines.append(f"{field}: {new_str}" if new_str else f"{field}: ")
-        else:
-            val_str = str(val) if val not in (None, "") else ""
-            old_lines.append(f"{field}: {val_str}" if val_str else f"{field}:")
-
-    return "\n".join(old_lines), "\n".join(new_lines)
-
 
 def _build_audit_filter_conditions(
     *,
@@ -151,24 +125,92 @@ def _get_ru_entity_type(entity_type: str) -> str:
         "role": "Роли",
         "goods": "Товары",
         "warehouse": "Склады",
+        "company": "Компании",  
+        "region": "Регионы",  
+        "sales_order": "Заказы",     
         "tenant": "Организации",
         "doctype": "Типы документов",
+        "sales_item_type": "Типы номенклатуры",
+        "domain": "Домены", 
+
+
     }
     return names.get(entity_type, entity_type)
 
+
+def _iter_changes_for_csv(changes: dict[str, Any] | None) -> list[tuple[str, str, str]]:
+    """Разбирает changes и возвращает список кортежей (Поле, Было, Стало)."""
+    if not changes:
+        return [("", "", "")]
+
+    rows: list[tuple[str, str, str]] = []
+    for field, val in changes.items():
+        if isinstance(val, dict):
+            val_dict: dict[str, Any] = val
+            old_val: str = str(val_dict.get("old") or "")
+            new_val: str = str(val_dict.get("new") or "")
+
+            # ✅ Если это поле с переносами или любое другое, где есть маркеры
+            if field == "Спецификация" or "\n" in old_val or "\n" in new_val or "[Удалено]" in old_val or "[Добавлено]" in new_val:
+                # Разбиваем на строки, даже если переноса нет (для полномочий)
+                old_lines: list[str] = old_val.split("\n") if old_val else []
+                new_lines: list[str] = new_val.split("\n") if new_val else []
+
+                # 1. Выводим УДАЛЕНИЯ (только из old_lines)
+                for line in old_lines:
+                    if line.startswith("[Удалено]"):
+                        rows.append((str(field), str(line), ""))
+
+                # 2. Выводим ДОБАВЛЕНИЯ (только из new_lines)
+                for line in new_lines:
+                    if line.startswith("[Добавлено]"):
+                        rows.append((str(field), "", str(line)))
+
+                # 3. Выводим ИЗМЕНЕНИЯ (без маркеров)
+                def get_name(line: str) -> str:
+                    clean = line.replace("[Удалено] ", "").replace("[Добавлено] ", "").strip()
+                    return clean.split(" (")[0]
+
+                old_changes = [l for l in old_lines if not l.startswith("[Удалено]")]
+                new_changes = [l for l in new_lines if not l.startswith("[Добавлено]")]
+
+                old_map: dict[str, str] = {get_name(l): l for l in old_changes}
+                new_map: dict[str, str] = {get_name(l): l for l in new_changes}
+
+                all_names = list(old_map.keys())
+                for n in new_map.keys():
+                    if n not in all_names:
+                        all_names.append(n)
+
+                for name in all_names:
+                    o_line = old_map.get(name)
+                    n_line = new_map.get(name)
+                    if o_line and n_line:
+                        rows.append((str(field), str(o_line), str(n_line)))
+                    elif o_line:
+                        rows.append((str(field), str(o_line), ""))
+                    elif n_line:
+                        rows.append((str(field), "", str(n_line)))
+            else:
+                # Обычные поля (без маркеров и переносов)
+                rows.append((str(field), str(old_val), str(new_val)))
+        else:
+            rows.append((str(field), str(val), ""))
+    return rows
 
 async def _stream_csv(
     db: AsyncSession,
     filter_conditions: list[ColumnElement[bool]],
     user_emails: dict[UUID, str],
 ) -> AsyncIterator[str]:
-    """Генерирует CSV построчно с колонками Было и Стало."""
+    """Генерирует CSV построчно с колонками Поле, Было, Стало."""
     # Заголовок + BOM
     header_buffer = StringIO()
     header_buffer.write("\ufeff")
     header_writer = csv.writer(header_buffer, delimiter=";")
+    # ✅ Добавили колонку "Поле"
     header_writer.writerow(
-        ["Дата", "Пользователь", "Тип сущности", "Название объекта", "Действие", "Было", "Стало"]
+        ["Дата", "Пользователь", "Тип сущности", "Название объекта", "Действие", "Поле", "Было", "Стало"]
     )
     yield header_buffer.getvalue()
 
@@ -181,27 +223,31 @@ async def _stream_csv(
 
     result = await db.stream(base_stmt)
     async for item in result.scalars():
-        # ✅ Переводим тип сущности на русский
         entity_type_name = _get_ru_entity_type(item.entity_type)
         entity_name = item.entity_name or str(item.entity_id)
+        user_email = (user_emails.get(item.user_id) if item.user_id else None) or "Система"
+        created_at = item.created_at.strftime("%d.%m.%Y %H:%M:%S")
 
-        # ✅ Получаем строки для Было и Стало
-        old_text, new_text = _format_changes_for_csv(item.changes)
+        # ✅ Разбиваем изменения на строки
+        change_rows: list[tuple[str, str, str]] = _iter_changes_for_csv(item.changes)
 
-        row_buffer = StringIO()
-        row_writer = csv.writer(row_buffer, delimiter=";")
-        row_writer.writerow(
-            [
-                item.created_at.strftime("%d.%m.%Y %H:%M:%S"),
-                (user_emails.get(item.user_id) if item.user_id else None) or "Система",
-                entity_type_name,  # ✅ Используем русское название
-                entity_name,
-                item.action,
-                old_text,
-                new_text,
-            ]
-        )
-        yield row_buffer.getvalue()
+        # ✅ Для каждого изменения выводим ОТДЕЛЬНУЮ строку в Excel
+        for field, old_text, new_text in change_rows:
+            row_buffer = StringIO()
+            row_writer = csv.writer(row_buffer, delimiter=";")
+            row_writer.writerow(
+                [
+                    created_at,      # ✅ Дата повторяется
+                    user_email,      # ✅ Пользователь повторяется
+                    entity_type_name,# ✅ Тип повторяется
+                    entity_name,     # ✅ Объект повторяется
+                    item.action,     # ✅ Действие повторяется
+                    field,           # ✅ Поле
+                    old_text,        # ✅ Было
+                    new_text,        # ✅ Стало
+                ]
+            )
+            yield row_buffer.getvalue()
 
 
 # ==================================================================
@@ -210,6 +256,7 @@ async def _stream_csv(
 @router.get(
     "/access",
     response_model=ApiResponse[PaginatedResponse[AuditAccessRead]],
+    operation_id="listAccessAudit",          # ✅ фиксированное имя    
 )
 async def list_access_audit(
     session: CurrentUser,
@@ -311,6 +358,7 @@ async def list_access_audit(
 @router.get(
     "/export/access",
     response_class=StreamingResponse,
+    operation_id="exportAccessAudit",        # ✅
 )
 async def export_access_audit(
     session: CurrentUser,
@@ -400,6 +448,7 @@ async def _stream_access_csv(
 @router.get(
     "/data",
     response_model=ApiResponse[PaginatedResponse[AuditDataRead]],
+    operation_id="listDataAudit",            # ✅
 )
 async def list_data_audit(
     session: CurrentUser,
@@ -495,8 +544,9 @@ async def list_data_audit(
 # ЭКСПОРТ В CSV
 # ==================================================================
 @router.get(
-    "/export",
+    "/export/data",
     response_class=StreamingResponse,
+    operation_id="exportDataAudit",          # ✅
 )
 async def export_data_audit(
     session: CurrentUser,

@@ -1,12 +1,16 @@
 """Сервис складов с публикацией событий репликации и контролем доступа."""
-
 import uuid
 import logging
-from typing import TYPE_CHECKING, cast as typing_cast # pyright: ignore[reportUnusedImport]
+from typing import cast as typing_cast
+
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.audit import service as audit_service
 from app.core.events.outbox import outbox
-from app.modules.inventory.warehouses.crud import crud_warehouse
+from app.modules.inventory.warehouses.crud import (
+    crud_warehouse,
+    WarehouseNotFoundError,  # ✅ импорт наверху
+)
 from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
@@ -15,11 +19,12 @@ from app.modules.inventory.warehouses.schemas import (
 from app.core.access.schemas import AccessResult, UserProtocol
 from app.core.access.service import AccessService, DocumentProtocol
 
+logger = logging.getLogger(__name__)
+
 # ✅ Избегаем циклического импорта — UserModel нужен только для типизации
 # if TYPE_CHECKING:
 #     from app.core.users.models import UserModel
 
-logger = logging.getLogger(__name__)
 
 
 class WarehouseService:
@@ -100,10 +105,9 @@ class WarehouseService:
         # ✅ 1. Загружаем склад ДО удаления (для снимка аудита)
         warehouse_before = await crud_warehouse.get(db, id=warehouse_id)
         if warehouse_before is None:
-            from app.modules.inventory.warehouses.crud import WarehouseNotFoundError
             raise WarehouseNotFoundError("Склад не найден")
 
-        # ✅ 2. Удаляем
+        # 2. Удаляем
         deleted = await crud_warehouse.mark_deleted(
             db,
             warehouse_id=warehouse_id,
@@ -113,7 +117,7 @@ class WarehouseService:
             is_superadmin=is_superadmin,
         )
 
-        # ✅ 3. Аудит внутри сервиса
+        # 3. Аудит внутри сервиса
         await audit_service.log_data_delete_snapshot(
             db,
             tenant_id=deleted.tenant_id,
@@ -124,15 +128,8 @@ class WarehouseService:
             obj=warehouse_before,
         )
 
-        await outbox.publish(
-            db,
-            event_type="inventory.warehouse.deleted",
-            source_domain="inventory",
-            aggregate_type="inv_warehouses",
-            aggregate_id=warehouse_id,
-            payload={"id": str(warehouse_id), "is_deleted": True},
-            ordering_key=f"inventory:inv_warehouses:{warehouse_id}",
-        )
+        # 4. Публикация события
+        await self._publish_event(db, "inventory.warehouse.deleted", deleted, is_deleted=True)
         return deleted
 
     # ==================================================================
@@ -143,14 +140,9 @@ class WarehouseService:
         db: AsyncSession,
         event_type: str,
         warehouse: InvWarehouseModel,
+        *,
+        is_deleted: bool = False,  # ✅ новый параметр
     ) -> None:
-        """
-        Публикация события изменения склада для репликации.
-
-        ⚠️ КРИТИЧНО (ТЗ репликации §4.10.4):
-        payload ОБЯЗАН содержать все 5 полей контракта доступа:
-        tenant_id, section_id, author_id, or_tags, and_tags.
-        """
         await outbox.publish(
             db,
             event_type=event_type,
@@ -158,17 +150,15 @@ class WarehouseService:
             aggregate_type="inv_warehouses",
             aggregate_id=warehouse.id,
             payload={
-                # Бизнес-данные
                 "id": str(warehouse.id),
                 "name": warehouse.name,
                 "description": warehouse.description,
-                # ✅ КОНТРАКТ ДОСТУПА (§3.3) — все 5 полей обязательны
                 "tenant_id": str(warehouse.tenant_id),
                 "section_id": str(warehouse.section_id),
                 "author_id": str(warehouse.author_id),
                 "or_tags": list(warehouse.or_tags or []),
                 "and_tags": list(warehouse.and_tags or []),
-                "is_deleted": False,
+                "is_deleted": is_deleted,
             },
             ordering_key=f"inventory:inv_warehouses:{warehouse.id}",
         )

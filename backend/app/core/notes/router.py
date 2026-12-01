@@ -34,6 +34,7 @@ router = APIRouter(prefix="/notes", tags=["Notes"])
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[NoteResponseSchema]],
+    operation_id="getNotesNotesGet",
 )
 async def get_notes(
     current_session: CurrentUser,
@@ -81,7 +82,7 @@ async def get_notes(
     )
 
 
-@router.get("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
+@router.get("/{note_id}", operation_id="getNoteNotesNoteIdGet", response_model=ApiResponse[NoteResponseSchema])
 async def get_note(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -104,7 +105,7 @@ async def get_note(
     )
 
 
-@router.post("/", response_model=ApiResponse[NoteResponseSchema], status_code=status.HTTP_201_CREATED)
+@router.post("/", operation_id="createNoteNotesPost", response_model=ApiResponse[NoteResponseSchema], status_code=status.HTTP_201_CREATED)
 async def create_note(
     obj_in: NoteCreateSchema,
     current_session: CurrentUser,
@@ -143,7 +144,7 @@ async def create_note(
     )
 
 
-@router.put("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
+@router.put("/{note_id}", operation_id="updateNoteNotesNoteIdPut", response_model=ApiResponse[NoteResponseSchema])
 async def update_note(
     note_id: uuid.UUID,
     obj_in: NoteUpdateSchema,
@@ -196,7 +197,7 @@ async def update_note(
     )
 
 
-@router.delete("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
+@router.delete("/{note_id}", operation_id="deleteNoteNotesNoteIdDelete", response_model=ApiResponse[NoteResponseSchema])
 async def delete_note(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -237,7 +238,7 @@ async def delete_note(
     )
 
 
-@router.post("/{note_id}/lock", response_model=ApiResponse[NoteResponseSchema])
+@router.post("/{note_id}/lock", operation_id="acquireNoteLockNotesNoteIdLockPost", response_model=ApiResponse[NoteResponseSchema])
 async def acquire_note_lock(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -282,7 +283,7 @@ async def acquire_note_lock(
     )
 
 
-@router.delete("/{note_id}/lock", response_model=ApiResponse[NoteResponseSchema])
+@router.delete("/{note_id}/lock", operation_id="releaseNoteLockNotesNoteIdLockDelete", response_model=ApiResponse[NoteResponseSchema])
 async def release_note_lock(
     note_id: uuid.UUID,
     current_session: CurrentUser,

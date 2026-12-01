@@ -36,6 +36,7 @@ router = APIRouter(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[BpCompanyResponseSchema]],
+    operation_id="listCompaniesBusinessPartnersCompaniesGet",
 )
 async def list_companies(
     db: DBSession,
@@ -49,7 +50,7 @@ async def list_companies(
         db,
         user=cast(UserProtocol, session),
         tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
         skip=skip,
         limit=limit,
         search=search,
@@ -69,6 +70,7 @@ async def list_companies(
 @router.get(
     "/{company_id}",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="getCompanyBusinessPartnersCompaniesCompanyIdGet",
 )
 async def get_company(
     company_id: uuid.UUID,
@@ -81,7 +83,7 @@ async def get_company(
         company_id=company_id,
         user=cast(UserProtocol, session),
         tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
     )
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Компания не найдена")
@@ -100,6 +102,7 @@ async def get_company(
 @router.post(
     "/",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="createCompanyBusinessPartnersCompaniesPost",
 )
 async def create_company(
     data: BpCompanyCreateSchema,
@@ -114,7 +117,7 @@ async def create_company(
             user=cast(UserProtocol, session),
             user_id=cast(UserProtocol, session).id,
             current_tenant_id=session.tenant_id,
-            is_superadmin=session.is_superadmin,
+            is_superadmin=bool(session.is_superadmin),
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
@@ -131,6 +134,7 @@ async def create_company(
 @router.put(
     "/{company_id}",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="updateCompanyBusinessPartnersCompaniesCompanyIdPut",
 )
 async def update_company(
     company_id: uuid.UUID,
@@ -147,7 +151,7 @@ async def update_company(
             user=cast(UserModel, session),
             user_id=cast(UserProtocol, session).id,
             current_tenant_id=session.tenant_id,
-            is_superadmin=session.is_superadmin,
+            is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -169,6 +173,7 @@ async def update_company(
 @router.delete(
     "/{company_id}",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="deleteCompanyBusinessPartnersCompaniesCompanyIdDelete",
 )
 async def delete_company(
     company_id: uuid.UUID,
@@ -180,10 +185,10 @@ async def delete_company(
         company = await company_service.delete(
             db,
             company_id=company_id,
-            user=cast(UserModel, session),
+            user=cast(UserModel, session),            
             user_id=cast(UserProtocol, session).id,
             current_tenant_id=session.tenant_id,
-            is_superadmin=session.is_superadmin,
+            is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -205,6 +210,7 @@ async def delete_company(
 @router.post(
     "/{company_id}/lock",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="acquireCompanyLockBusinessPartnersCompaniesCompanyIdLockPost",
 )
 async def acquire_company_lock(
     company_id: uuid.UUID,
@@ -219,7 +225,7 @@ async def acquire_company_lock(
             user=cast(UserProtocol, session),
             tenant_id=session.tenant_id,
             user_id=cast(UserProtocol, session).id,
-            is_superadmin=session.is_superadmin,
+            is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -239,6 +245,7 @@ async def acquire_company_lock(
 @router.delete(
     "/{company_id}/lock",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="releaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete",
 )
 async def release_company_lock(
     company_id: uuid.UUID,
@@ -253,7 +260,7 @@ async def release_company_lock(
             user=cast(UserProtocol, session),
             tenant_id=session.tenant_id,
             user_id=cast(UserProtocol, session).id,
-            is_superadmin=session.is_superadmin,
+            is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

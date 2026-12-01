@@ -16,7 +16,7 @@ from app.core.access.schemas import UserProtocol
 router = APIRouter(prefix="/user-preferences", tags=["user-preferences"])
 
 
-@router.get("/", response_model=ApiResponse[UiPreferencesResponseSchema])
+@router.get("/", operation_id="getUserPreferencesUserPreferencesGet", response_model=ApiResponse[UiPreferencesResponseSchema])
 async def get_user_preferences(
     current_session: CurrentUser,
     db: DBSession,
@@ -30,7 +30,7 @@ async def get_user_preferences(
     )
 
 
-@router.patch("/", response_model=ApiResponse[UiPreferencesResponseSchema])
+@router.patch("/", operation_id="patchUserPreferencesUserPreferencesPatch", response_model=ApiResponse[UiPreferencesResponseSchema])
 async def patch_user_preferences(
     obj_in: UiPreferencesPatchSchema,
     current_session: CurrentUser,

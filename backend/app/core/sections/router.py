@@ -3,7 +3,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
-
+from app.core.sections.service import section_service
 from app.core.audit import service as audit_service
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sections", tags=["Sections"])
 
 
-@router.get("/", response_model=ApiResponse[PaginatedResponse[SectionResponseSchema]])
+@router.get("/", operation_id="getSectionsSectionsGet", response_model=ApiResponse[PaginatedResponse[SectionResponseSchema]])
 async def get_sections(
     current_session: CurrentUser,
     db: DBSession,
@@ -55,7 +55,7 @@ async def get_sections(
     return ApiResponse(success=True, message="Разделы получены", data=paginated)
 
 
-@router.post("/", response_model=ApiResponse[SectionResponseSchema], status_code=201)
+@router.post("/", operation_id="createSectionSectionsPost", response_model=ApiResponse[SectionResponseSchema], status_code=201)
 async def create_section(
     obj_in: SectionCreateSchema,
     current_session: CurrentUser,
@@ -104,7 +104,7 @@ async def create_section(
     )
 
 
-@router.get("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.get("/{section_id}", operation_id="getSectionSectionsSectionIdGet", response_model=ApiResponse[SectionResponseSchema])
 async def get_section(
     section_id: uuid.UUID,
     current_session: CurrentUser,
@@ -128,7 +128,7 @@ async def get_section(
     )
 
 
-@router.put("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.put("/{section_id}", operation_id="updateSectionSectionsSectionIdPut", response_model=ApiResponse[SectionResponseSchema])
 async def update_section(
     section_id: uuid.UUID,
     obj_in: SectionUpdateSchema,
@@ -200,7 +200,7 @@ async def update_section(
     )
 
 
-@router.delete("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.delete("/{section_id}", operation_id="deleteSectionSectionsSectionIdDelete", response_model=ApiResponse[SectionResponseSchema])
 async def delete_section(
     section_id: uuid.UUID,
     current_session: CurrentUser,
@@ -208,37 +208,12 @@ async def delete_section(
 ) -> ApiResponse[SectionResponseSchema]:
     """Удаление произвольного раздела."""
     try:
-        # ✅ 1. Получаем раздел ДО удаления (для снимка)
-        section_before = await crud_section.get_for_user(
+        # ✅ Всё делает сервис (загрузка, удаление, аудит)
+        section = await section_service.delete(
             db,
             section_id=section_id,
-            tenant_id=current_session.tenant_id,
-            is_superadmin=bool(current_session.is_superadmin),
+            current_session=current_session,
         )
-        if not section_before:
-            raise SectionNotFoundError("Раздел не найден")
-
-        # ✅ 2. Удаляем
-        section = await crud_section.delete_custom(
-            db,
-            section_id=section_id,
-            tenant_id=current_session.tenant_id,
-            user_id=current_session.id,
-            is_admin=bool(current_session.is_admin),
-            is_superadmin=bool(current_session.is_superadmin),
-        )
-
-        # ✅ 3. Аудит — автоматический сбор снимка
-        await audit_service.log_data_delete_snapshot(
-            db,
-            tenant_id=section.tenant_id or current_session.tenant_id,
-            user_id=current_session.id,
-            entity_type="section",
-            entity_id=section.id,
-            entity_name=section.name,
-            obj=section_before,  # <--- передаем объект
-        )
-
         await db.commit()
     except SectionNotFoundError as exc:
         await db.rollback()

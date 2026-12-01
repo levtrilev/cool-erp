@@ -9,11 +9,13 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ReferenceSelect, type ReferenceItem } from "@/lib/reusable/ReferenceSelect";
 import { readUsersUsersGet } from "@/api/generated/users/users";
-import { useListDataAuditApiV1AuditDataGet } from "@/api/generated/audit-access-logs/audit-access-logs";
+import { useListDataAudit } from "@/api/generated/audit-access-logs/audit-access-logs";
 import { User, X, CalendarIcon, FileText, Settings2, Search, Plus, Pencil, Trash2 } from "lucide-react";
 import { AuditPagination } from "./AuditPagination";
 import { AuditChangesCell } from "./AuditChangesCell";
 import { AuditHeader } from "./AuditHeader";
+import { useToast } from "@/components/ui/use-toast";
+import { AXIOS_INSTANCE } from "@/api/custom-instance";
 import React from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -31,6 +33,11 @@ const getEntityTypeName = (entityType: string): string => {
         warehouse: "Склады",
         tenant: "Организации",
         doctype: "Типы документов",
+        company: "Компании",
+        region: "Регионы",
+        sales_order: "Заказы продаж",
+        sales_item_type: "Типы номенклатуры",
+        domain: "Домены",
     };
     return entityNames[entityType] || entityType;
 };
@@ -41,6 +48,7 @@ interface AuditDataTabProps {
 }
 
 export const AuditDataTab = ({ activeTab, onTabChange }: AuditDataTabProps) => {
+    const { toast } = useToast();
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [jumpInput, setJumpInput] = useState("");
@@ -57,10 +65,16 @@ export const AuditDataTab = ({ activeTab, onTabChange }: AuditDataTabProps) => {
     const entityTypeOptions = [
         { value: undefined, label: "Все типы" },
         { value: "note", label: "Заметки" },
-        { value: "goods", label: "Товары" },
         { value: "warehouse", label: "Склады" },
+        { value: "company", label: "Компании" },
+        { value: "region", label: "Регионы" },
+        { value: "sales_order", label: "Заказы" },
+        { value: "goods", label: "Товары" },
+        { value: "sales_item_type", label: "Типы номенклатуры" },
         { value: "user", label: "Пользователи" },
         { value: "section", label: "Разделы" },
+        { value: "domain", label: "Домены" },
+        { value: "doctype", label: "Типы документов" },
         { value: "role", label: "Роли" },
     ];
 
@@ -77,7 +91,7 @@ export const AuditDataTab = ({ activeTab, onTabChange }: AuditDataTabProps) => {
 
     const isEntityIdUuid = entityIdFilter ? isUUID(entityIdFilter) : false;
 
-    const { data, isLoading, isFetching, refetch } = useListDataAuditApiV1AuditDataGet(
+    const { data, isLoading, isFetching, refetch } = useListDataAudit(
         {
             skip,
             limit: pageSize,
@@ -104,36 +118,39 @@ export const AuditDataTab = ({ activeTab, onTabChange }: AuditDataTabProps) => {
         if (endDate) params.append("end_date", endDate);
         if (isEntityIdUuid) params.append("entity_id", entityIdFilter!);
         if (!isEntityIdUuid && entityIdFilter) params.append("entity_name", entityIdFilter);
-        if (exportRef.current) return; // ✅ Если уже качаем — выходим
+
+        if (exportRef.current) return;
         exportRef.current = true;
         setIsExporting(true);
 
         try {
-            const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8000";
-            const response = await fetch(`${baseUrl}/api/v1/audit/export?${params.toString()}`, {
-                credentials: "include",
+            // ✅ Используем настроенный инстанс (он сам подставит localhost или /)
+            const url = `/api/v1/audit/export/data?${params.toString()}`;
+
+            const response = await AXIOS_INSTANCE.get(url, {
+                responseType: "blob",
             });
 
-            if (!response.ok) {
-                alert("Ошибка при экспорте данных");
-                return;
-            }
-
-            const blob = await response.blob();
-            const url = window.URL.createObjectURL(blob);
+            // Скачиваем файл
+            const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
+            const downloadUrl = window.URL.createObjectURL(blob);
             const a = document.createElement("a");
-            a.href = url;
+            a.href = downloadUrl;
             a.download = `data_audit_${new Date().toISOString().slice(0, 10)}.csv`;
             document.body.appendChild(a);
             a.click();
             a.remove();
-            window.URL.revokeObjectURL(url);
+            window.URL.revokeObjectURL(downloadUrl);
         } catch (error) {
             console.error("Ошибка экспорта:", error);
-            alert("Не удалось скачать файл");
+            toast({
+                variant: "destructive",
+                title: "Ошибка",
+                description: "Не удалось скачать файл",
+            });
         } finally {
             exportRef.current = false;
-            setIsExporting(false); // ✅ Снимаем блокировку в конце
+            setIsExporting(false);
         }
     };
 

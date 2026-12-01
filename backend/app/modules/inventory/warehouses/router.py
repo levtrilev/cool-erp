@@ -1,7 +1,7 @@
 """FastAPI роутер для складов с блокировками (Правило №40, часть 7)
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import logging
-from typing import cast
+from typing import cast, Any
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -32,6 +32,7 @@ router = APIRouter(prefix="/inventory/warehouses", tags=["Inventory: warehouses"
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[InvWarehouseResponseSchema]],
+    operation_id="listWarehousesInventoryWarehousesGet",
 )
 async def list_warehouses(
     db: DBSession,
@@ -65,6 +66,7 @@ async def list_warehouses(
 @router.post(
     "/",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="createWarehouseInventoryWarehousesPost",
 )
 async def create_warehouse(
     data: InvWarehouseCreateSchema,
@@ -115,6 +117,7 @@ async def create_warehouse(
 @router.get(
     "/{warehouse_id}",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="getWarehouseInventoryWarehousesWarehouseIdGet",
 )
 async def get_warehouse(
     warehouse_id: uuid.UUID,
@@ -141,6 +144,7 @@ async def get_warehouse(
 @router.put(
     "/{warehouse_id}",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="updateWarehouseInventoryWarehousesWarehouseIdPut",
 )
 async def update_warehouse(
     warehouse_id: uuid.UUID,
@@ -150,11 +154,11 @@ async def update_warehouse(
 ) -> ApiResponse[InvWarehouseResponseSchema]:
     """Сохранение с проверкой версии (409), блокировки (423) и контроля доступа."""
     warehouse_before = await crud_warehouse.get(db, id=warehouse_id)
-    old_values: dict[str, uuid.UUID | str | None] = {}
+    old_values: dict[str, Any] = {}
     if warehouse_before:
-        for field in InvWarehouseUpdateSchema.model_fields:
-            if field in data.model_dump(exclude_unset=True):
-                old_values[field] = getattr(warehouse_before, field, None)
+        dump = data.model_dump(exclude_unset=True)
+        for field in dump:  # ✅ идем по dump
+            old_values[field] = getattr(warehouse_before, field, None)
 
     try:
         warehouse = await warehouse_service.update(
@@ -180,6 +184,7 @@ async def update_warehouse(
 
         await db.commit()
         await db.refresh(warehouse)
+
     except WarehouseNotFoundError as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -210,6 +215,7 @@ async def update_warehouse(
 @router.delete(
     "/{warehouse_id}",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="deleteWarehouseInventoryWarehousesWarehouseIdDelete",
 )
 async def delete_warehouse(
     warehouse_id: uuid.UUID,
@@ -260,6 +266,7 @@ async def delete_warehouse(
 @router.post(
     "/{warehouse_id}/lock",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="acquireWarehouseLockInventoryWarehousesWarehouseIdLockPost",
 )
 async def acquire_warehouse_lock(
     warehouse_id: uuid.UUID,
@@ -306,6 +313,7 @@ async def acquire_warehouse_lock(
 @router.delete(
     "/{warehouse_id}/lock",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="releaseWarehouseLockInventoryWarehousesWarehouseIdLockDelete",
 )
 async def release_warehouse_lock(
     warehouse_id: uuid.UUID,

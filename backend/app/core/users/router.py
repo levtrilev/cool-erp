@@ -32,6 +32,7 @@ router = APIRouter(prefix="/users", tags=["Users"])
     "/public/register",
     status_code=status.HTTP_201_CREATED,
     response_model=PublicRegisterResponseSchema,
+    operation_id="publicRegisterUsersPublicRegisterPost",
 )
 async def public_register(
     user_in: PublicRegisterSchema,
@@ -71,6 +72,7 @@ async def public_register(
     "/register",
     status_code=status.HTTP_201_CREATED,
     response_model=ApiResponse[UserResponseSchema],
+    operation_id="registerUsersRegisterPost",
 )
 async def register(
     user_in: UserRegisterSchema,
@@ -104,6 +106,7 @@ async def register(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[UserResponseSchema]],
+    operation_id="readUsersUsersGet",
 )
 async def read_users(
     db: DBSession,
@@ -147,6 +150,7 @@ async def read_users(
 @router.get(
     "/tags",
     response_model=ApiResponse[list[TagWithUsersResponseSchema]],
+    operation_id="getTagsWithUsersUsersTagsGet",
 )
 async def get_tags_with_users(
     db: DBSession,
@@ -215,6 +219,7 @@ async def get_tags_with_users(
 @router.get(
     "/{user_id}",
     response_model=ApiResponse[UserResponseSchema],
+    operation_id="readUserUsersUserIdGet",
 )
 async def read_user(
     user_id: uuid.UUID,
@@ -255,6 +260,7 @@ async def read_user(
 @router.put(
     "/{user_id}",
     response_model=ApiResponse[UserResponseSchema],
+    operation_id="updateUserUsersUserIdPut",
 )
 async def update_user(
     user_id: uuid.UUID,
@@ -292,6 +298,7 @@ async def update_user(
     "/{user_id}",
     status_code=status.HTTP_200_OK,
     response_model=ApiResponse[UserResponseSchema],
+    operation_id="deleteUserUsersUserIdDelete",
 )
 async def delete_user(
     user_id: uuid.UUID,

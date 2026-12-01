@@ -10,6 +10,7 @@ POST   /sales/item-types/{item_type_id}/lock
 DELETE /sales/item-types/{item_type_id}/lock
 """
 import uuid
+import logging
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import cast as typing_cast
@@ -17,6 +18,7 @@ from typing import cast as typing_cast
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.access.schemas import UserProtocol
+from app.core.audit import service as audit_service
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder
 from app.modules.sales.item_types.crud import crud_sales_item_type
@@ -33,6 +35,9 @@ from app.modules.sales.item_types.schemas import (
     SalesItemTypeSortField,
     SalesItemTypeUpdateSchema,
 )
+from app.modules.sales.item_types.service import sales_item_type_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sales/item-types", tags=["sales-item-types"])
 
@@ -53,6 +58,7 @@ def _parse_vat_filter(value: str | None) -> Decimal | None:
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[SalesItemTypeResponseSchema]],
+    operation_id="getSalesItemTypesSalesItemTypesGet",
 )
 async def get_sales_item_types(
     current_session: CurrentUser,
@@ -95,7 +101,9 @@ async def get_sales_item_types(
 
 
 @router.get(
-    "/{item_type_id}", response_model=ApiResponse[SalesItemTypeResponseSchema]
+    "/{item_type_id}", 
+    operation_id="getSalesItemTypeSalesItemTypesItemTypeIdGet", 
+    response_model=ApiResponse[SalesItemTypeResponseSchema]
 )
 async def get_sales_item_type(
     item_type_id: uuid.UUID,
@@ -124,6 +132,7 @@ async def get_sales_item_type(
     "/",
     response_model=ApiResponse[SalesItemTypeResponseSchema],
     status_code=status.HTTP_201_CREATED,
+    operation_id="createSalesItemTypeSalesItemTypesPost",
 )
 async def create_sales_item_type(
     obj_in: SalesItemTypeCreateSchema,
@@ -131,19 +140,42 @@ async def create_sales_item_type(
     db: DBSession,
 ) -> ApiResponse[SalesItemTypeResponseSchema]:
     try:
-        row = await crud_sales_item_type.create_for_user(
+        # ✅ Через сервис
+        row = await sales_item_type_service.create(
             db,
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
+
+        # ✅ Аудит создания — в роутере (как у товаров)
+        await audit_service.log_data_create(
+            db,
+            tenant_id=row.tenant_id,
+            user_id=current_session.id,
+            entity_type="sales_item_type",
+            entity_id=row.id,
+            entity_name=row.name,
+            changes=obj_in.model_dump(mode="json"),
+        )
+
+        await db.commit()
+        await db.refresh(row)
     except SectionNotInTenantError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except SalesItemTypePermissionError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-    await db.commit()
-    await db.refresh(row)
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка создания типа номенклатуры: %s", str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка создания типа номенклатуры",
+        ) from exc
+
     return ApiResponse(
         success=True,
         message="Тип номенклатуры создан",
@@ -152,7 +184,9 @@ async def create_sales_item_type(
 
 
 @router.put(
-    "/{item_type_id}", response_model=ApiResponse[SalesItemTypeResponseSchema]
+    "/{item_type_id}", 
+    operation_id="updateSalesItemTypeSalesItemTypesItemTypeIdPut", 
+    response_model=ApiResponse[SalesItemTypeResponseSchema]
 )
 async def update_sales_item_type(
     item_type_id: uuid.UUID,
@@ -161,36 +195,46 @@ async def update_sales_item_type(
     db: DBSession,
 ) -> ApiResponse[SalesItemTypeResponseSchema]:
     try:
-        row = await crud_sales_item_type.save_with_version(
+        # ✅ Всё делает сервис (и сборку old_values, и аудит, и обновление)
+        row = await sales_item_type_service.update(
             db,
             item_type_id=item_type_id,
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
-            user_id=typing_cast(UserProtocol, current_session).id,
+            user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
+
+        await db.commit()
+        await db.refresh(row)
     except SalesItemTypeNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SalesItemTypeVersionConflictError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except SalesItemTypeEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
     except SalesItemTypePermissionError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except SectionNotInTenantError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    await db.commit()
-    await db.refresh(row)
-    return ApiResponse(
-        success=True,
-        message="Тип номенклатуры сохранён",
-        data=SalesItemTypeResponseSchema.model_validate(row),
-    )
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка обновления: %s", str(exc), exc_info=True)
+        raise HTTPException(status_code=400, detail="Ошибка обновления") from exc
+
+    return ApiResponse(success=True, message="Сохранено", data=SalesItemTypeResponseSchema.model_validate(row))
 
 
 @router.delete(
-    "/{item_type_id}", response_model=ApiResponse[SalesItemTypeResponseSchema]
+    "/{item_type_id}", 
+    operation_id="deleteSalesItemTypeSalesItemTypesItemTypeIdDelete", 
+    response_model=ApiResponse[SalesItemTypeResponseSchema]
 )
 async def delete_sales_item_type(
     item_type_id: uuid.UUID,
@@ -198,19 +242,30 @@ async def delete_sales_item_type(
     db: DBSession,
 ) -> ApiResponse[SalesItemTypeResponseSchema]:
     try:
-        row = await crud_sales_item_type.mark_deleted(
+        # ✅ Через сервис (он сам пишет аудит удаления, как у товаров)
+        row = await sales_item_type_service.delete(
             db,
             item_type_id=item_type_id,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
-            user_id=typing_cast(UserProtocol, current_session).id,
+            user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
+        await db.commit()
     except SalesItemTypeNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SalesItemTypeEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
-    await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка удаления типа номенклатуры %s: %s", item_type_id, str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка удаления типа номенклатуры",
+        ) from exc
+
     return ApiResponse(
         success=True,
         message="Тип номенклатуры удалён",
@@ -219,7 +274,9 @@ async def delete_sales_item_type(
 
 
 @router.post(
-    "/{item_type_id}/lock", response_model=ApiResponse[SalesItemTypeResponseSchema]
+    "/{item_type_id}/lock", 
+    operation_id="acquireSalesItemTypeLockSalesItemTypesItemTypeIdLockPost", 
+    response_model=ApiResponse[SalesItemTypeResponseSchema]
 )
 async def acquire_sales_item_type_lock(
     item_type_id: uuid.UUID,
@@ -235,14 +292,21 @@ async def acquire_sales_item_type_lock(
             user_id=typing_cast(UserProtocol, current_session).id,
             is_superadmin=bool(current_session.is_superadmin),
         )
+        await db.commit()
+        await db.refresh(row)
     except SalesItemTypeNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SalesItemTypeEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
     except SalesItemTypePermissionError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-    await db.commit()
-    await db.refresh(row)
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ошибка захвата блокировки") from exc
+
     return ApiResponse(
         success=True,
         message="Блокировка захвачена",
@@ -251,7 +315,9 @@ async def acquire_sales_item_type_lock(
 
 
 @router.delete(
-    "/{item_type_id}/lock", response_model=ApiResponse[SalesItemTypeResponseSchema]
+    "/{item_type_id}/lock", 
+    operation_id="releaseSalesItemTypeLockSalesItemTypesItemTypeIdLockDelete", 
+    response_model=ApiResponse[SalesItemTypeResponseSchema]
 )
 async def release_sales_item_type_lock(
     item_type_id: uuid.UUID,
@@ -267,12 +333,18 @@ async def release_sales_item_type_lock(
             user_id=typing_cast(UserProtocol, current_session).id,
             is_superadmin=bool(current_session.is_superadmin),
         )
+        await db.commit()
+        await db.refresh(row)
     except SalesItemTypeNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SalesItemTypeEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
-    await db.commit()
-    await db.refresh(row)
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ошибка освобождения блокировки") from exc
+
     return ApiResponse(
         success=True,
         message="Блокировка освобождена",

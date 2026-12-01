@@ -2,12 +2,13 @@
 
 import logging
 import uuid
-from typing import Any, List, Dict, Tuple, cast
+
+from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
-
+from app.core.audit.formatters import format_permissions_diff
 from app.core.audit import service as audit_service
 from app.core.permissions.models import PermissionModel
 from app.core.permissions.crud import crud_permission
@@ -35,91 +36,6 @@ class RoleService:
     """
 
     # ================================================================
-    # ✅ ВСПОМОГАТЕЛЬНЫЙ МЕТОД (перенесен из роутера)
-    # ================================================================
-    def format_permissions_for_audit(
-        self, old_perms: Any, new_perms: Any
-    ) -> Tuple[str, str]:
-        """Вычисляет разницу в полномочиях и возвращает строки для аудита."""
-
-        def extract_dict(perms: Any) -> Dict[str, List[str]]:
-            res: Dict[str, List[str]] = {}
-            if not perms:
-                return res
-            for p in perms:
-                doctype = "неизвестно"
-                rights: List[str] = []
-
-                if isinstance(p, dict):
-                    p_dict = cast(Dict[str, Any], p)
-                    doctype = str(p_dict.get("doctype_name", "неизвестно"))
-                    if p_dict.get("full_access"):
-                        rights.append("Полный")
-                    if p_dict.get("author"):
-                        rights.append("Автор")
-                    if p_dict.get("reader"):
-                        rights.append("Чтение")
-                    if p_dict.get("editor"):
-                        rights.append("Редактор")
-                    if p_dict.get("can_delete"):
-                        rights.append("Удаление")
-                elif hasattr(p, "doctype_name"):
-                    doctype = str(getattr(p, "doctype_name"))
-                    if getattr(p, "full_access", False):
-                        rights.append("Полный")
-                    if getattr(p, "author", False):
-                        rights.append("Автор")
-                    if getattr(p, "reader", False):
-                        rights.append("Чтение")
-                    if getattr(p, "editor", False):
-                        rights.append("Редактор")
-                    if getattr(p, "can_delete", False):
-                        rights.append("Удаление")
-
-                res[doctype] = rights
-            return res
-
-        old_dict = extract_dict(old_perms)
-        new_dict = extract_dict(new_perms)
-
-        old_parts: List[str] = []
-        new_parts: List[str] = []
-        changes_found = False
-
-        all_doctypes = set(old_dict.keys()) | set(new_dict.keys())
-
-        for doctype in all_doctypes:
-            old_r = set(old_dict.get(doctype, []))
-            new_r = set(new_dict.get(doctype, []))
-
-            if old_r == new_r:
-                continue
-
-            changes_found = True
-
-            old_parts.append(f"{doctype} ({', '.join(old_r) if old_r else '-'})")
-
-            if old_r and not new_r:
-                new_parts.append(f"[Удалено] {doctype} ({', '.join(old_r)})")
-            elif not old_r and new_r:
-                new_parts.append(f"[Добавлен] {doctype} ({', '.join(new_r)})")
-            else:
-                added = new_r - old_r
-                removed = old_r - new_r
-
-                notes: List[str] = []
-                if added:
-                    notes.append(f"[Добавлен] {doctype} ({', '.join(added)})")
-                if removed:
-                    notes.append(f"[Удалено] {doctype} ({', '.join(removed)})")
-                new_parts.append(", ".join(notes))
-
-        if not changes_found:
-            return "", ""
-
-        return ", ".join(old_parts), ", ".join(new_parts)
-
-    # ================================================================
     # ✅ МЕТОД: УДАЛЕНИЕ С АУДИТОМ 
     # ================================================================
     async def delete(
@@ -139,6 +55,14 @@ class RoleService:
         if not existing_role:
             raise ValueError("Роль не найдена")
 
+        # ✅ ДОБАВЛЕНО: Проверка назначений перед удалением
+        assigned = await self._check_role_assignments(db, existing_role)
+        if assigned:
+            raise ValueError(
+                f"Невозможно удалить роль '{existing_role.name}', так как она назначена: {', '.join(assigned)}. "
+                f"Сначала снимите роль с пользователей, удалите полномочия и уберите разделы."
+            )
+
         # ✅ Собираем ТОЛЬКО СВЯЗИ (скалярные поля соберет snapshot)
         old_perms_stmt = select(PermissionModel).where(PermissionModel.role_id == role_id)
         old_perms_result = await db.execute(old_perms_stmt)
@@ -147,15 +71,12 @@ class RoleService:
         extra_changes: dict[str, Any] = {}
         
         if old_perms:
-            perms_str, _ = self.format_permissions_for_audit(old_perms, [])
-            if perms_str:
-                extra_changes["permissions"] = {"old": perms_str, "new": ""}
+             perms_old_str, _ = format_permissions_diff(old_perms, [])
+             if perms_old_str:
+                 extra_changes["permissions"] = {"old": perms_old_str, "new": None}
                 
         users_list = [u.email for u in existing_role.users] if existing_role.users else []
         if users_list:
-            # ✅ Передаем ключ "user_ids", чтобы отработал _format_create_value
-            # Но так как это уже строка, _format_create_value просто вернет её.
-            # Лучше передать как строку, но тогда отработает PRETTY_NAMES для "user_ids".
             extra_changes["user_ids"] = {"old": users_list, "new": ""}
 
         # Очищаем роль из массивов role_ids у всех пользователей
@@ -183,7 +104,7 @@ class RoleService:
             entity_id=deleted_role.id,
             entity_name=deleted_role.name,
             obj=existing_role,
-            extra_changes=extra_changes,  # <--- вот они, связи!
+            extra_changes=extra_changes,
         )
 
         return deleted_role

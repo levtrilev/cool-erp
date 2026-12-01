@@ -7,4 +7,7 @@ export default defineConfig({
     // Нативная поддержка алиасов из tsconfig.json (вместо плагина vite-tsconfig-paths)
     tsconfigPaths: true,
   },
+    build: {
+    cssMinify: 'esbuild',
+  },
 })
