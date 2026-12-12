@@ -12,6 +12,7 @@ from app.core.access.service import AccessService, DocumentProtocol
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.schemas import SortOrder
+from app.core.users.models import UserModel  
 from app.modules.sales.goods.exceptions import (
     GoodsEditingLockedError,
     GoodsNotFoundError,
@@ -32,7 +33,6 @@ class CRUDSalesGoods(
 ):
     """CRUD для товаров с блокировками и контролем доступа."""
 
-# backend/app/modules/sales/goods/crud.py (полная замена get_multi)
     async def get_multi(
         self,
         db: AsyncSession,
@@ -45,15 +45,24 @@ class CRUDSalesGoods(
         search: str | None = None,
         sort_by: SalesGoodsSortField | None = None,
         sort_order: SortOrder = SortOrder.ASC,
+        # ✅ Все фильтры, которые приходят с фронтенда
         filter_name: str | None = None,
         filter_item_type_name: str | None = None,
+        filter_item_type_id: uuid.UUID | None = None,
+        filter_author_id: uuid.UUID | None = None,
+        filter_section_id: uuid.UUID | None = None,
+        filter_doc_status: str | None = None,
+        filter_doc_number: str | None = None,
+        filter_description: str | None = None,
+        filter_doc_date: date | None = None,
         filter_updated_at: date | None = None,
+        # ✅ ИЗМЕНЕНО НА datetime
+        filter_updated_from: datetime | None = None,
+        filter_updated_to: datetime | None = None,
     ) -> tuple[list[SalesGoodsModel], int]:
         """
         Список товаров с контролем доступа, сортировкой и фильтрами на SQL.
-        Join к sales_item_types — внутри домена sales (матрица доступа §1.3),
-        используется для сортировки/фильтра по наименованию типа.
-        Left join не меняет число строк (связь многие-к-одному).
+        Join к sales_item_types — внутри домена sales (матрица доступа §1.3).
         """
         model = self.model
         access_service = AccessService(db)
@@ -66,6 +75,7 @@ class CRUDSalesGoods(
             SalesItemTypeModel,
             model.item_type_id == SalesItemTypeModel.id,
         )
+        
         stmt = (
             select(model)
             .outerjoin(*item_type_join)
@@ -78,6 +88,7 @@ class CRUDSalesGoods(
             .where(base_where, access_filter)
         )
 
+        # ── ПСИКОВЫЙ ПОИСК ──────────────────────────────────────────────
         if search:
             pattern: str = f"%{search}%"
             search_condition: ColumnElement[bool] = or_(
@@ -88,30 +99,78 @@ class CRUDSalesGoods(
             stmt = stmt.where(search_condition)
             count_stmt = count_stmt.where(search_condition)
 
+        # ── ФИЛЬТРЫ КОЛОНОК ─────────────────────────────────────────────
         if filter_name:
             cond = model.name.ilike(f"%{filter_name}%")
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
+            
         if filter_item_type_name:
             cond = SalesItemTypeModel.name.ilike(f"%{filter_item_type_name}%")
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
+
+        if filter_description:
+            cond = model.description.ilike(f"%{filter_description}%")
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_doc_number:
+            cond = model.doc_number.ilike(f"%{filter_doc_number}%")
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_doc_date:
+            cond = model.doc_date == filter_doc_date
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ── ФИЛЬТРЫ ШАПКИ ───────────────────────────────────────────────
+        if filter_item_type_id:
+            cond = model.item_type_id == filter_item_type_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_author_id:
+            cond = model.author_id == filter_author_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_section_id:
+            cond = model.section_id == filter_section_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_doc_status:
+            cond = model.doc_status == filter_doc_status
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ── ФИЛЬТРЫ ДАТ ─────────────────────────────────────────────────
+        # Точечный день из колонки "Обновлено"
         if filter_updated_at is not None:
-            # ✅ Sargable-фильтр диапазона за день (индекс пригоден)
-            day_start = datetime.combine(
-                filter_updated_at, time.min, tzinfo=timezone.utc
-            )
-            day_end = day_start + timedelta(days=1)
-            cond = and_(
-                model.updated_at >= day_start,
-                model.updated_at < day_end,
-            )
+            day_start = datetime.combine(filter_updated_at, time.min)
+            day_end = datetime.combine(filter_updated_at, time.max)
+            cond = and_(model.updated_at >= day_start, model.updated_at <= day_end)
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ✅ Диапазон дат из шапки (уже в UTC с фронтенда)
+        if filter_updated_from is not None:
+            cond = model.updated_at >= filter_updated_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_updated_to is not None:
+            cond = model.updated_at <= filter_updated_to
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
 
         total: int = (await db.execute(count_stmt)).scalar_one()
 
+        # ── СОРТИРОВКА ──────────────────────────────────────────────────
         ascending: bool = sort_order == SortOrder.ASC
+        
         if sort_by == SalesGoodsSortField.item_type_name:
             order_expr = (
                 SalesItemTypeModel.name.asc()
@@ -119,14 +178,45 @@ class CRUDSalesGoods(
                 else SalesItemTypeModel.name.desc()
             ).nulls_last()
             stmt = stmt.order_by(order_expr)
+            
+        elif sort_by == SalesGoodsSortField.author_name:
+            # ✅ Сортируем по имени автора (через outerjoin)
+            stmt = stmt.outerjoin(UserModel, model.author_id == UserModel.id)
+            stmt = stmt.order_by(
+                UserModel.name.asc() if ascending else UserModel.name.desc()
+            )
+            
         elif sort_by == SalesGoodsSortField.updated_at:
             stmt = stmt.order_by(
                 model.updated_at.asc() if ascending else model.updated_at.desc()
             )
+            
+        elif sort_by == SalesGoodsSortField.doc_status:
+            stmt = stmt.order_by(
+                model.doc_status.asc() if ascending else model.doc_status.desc()
+            )
+            
+        elif sort_by == SalesGoodsSortField.doc_number:
+            stmt = stmt.order_by(
+                model.doc_number.asc() if ascending else model.doc_number.desc()
+            )
+            
+        elif sort_by == SalesGoodsSortField.doc_date:
+            stmt = stmt.order_by(
+                model.doc_date.asc() if ascending else model.doc_date.desc()
+            )
+            
+        elif sort_by == SalesGoodsSortField.description:
+            stmt = stmt.order_by(
+                model.description.asc() if ascending else model.description.desc()
+            )
+            
         else:
+            # По умолчанию (и для "name")
             stmt = stmt.order_by(
                 model.name.asc() if ascending else model.name.desc()
             )
+            
         stmt = stmt.order_by(model.id.asc())
         stmt = stmt.offset(skip).limit(limit)
 
@@ -146,9 +236,6 @@ class CRUDSalesGoods(
     ) -> SalesGoodsModel | None:
         """
         Получение товара с проверкой видимости.
-
-        Если пользователь не имеет права чтения, возвращаем None.
-        Роутер должен превратить это в 404.
         """
         model = self.model
 
@@ -166,10 +253,6 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра модели к DocumentProtocol в точке вызова.
-        # Причина: Pyright не сопоставляет SQLAlchemy Mapped[...] дескрипторы
-        # с аннотациями значений протокола. Runtime-совместимость обеспечена
-        # миксинами документного контракта.
         goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
         access: AccessResult = await access_service.resolve_access(user, goods_doc)
 
@@ -203,12 +286,9 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст нужен только для экземпляра документа.
         goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
         access: AccessResult = await access_service.resolve_access(user, goods_doc)
 
-        # Блокировка нужна только для редактирования.
-        # Пользователь с read-only доступом не должен захватывать lock.
         if access.level < 2:
             raise GoodsPermissionError("Нет права на редактирование товара")
 
@@ -221,6 +301,8 @@ class CRUDSalesGoods(
             or_(
                 model.editing_by_user_id.is_(None),
                 model.editing_since < cutoff,
+                model.editing_by_user_id == user_id,  # ✅ Наша блокировка
+                
             ),
         ]
 
@@ -325,11 +407,9 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра модели к DocumentProtocol.
         goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
         access: AccessResult = await access_service.resolve_access(user, goods_doc)
 
-        # Изменение разрешено только при уровне >= 2.
         if access.level < 2:
             raise GoodsPermissionError("Нет права на редактирование товара")
 
@@ -405,7 +485,6 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра модели к DocumentProtocol.
         goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
         access: AccessResult = await access_service.resolve_access(user, goods_doc)
 

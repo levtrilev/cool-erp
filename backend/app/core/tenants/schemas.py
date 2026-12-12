@@ -2,6 +2,25 @@
 from pydantic import BaseModel, Field
 import uuid
 from typing import Optional
+from enum import Enum
+
+
+# ==========================================
+# ENUMS ДЛЯ СОРТИРОВКИ
+# ==========================================
+# ✅ Члены enum'а названы не "name"/"description"/"active",
+# чтобы не конфликтовать с встроенным Enum.name (Pylance: reportIncompatibleMethodOverride).
+# Orval сгенерирует enum с ключами by_name/by_description/by_active,
+# а .value будет "name"/"description"/"active" — то, что ждёт SQLAlchemy.
+class TenantSortField(str, Enum):
+    by_name = "name"
+    by_description = "description"
+    by_active = "active"
+
+
+class SortOrder(str, Enum):
+    asc = "asc"
+    desc = "desc"
 
 
 # ==========================================

@@ -2,11 +2,12 @@
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 from typing import cast
 import uuid
+from datetime import datetime 
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.access.schemas import UserProtocol
 from app.core.auth.dependencies import DBSession, CurrentUser
-from app.core.schemas import ApiResponse, PaginatedResponse
+from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder
 from app.modules.business_partners.companies.crud import crud_company
 from app.modules.business_partners.companies.exceptions import (
     CompanyEditingLockedError,
@@ -18,9 +19,10 @@ from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
     BpCompanyResponseSchema,
     BpCompanyUpdateSchema,
+    BpCompanySortField,
 )
 from app.modules.business_partners.companies.service import company_service
-from app.core.users.models import UserModel
+
 
 router = APIRouter(
     prefix="/business-partners/companies",
@@ -44,8 +46,18 @@ async def list_companies(
     skip: int = 0,
     limit: int = 100,
     search: str | None = None,
+    # ✅ СОРТИРОВКА
+    sort_by: BpCompanySortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    # ✅ ФИЛЬТРЫ
+    filter_section_id: uuid.UUID | None = None,
+    filter_region_id: uuid.UUID | None = None,
+    filter_is_customer: bool | None = None,
+    filter_is_supplier: bool | None = None,
+    filter_updated_from: datetime  | None = None,
+    filter_updated_to: datetime  | None = None,
 ) -> ApiResponse[PaginatedResponse[BpCompanyResponseSchema]]:
-    """Список компаний с контролем доступа через AccessService (все 5 слоёв)."""
+    """Список компаний с контролем доступа, фильтрами и сортировкой."""
     items, total = await crud_company.get_multi(
         db,
         user=cast(UserProtocol, session),
@@ -54,6 +66,14 @@ async def list_companies(
         skip=skip,
         limit=limit,
         search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_section_id=filter_section_id,
+        filter_region_id=filter_region_id,
+        filter_is_customer=filter_is_customer,
+        filter_is_supplier=filter_is_supplier,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     return ApiResponse(
         success=True,
@@ -148,7 +168,7 @@ async def update_company(
             db,
             company_id=company_id,
             obj_in=data,
-            user=cast(UserModel, session),
+            user=session,
             user_id=cast(UserProtocol, session).id,
             current_tenant_id=session.tenant_id,
             is_superadmin=bool(session.is_superadmin),
@@ -185,7 +205,7 @@ async def delete_company(
         company = await company_service.delete(
             db,
             company_id=company_id,
-            user=cast(UserModel, session),            
+            user=session,            
             user_id=cast(UserProtocol, session).id,
             current_tenant_id=session.tenant_id,
             is_superadmin=bool(session.is_superadmin),

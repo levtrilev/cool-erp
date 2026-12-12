@@ -18,6 +18,8 @@ from app.core.sections.schemas import (
     SectionCreateSchema,
     SectionResponseSchema,
     SectionUpdateSchema,
+    SectionSortField, 
+    SortOrder,        
 )
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,10 @@ async def get_sections(
     limit: int = Query(100, gt=0, le=1000),   # ✅ защита от ZeroDivisionError
     search: str | None = None,
     target_tenant_id: uuid.UUID | None = None,
+    filter_section_type: str | None = Query(None, description="Фильтр по типу раздела"), 
+    filter_tenant_id: uuid.UUID | None = Query(None, description="Фильтр по ID организации"), 
+    sort_by: SectionSortField | None = Query(None, description="Поле сортировки"), 
+    sort_order: SortOrder = Query(SortOrder.asc, description="Направление сортировки"), 
 ) -> ApiResponse[PaginatedResponse[SectionResponseSchema]]:
     """Список разделов, видимых пользователю."""
     items, total = await crud_section.list_for_user(
@@ -43,6 +49,10 @@ async def get_sections(
         skip=skip,
         limit=limit,
         search=search,
+        filter_section_type=filter_section_type, 
+        filter_tenant_id=filter_tenant_id,       
+        sort_by=sort_by,                         
+        sort_order=sort_order,                   
     )
 
     paginated = PaginatedResponse[SectionResponseSchema](

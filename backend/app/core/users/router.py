@@ -115,6 +115,9 @@ async def read_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, gt=0, le=1000),
     search: str | None = None,
+    sort_by: str | None = Query(None, description="Поле для сортировки"), 
+    sort_order: str | None = Query(None, description="asc или desc"),   
+    filter_role: str | None = Query(None, description="superadmin | admin | user"), 
 ) -> ApiResponse[PaginatedResponse[UserResponseSchema]]:
     """Получение списка пользователей с пагинацией."""
     is_superadmin: bool = bool(session.is_superadmin)
@@ -130,6 +133,9 @@ async def read_users(
         search=search,
         user_is_superadmin=is_superadmin,
         target_tenant_id=tenant_id,
+        sort_by=sort_by,       
+        sort_order=sort_order, 
+        filter_role=filter_role, 
     )
 
     return ApiResponse(

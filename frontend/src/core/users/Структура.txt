@@ -1,0 +1,15 @@
+src/core/users/
+├── AdminUsersPage.tsx          (Главный файл: стейты, фильтры, запросы, таблица и карточки)
+├── ProfilePage.tsx             (Страница профиля текущего пользователя)
+├── CreateUserModal.tsx         (Модалка создания/копирования пользователя)
+├── EditUserModal.tsx           (Модалка редактирования пользователя + теги)
+├── RegisterModal.tsx           (Модалка публичной регистрации)
+├── RegisterPage.tsx            (Страница публичной регистрации)
+├── UserRegisterForm.tsx        (Форма регистрации, вынесенная в отдельный компонент)
+├── schemas.ts                  (Zod-схемы для всех форм модуля)
+├── users.constants.ts          (COLUMNS, USERS_SORT_FILTER_COLUMNS, buildInitialColumnStates)
+├── users.utils.ts              (toStoredUsers, fromStoredUsers, USERS_TABLE_DEFAULT_STATE)
+│
+└── components/                 (Папка с UI-компонентами)
+    ├── UsersTable.tsx          (Таблица для десктопа на базе DocumentTable)
+    └── UsersCards.tsx          (Карточки для мобилки)

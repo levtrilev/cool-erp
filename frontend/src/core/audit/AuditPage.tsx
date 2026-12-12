@@ -15,11 +15,11 @@ export const AuditPage = ({ className }: AuditPageProps) => {
       <Tabs
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as "access" | "data")}
-        className="flex-1 flex flex-col min-h-0"
+        className="flex-1 flex flex-col min-h-0 h-full"
       >
         <TabsContent
           value="access"
-          className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
+          className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden h-full"
         >
           {activeTab === "access" && (
             <AuditAccessTab activeTab={activeTab} onTabChange={setActiveTab} />
@@ -28,7 +28,7 @@ export const AuditPage = ({ className }: AuditPageProps) => {
 
         <TabsContent
           value="data"
-          className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
+          className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden h-full"
         >
           {activeTab === "data" && (
             <AuditDataTab activeTab={activeTab} onTabChange={setActiveTab} />

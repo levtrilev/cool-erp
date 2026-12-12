@@ -4,14 +4,14 @@ CRUD типов номенклатуры.
 Контроль доступа через AccessService, двойные блокировки (Правило №40),
 flush в CRUD / commit в роутере (Правило №31).
 """
-import string
 import uuid
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, cast as typing_cast
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.access.schemas import AccessResult, UserProtocol
 from app.core.access.service import AccessService, DocumentProtocol
@@ -19,6 +19,7 @@ from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.schemas import SortOrder
 from app.core.sections.models import SectionModel, SectionType
+from app.core.users.models import UserModel
 from app.modules.sales.item_types.exceptions import (
     SalesItemTypeEditingLockedError,
     SalesItemTypeNotFoundError,
@@ -60,6 +61,11 @@ class CRUDSalesItemType(
         filter_item_class: str | None = None,
         filter_vat_rate: Decimal | None = None,
         filter_doc_number: str | None = None,
+        filter_doc_status: str | None = None,
+        filter_author_id: uuid.UUID | None = None,
+        filter_section_id: uuid.UUID | None = None,
+        filter_updated_from: datetime | None = None,
+        filter_updated_to: datetime | None = None,
         filter_updated_at: datetime | None = None,
     ) -> tuple[list[SalesItemTypeModel], int]:
         model = self.model
@@ -74,6 +80,25 @@ class CRUDSalesItemType(
         count_stmt = (
             select(func.count()).select_from(model).where(base_where, access_filter)
         )
+
+        # ✅ JOIN с sections (если нужен фильтр или сортировка по разделу)
+        need_sections_join = (
+            filter_section_id is not None
+            or sort_by == SalesItemTypeSortField.section_name
+        )
+        if need_sections_join:
+            stmt = stmt.outerjoin(SectionModel, model.section_id == SectionModel.id)
+            count_stmt = count_stmt.outerjoin(SectionModel, model.section_id == SectionModel.id)
+
+        # ✅ JOIN с users (если нужен фильтр или сортировка по автору)
+        user_alias = aliased(UserModel)
+        need_users_join = (
+            filter_author_id is not None
+            or sort_by == SalesItemTypeSortField.author_name
+        )
+        if need_users_join:
+            stmt = stmt.outerjoin(user_alias, model.author_id == user_alias.id)
+            count_stmt = count_stmt.outerjoin(user_alias, model.author_id == user_alias.id)
 
         if search:
             pattern: str = f"%{search}%"
@@ -101,46 +126,66 @@ class CRUDSalesItemType(
             cond = model.doc_number.ilike(f"%{filter_doc_number}%")
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
+            
+        if filter_doc_status:
+            cond = model.doc_status == filter_doc_status
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_author_id:
+            cond = model.author_id == filter_author_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+            
+        if filter_section_id:
+            cond = SectionModel.id == filter_section_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ✅ Фильтры по датам (приходят в UTC с фронтенда)
+        if filter_updated_from is not None:
+            cond = model.updated_at >= filter_updated_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_updated_to is not None:
+            cond = model.updated_at <= filter_updated_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
         if filter_updated_at is not None:
-            day_start = datetime.combine(
-                filter_updated_at.date(), time.min, tzinfo=timezone.utc
-            )
-            day_end = day_start + timedelta(days=1)
-            cond = and_(model.updated_at >= day_start, model.updated_at < day_end)
+            day_start = datetime.combine(filter_updated_at.date(), datetime.min.time())
+            day_end = datetime.combine(filter_updated_at.date(), datetime.max.time())
+            cond = and_(model.updated_at >= day_start, model.updated_at <= day_end)
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
 
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
 
         ascending: bool = sort_order == SortOrder.ASC
-        if sort_by == typing_cast(string, SalesItemTypeSortField.item_name):
-            stmt = stmt.order_by(
-                model.name.asc() if ascending else model.name.desc()
-            )
+        if sort_by == SalesItemTypeSortField.item_name:
+            stmt = stmt.order_by(model.name.asc() if ascending else model.name.desc())
         elif sort_by == SalesItemTypeSortField.item_class:
-            stmt = stmt.order_by(
-                model.item_class.asc() if ascending else model.item_class.desc()
-            )
+            stmt = stmt.order_by(model.item_class.asc() if ascending else model.item_class.desc())
         elif sort_by == SalesItemTypeSortField.vat_rate:
-            stmt = stmt.order_by(
-                model.vat_rate.asc() if ascending else model.vat_rate.desc()
-            )
+            stmt = stmt.order_by(model.vat_rate.asc() if ascending else model.vat_rate.desc())
         elif sort_by == SalesItemTypeSortField.doc_number:
-            stmt = stmt.order_by(
-                model.doc_number.asc() if ascending else model.doc_number.desc()
-            )
+            stmt = stmt.order_by(model.doc_number.asc().nullslast() if ascending else model.doc_number.desc().nullslast())
         elif sort_by == SalesItemTypeSortField.updated_at:
-            stmt = stmt.order_by(
-                model.updated_at.asc() if ascending else model.updated_at.desc()
-            )
+            stmt = stmt.order_by(model.updated_at.asc() if ascending else model.updated_at.desc())
+        elif sort_by == SalesItemTypeSortField.section_name:
+            stmt = stmt.order_by(SectionModel.name.asc() if ascending else SectionModel.name.desc())
+        elif sort_by == SalesItemTypeSortField.author_name:
+            stmt = stmt.order_by(user_alias.name.asc() if ascending else user_alias.name.desc())
+        elif sort_by == SalesItemTypeSortField.doc_status:
+            stmt = stmt.order_by(model.doc_status.asc() if ascending else model.doc_status.desc())
         else:
             stmt = stmt.order_by(model.created_at.desc())
+            
         stmt = stmt.order_by(model.id.asc())
         stmt = stmt.offset(skip).limit(limit)
 
-        items: list[SalesItemTypeModel] = list(
-            (await db.execute(stmt)).scalars().all()
-        )
+        items: list[SalesItemTypeModel] = list((await db.execute(stmt)).scalars().all())
         return items, total
 
     # ==================================================================
@@ -285,6 +330,7 @@ class CRUDSalesItemType(
             or_(
                 model.editing_by_user_id.is_(None),
                 model.editing_since < cutoff,
+                model.editing_by_user_id == user_id,  # ✅ Наша блокировка
             ),
         ]
         if not is_superadmin:

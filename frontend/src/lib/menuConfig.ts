@@ -1,14 +1,22 @@
+// frontend/src/lib/menuConfig.ts
 import {
   FileText,
   Database,
   Settings,
   Users,
-  Building2,
-  Gift,
-  HouseIcon,
-  GlobeIcon,
-  GlobeCheck,
-  Shield,
+  Package,
+  Warehouse,
+  Globe,
+  ShoppingCart,
+  Layers,
+  Contact,
+  Landmark,
+  FolderOpen,
+  Tags,
+  UserCog, // ✅ Для Ролей
+  History, // ✅ Для Аудита
+  Network, 
+  FileType2 
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -37,23 +45,20 @@ export const MENU_CONFIG: MenuItem[] = [
         id: "warehouses",
         label: "Склады",
         path: "/inventory/warehouses",
-        icon: HouseIcon,
+        icon: Warehouse,
       },
       {
         id: "companies",
-        label: "Компании",
+        label: "Контрагенты", // ✅ Переименовали
         path: "/business-partners/companies",
-        icon: GlobeIcon,
+        icon: Contact,
       },
       {
         id: "regions",
         label: "Регионы",
         path: "/sales/regions",
-        icon: GlobeCheck,
+        icon: Globe,
       },
-      // Здесь будут добавлены другие пункты НСИ:
-      // { id: "organizations", label: "Организации", path: "/organizations", icon: Building2 },
-      // { id: "sections", label: "Разделы", path: "/sections", icon: Folder },
     ],
   },
   {
@@ -65,19 +70,19 @@ export const MENU_CONFIG: MenuItem[] = [
         id: "orders",
         label: "Заказы",
         path: "/sales/orders",
-        icon: GlobeCheck,
+        icon: ShoppingCart,
       },
       {
         id: "goods",
         label: "Товары",
         path: "/sales/goods",
-        icon: Gift,
+        icon: Package,
       },
       {
         id: "itemtypes",
         label: "Типы номенклатуры",
         path: "/sales/itemtypes",
-        icon: Gift,
+        icon: Layers,
       },
     ],
   },
@@ -97,61 +102,54 @@ export const MENU_CONFIG: MenuItem[] = [
         id: "tenants",
         label: "Организации",
         path: "/admin/tenants",
-        icon: Building2,
+        icon: Landmark,
       },
       {
         id: "sections",
         label: "Разделы",
         path: "/admin/sections",
-        icon: Building2,
+        icon: FolderOpen,
       },
       {
         id: "domains",
         label: "Домены",
         path: "/admin/domains",
-        icon: Building2,
+        icon: Network,
       },
       {
         id: "doctypes",
         label: "Типы документов",
         path: "/admin/doctypes",
-        icon: Building2,
+        icon: FileType2,
       },
       {
         id: "roles",
         label: "Роли",
         path: "/admin/roles",
-        icon: Building2,
+        icon: UserCog, // ✅ Шестеренка у пользователя
       },
       {
         id: "tags",
         label: "Тэги доступа",
         path: "/admin/tags",
-        icon: Building2,
+        icon: Tags,
       },
       {
         id: "audit",
         label: "Аудит",
         path: "/admin/audit",
-        icon: Shield,
+        icon: History, // ✅ История
       },
     ],
   },
 ];
 
-// Функция для получения плоского списка всех путей (для активной навигации)
 export const getAllPaths = (items: MenuItem[] = MENU_CONFIG): string[] => {
   const paths: string[] = [];
-
   const traverse = (item: MenuItem) => {
-    if (item.path) {
-      paths.push(item.path);
-    }
-    if (item.children) {
-      item.children.forEach(traverse);
-    }
+    if (item.path) paths.push(item.path);
+    if (item.children) item.children.forEach(traverse);
   };
-
   items.forEach(traverse);
   return paths;
 };

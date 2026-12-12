@@ -11,7 +11,7 @@
   DELETE /sales-orders/{order_id}/lock  — освобождение блокировки
 """
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import cast as typing_cast
 
@@ -77,12 +77,20 @@ async def get_sales_orders(
     sort_by: SalesOrderSortField | None = None,
     sort_order: SortOrder = SortOrder.ASC,
     filter_doc_number: str | None = None,
-    filter_doc_date: date | None = None,
+    filter_doc_date: datetime | None = None,
     filter_customer_name: str | None = None,
     filter_supplier_name: str | None = None,
     filter_doc_status: str | None = None,
     filter_updated_at: date | None = None,
     filter_total_amount: str | None = None,
+    filter_customer_id: uuid.UUID | None = None,
+    filter_supplier_id: uuid.UUID | None = None,
+    filter_manager_id: uuid.UUID | None = None,
+    filter_delivery_due_date_from: datetime | None = None,
+    filter_delivery_due_date_to: datetime | None = None,
+    filter_delivery_due_date: datetime | None = None,
+    filter_doc_date_from: date  | None = None, 
+    filter_doc_date_to: date  | None = None,   
 ) -> ApiResponse[PaginatedResponse[SalesOrderResponseSchema]]:
     """Список заказов с контролем доступа, сортировкой и фильтрацией."""
     items, total = await crud_sales_order.get_multi(
@@ -102,6 +110,14 @@ async def get_sales_orders(
         filter_doc_status=filter_doc_status,
         filter_updated_at=filter_updated_at,
         filter_total_amount=_parse_amount_filter(filter_total_amount),
+        filter_customer_id=filter_customer_id,
+        filter_supplier_id=filter_supplier_id,
+        filter_manager_id=filter_manager_id,
+        filter_delivery_due_date_from=filter_delivery_due_date_from,
+        filter_delivery_due_date_to=filter_delivery_due_date_to,
+        filter_delivery_due_date=filter_delivery_due_date,
+        filter_doc_date_from=filter_doc_date_from, 
+        filter_doc_date_to=filter_doc_date_to,    
     )
     paginated = PaginatedResponse[SalesOrderResponseSchema](
         items=[SalesOrderResponseSchema.model_validate(item) for item in items],

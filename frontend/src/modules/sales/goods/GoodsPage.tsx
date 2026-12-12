@@ -1,161 +1,56 @@
-// frontend/src/modules/sales/goods/GoodsPage.tsx (полная замена)
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+// frontend/src/modules/sales/goods/GoodsPage.tsx
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import {
-  Plus,
-  Trash2,
-  Search,
-  Loader2,
-  Lock,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { useToast } from "@/components/ui/use-toast";
+import { Button } from "@/components/ui/button";
+import { startOfDay, endOfDay } from "date-fns";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { Pagination } from "@/lib/reusable/Pagination";
+import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
+import { useMediaQuery } from "usehooks-ts";
+
 import {
   useListGoodsSalesGoodsGet,
   useDeleteGoodsSalesGoodsGoodsIdDelete,
-  listGoodsSalesGoodsGet,
   useAcquireGoodsLockSalesGoodsGoodsIdLockPost,
   useReleaseGoodsLockSalesGoodsGoodsIdLockDelete,
 } from "@/api/generated/sales-goods/sales-goods";
 import {
   SalesGoodsResponseSchema,
-  SalesGoodsSortField,
   SortOrder,
-  type TableColumnStateSchema,
-  type TablePreferenceSchema,
-  type TablePreferenceSchemaColumnStates,
 } from "@/api/generated/coolERP.schemas";
-import { EditGoodModal } from "./EditGoodModal";
-import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import {
-  ColumnHeaderMenu,
-  type ColumnDef,
   type ColumnState,
   type ColumnStates,
-} from "@/core/notes/ColumnHeaderMenu";
+} from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+
+import { EditGoodModal } from "./EditGoodModal";
+import { GoodsTable } from "./components/GoodsTable";
+import { GoodsCards } from "./components/GoodsCards";
+import { GoodsHeader } from "./GoodsHeader";
+import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./goods.constants";
 import {
-  columnFilterFromApi,
-  columnFilterToApi,
-  columnSortFromApi,
-  columnSortToApi,
-} from "@/lib/ui-preferences/tableColumnStates";
+  type GoodsTableViewState,
+  type GoodsQueryFilters,
+  GOODS_TABLE_DEFAULT_STATE,
+  toStoredGoods,
+  fromStoredGoods,
+  locateRecord,
+} from "./goods.utils";
 
-/**
- * ✅ P3: колонка «Раздел» скрыта ТОЛЬКО из представления.
- * Определение колонки, ширина и JSX оставлены в коде под этим флагом:
- * возврат в таблицу = переключение флага на true без иных правок.
- * Конфигурируемый набор колонок в UI — отдельная задача (не реализуется).
- */
-const SHOW_SECTION_COLUMN = false;
-
-type GoodsListParams = NonNullable<
-  Parameters<typeof listGoodsSalesGoodsGet>[0]
->;
-type GoodsQueryFilters = Omit<GoodsListParams, "skip" | "limit">;
-
-const SORT_FIELD_BY_COLUMN: Record<string, SalesGoodsSortField> = {
-  name: SalesGoodsSortField.name,
-  item_type_name: SalesGoodsSortField.item_type_name,
-  updated_at: SalesGoodsSortField.updated_at,
-};
-
-const SORT_FILTER_COLUMNS: ColumnDef[] = [
-  { id: SalesGoodsSortField.name, label: "Название", type: "string" },
-  { id: SalesGoodsSortField.item_type_name, label: "Тип номенклатуры", type: "string" },
-  { id: SalesGoodsSortField.updated_at, label: "Обновлено", type: "date" },
-];
-
-// ✅ section_name оставлен в конфигурации ширин: возврат колонки не трогает ресайз
-const COLUMNS = [
-  { id: "name", initialWidth: 200, minWidth: 140 },
-  { id: "item_type_name", initialWidth: 170, minWidth: 110 },
-  { id: "description", initialWidth: 200, minWidth: 100 },
-  { id: "author_name", initialWidth: 150, minWidth: 100 },
-  { id: "section_name", initialWidth: 160, minWidth: 100 },
-  { id: "updated_at", initialWidth: 150, minWidth: 110 },
-  { id: "actions", initialWidth: 70, minWidth: 60 },
-];
-
-const buildInitialColumnStates = (): ColumnStates =>
-  Object.fromEntries(
-    SORT_FILTER_COLUMNS.map((c) => [c.id, { sort: null, filter: null }]),
-  );
-
-// ── Персистентный вид таблицы (серверный) ─────────────────────────
-interface GoodsTableViewState {
-  columnStates: ColumnStates;
-  search: string;
-  page: number;
-}
-
-const GOODS_TABLE_DEFAULT_STATE: GoodsTableViewState = {
-  columnStates: buildInitialColumnStates(),
-  search: "",
-  page: 1,
-};
-
-const toStoredGoods = (state: GoodsTableViewState): TablePreferenceSchema => ({
-  column_states: Object.fromEntries(
-    Object.entries(state.columnStates).map(([key, value]) => [
-      key,
-      { sort: columnSortToApi(value.sort), filter: columnFilterToApi(value.filter) },
-    ]),
-  ),
-  search: state.search,
-  page: state.page,
-  page_size: 10,
-});
-
-const fromStoredGoods = (
-  stored: TablePreferenceSchema | undefined,
-  defaults: GoodsTableViewState,
-): GoodsTableViewState => {
-  if (stored === undefined) return defaults;
-  const columnStates: ColumnStates = buildInitialColumnStates();
-  const storedColumns: TablePreferenceSchemaColumnStates =
-    stored.column_states ?? {};
-  for (const column of SORT_FILTER_COLUMNS) {
-    const raw: TableColumnStateSchema | undefined = storedColumns[column.id];
-    if (raw === undefined) continue;
-    columnStates[column.id] = {
-      sort: columnSortFromApi(raw.sort),
-      filter: columnFilterFromApi(raw.filter),
-    };
-  }
-  return {
-    columnStates,
-    search: stored.search ?? "",
-    page: stored.page ?? 1,
-  };
-};
-
-export const GoodsPage = () => {
-  const { toast } = useToast();
+export function GoodsPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
   const {
     state: viewState,
@@ -171,126 +66,74 @@ export const GoodsPage = () => {
   const columnStates: ColumnStates = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
-  const [limit] = useState(10);
+  const pageSize = viewState.pageSize;
 
-  // ✅ Правило №47: ввод поиска — локальное транзиентное состояние
-  const [searchInput, setSearchInput] = useState<string>("");
-  const searchInputInitializedRef = useRef<boolean>(false);
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  useEffect(() => {
-    if (!isRestored || searchInputInitializedRef.current) return;
-    searchInputInitializedRef.current = true;
-    setSearchInput(search);
-  }, [isRestored, search]);
-
-  const setPage = useCallback(
-    (next: number): void => setViewState((prev) => ({ ...prev, page: next })),
-    [setViewState],
-  );
-  const setSearch = useCallback(
-    (next: string): void => setViewState((prev) => ({ ...prev, search: next })),
-    [setViewState],
-  );
-  const setColumnStates = useCallback<
-    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => void
-  >(
-    (action) =>
-      setViewState((prev) => ({
-        ...prev,
-        columnStates:
-          typeof action === "function" ? action(prev.columnStates) : action,
-      })),
-    [setViewState],
-  );
-
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingGood, setEditingGood] =
-    useState<SalesGoodsResponseSchema | null>(null);
   const [deleteGoodId, setDeleteGoodId] = useState<string | null>(null);
-  const [highlightedGoodId, setHighlightedGoodId] = useState<string | null>(
-    null,
-  );
-  const [readOnly, setReadOnly] = useState(false);
-  const [readOnlyReason, setReadOnlyReason] = useState<string>("");
+  const [highlightedGoodId, setHighlightedGoodId] = useState<string | null>(null);
+  const [copyFromGood, setCopyFromGood] = useState<SalesGoodsResponseSchema | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
 
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "goods-table-widths",
   );
 
+  const setPage = useCallback(
+    (next: number) => setViewState((prev) => ({ ...prev, page: next })),
+    [setViewState],
+  );
+
+  // ✅ Универсальный хук для фильтров и поиска
+  const {
+    searchInput,
+    setSearchInput,
+    headerFilters,
+    setFilter,
+    resetAllFilters,
+    totalActiveFilters,
+  } = useTableFilters({
+    columnStates,
+    defaultColumnStates: GOODS_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    // ✅ Сбрасываем ВСЁ состояние (включая pageSize) при клике на «Сбросить фильтры»
+    onResetAll: () => setViewState(GOODS_TABLE_DEFAULT_STATE),
+    storageKey: "goods",
+  });
+
+  const setColumnStates = useCallback(
+    (action: any) => {
+      setViewState((prev) => ({
+        ...prev,
+        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+      }));
+    },
+    [setViewState],
+  );
+
   const sortColumnId = useMemo(
-    () =>
-      Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ??
-      null,
+    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
     [columnStates],
   );
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
-  const strFilter = useCallback(
-    (columnId: string): string | undefined => {
-      const value = columnStates[columnId]?.filter;
-      return typeof value === "string" && value.length > 0 ? value : undefined;
-    },
-    [columnStates],
-  );
-
-  const hasActiveFiltersOrSort = useMemo(
-    () =>
-      sortColumnId !== null ||
-      Object.values(columnStates).some(
-        (s) => s.filter !== null && s.filter !== "",
-      ),
-    [columnStates, sortColumnId],
-  );
-
-  const queryFilters: GoodsQueryFilters = useMemo(
-    () => ({
-      search: search || undefined,
-      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
-      sort_order: sortColumnId
-        ? sortDirection === "desc"
-          ? SortOrder.desc
-          : SortOrder.asc
-        : undefined,
-      filter_name: strFilter("name"),
-      filter_item_type_name: strFilter("item_type_name"),
-      filter_updated_at: strFilter("updated_at"),
-    }),
-    [search, sortColumnId, sortDirection, strFilter],
-  );
-
-  const { data, isLoading, refetch } = useListGoodsSalesGoodsGet(
-    { skip: (page - 1) * limit, limit, ...queryFilters },
-    { query: { enabled: isRestored, placeholderData: keepPreviousData } },
-  );
-
-  const deleteMutation = useDeleteGoodsSalesGoodsGoodsIdDelete();
-  const acquireLockMutation = useAcquireGoodsLockSalesGoodsGoodsIdLockPost();
-  const releaseLockMutation = useReleaseGoodsLockSalesGoodsGoodsIdLockDelete();
-
-  const pageMeta = data?.data;
-  const items: SalesGoodsResponseSchema[] = useMemo(
-    () => pageMeta?.items ?? [],
-    [pageMeta?.items],
-  );
-  const total: number = pageMeta?.total ?? 0;
-  const totalPages: number = Math.max(1, Math.ceil(total / limit));
-
-  useEffect(() => {
-    if (!isRestored || data === undefined) return;
-    if (page > totalPages) setPage(totalPages);
-  }, [isRestored, data, page, totalPages, setPage]);
-
   const handleColumnChange = useCallback(
     (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev) => {
+      setColumnStates((prev: ColumnStates) => {
         const next: ColumnStates = {
           ...prev,
           [columnId]: { ...prev[columnId], ...patch },
         };
         if (patch.sort !== undefined && patch.sort !== null) {
           for (const key of Object.keys(next)) {
-            if (key !== columnId) next[key] = { ...next[key], sort: null };
+            if (key !== columnId) {
+              next[key] = { ...next[key], sort: null };
+            }
           }
         }
         return next;
@@ -300,44 +143,116 @@ export const GoodsPage = () => {
     [setColumnStates, setPage],
   );
 
-  const resetFiltersAndSort = useCallback(() => {
-    setColumnStates(buildInitialColumnStates());
-    setPage(1);
-  }, [setColumnStates, setPage]);
+  // ✅ Фильтры только из шапки (колоночных фильтров нет — только сортировка)
+  const queryFilters: GoodsQueryFilters = useMemo(
+    () => ({
+      search: search || undefined,
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      sort_order: sortColumnId
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
+        : undefined,
+      filter_author_id: headerFilters.authorId,
+      filter_section_id: headerFilters.sectionId,
+      filter_doc_status: headerFilters.status,
+      filter_item_type_id: headerFilters.itemTypeId,
+      filter_updated_from: headerFilters.dateRange?.from
+        ? startOfDay(headerFilters.dateRange.from).toISOString()
+        : undefined,
+      filter_updated_to: headerFilters.dateRange?.to
+        ? endOfDay(headerFilters.dateRange.to).toISOString()
+        : undefined,
+    }),
+    [search, sortColumnId, sortDirection, headerFilters],
+  );
+
+  const { data, isLoading, isFetching, refetch } = useListGoodsSalesGoodsGet(
+    {
+      skip: (page - 1) * pageSize,
+      limit: pageSize,
+      ...queryFilters,
+    },
+    {
+      query: {
+        enabled: isRestored,
+        placeholderData: keepPreviousData,
+      },
+    },
+  );
+
+  const deleteMutation = useDeleteGoodsSalesGoodsGoodsIdDelete();
+  const acquireLockMutation = useAcquireGoodsLockSalesGoodsGoodsIdLockPost();
+  const releaseLockMutation = useReleaseGoodsLockSalesGoodsGoodsIdLockDelete();
+
+  // ✅ Универсальный хук для модалки и блокировок
+  const {
+    isModalOpen,
+    editingItem: editingGood,
+    readOnly,
+    readOnlyReason,
+    openEdit,
+    openCreate,
+    handleModalClose,
+  } = useDocumentModal<SalesGoodsResponseSchema>({
+    entityName: "Товар",
+    acquireLockFn: (args) => acquireLockMutation.mutateAsync({ goodsId: args.id }),
+    releaseLockFn: (args) => releaseLockMutation.mutateAsync({ goodsId: args.id }),
+  });
+
+  // ✅ Снятие блокировки при закрытии вкладки
+  useReleaseLockOnUnload({
+    isOpen: isModalOpen,
+    docId: editingGood?.id,
+    readOnly: readOnly,
+    apiBaseUrl: "/api/v1/sales/goods",
+  });
+
+  const goods = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages: number = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
+  useEffect(() => {
+    if (highlightedGoodId) {
+      const timer = setTimeout(() => setHighlightedGoodId(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [highlightedGoodId]);
 
   const handleGoodSaved = useCallback(
-    async (id: string, name?: string): Promise<void> => {
+    async (id: string, name?: string) => {
       await queryClient.invalidateQueries({ queryKey: ["sales-goods"] });
       const refreshed = await refetch();
-      const currentItems: SalesGoodsResponseSchema[] =
-        refreshed.data?.data?.items ?? [];
+      const currentItems = refreshed.data?.data?.items ?? [];
+
       if (currentItems.some((item) => item.id === id)) {
         setHighlightedGoodId(id);
-        toast({ title: "Успешно сохранено" });
+        toast({ title: "Сохранено" });
         return;
       }
+
       try {
-        const fullList = await listGoodsSalesGoodsGet({
-          limit: 1000,
-          skip: 0,
-          ...queryFilters,
-        });
-        const foundIndex: number = (fullList.data?.items ?? []).findIndex(
-          (item) => item.id === id,
-        );
-        if (foundIndex === -1) {
+        const location = await locateRecord(id, queryFilters, pageSize);
+        if (location === null) {
           toast({
             title: "Сохранено",
-            description: hasActiveFiltersOrSort
-              ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
-              : "Запись не найдена в списке. Обновите страницу.",
+            description:
+              totalActiveFilters > 0 || search
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
+                : "Запись не найдена в списке. Обновите страницу.",
           });
           return;
         }
-        const targetPage: number = Math.floor(foundIndex / limit) + 1;
+
+        const targetPage: number = location.page;
         toast({
           title: "Сохранено",
-          description: `Товар «${name ?? ""}» теперь на странице ${targetPage}.`,
+          description: `Запись «${name ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
           action: (
             <Button
               variant="outline"
@@ -356,8 +271,7 @@ export const GoodsPage = () => {
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
-          description:
-            err?.response?.data?.detail || "Не удалось определить страницу",
+          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
         });
       }
     },
@@ -365,10 +279,11 @@ export const GoodsPage = () => {
       queryClient,
       refetch,
       queryFilters,
-      limit,
+      pageSize,
       setPage,
       toast,
-      hasActiveFiltersOrSort,
+      totalActiveFilters,
+      search,
     ],
   );
 
@@ -380,388 +295,132 @@ export const GoodsPage = () => {
       setDeleteGoodId(null);
       toast({ title: "Товар удалён" });
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { detail?: string } } };
+      const err = error as { response?: { status?: number; data?: { detail?: string } } };
       toast({
         variant: "destructive",
         title: "Ошибка удаления",
-        description: err?.response?.data?.detail || "Не удалось удалить товар!",
+        description:
+          err?.response?.status === 423
+            ? "Товар заблокирован другим пользователем и не может быть удалён"
+            : err?.response?.data?.detail || "Не удалось удалить товар",
       });
     }
   };
 
-  const openEdit = async (item: SalesGoodsResponseSchema): Promise<void> => {
-    setEditingGood(item);
-    if (item.is_editing_locked) {
-      setReadOnly(true);
-      setReadOnlyReason(
-        "Документ редактируется другим пользователем. Вы можете только просматривать данные.",
-      );
-      setIsModalOpen(true);
-      return;
-    }
-    try {
-      await acquireLockMutation.mutateAsync({ goodsId: item.id });
-      setReadOnly(false);
-      setReadOnlyReason("");
-      setIsModalOpen(true);
-    } catch (error: unknown) {
-      const err = error as {
-        response?: { status?: number; data?: { detail?: string } };
-      };
-      const status = err?.response?.status;
-      if (status === 403) {
-        setReadOnly(true);
-        setReadOnlyReason(
-          "У вас нет прав на изменение этого документа. Доступен только просмотр.",
-        );
-        setIsModalOpen(true);
-      } else if (status === 423) {
-        setReadOnly(true);
-        setReadOnlyReason(
-          "Документ редактируется другим пользователем. Открыт в режиме только для чтения.",
-        );
-        setIsModalOpen(true);
-        toast({
-          variant: "destructive",
-          title: "Документ занят",
-          description: "Документ редактируется другим пользователем.",
-        });
-      } else {
-        toast({
-          variant: "destructive",
-          title: "Ошибка блокировки",
-          description: err?.response?.data?.detail || "Не удалось открыть документ",
-        });
-      }
-    }
+  const handleCopy = (item: SalesGoodsResponseSchema) => {
+    setCopyFromGood(item);
+    setIsCopyOpen(true);
   };
 
-  const handleModalClose = async (open: boolean): Promise<void> => {
-    if (!open && editingGood && !readOnly) {
-      try {
-        await releaseLockMutation.mutateAsync({ goodsId: editingGood.id });
-      } catch {
-        // Ошибки освобождения игнорируются (таймаут 30 минут снимет блокировку)
-      }
-    }
-    setIsModalOpen(open);
-    if (!open) {
-      setEditingGood(null);
-      setReadOnly(false);
-      setReadOnlyReason("");
-    }
+  const handleCopyModalClose = (open: boolean) => {
+    setIsCopyOpen(open);
+    if (!open) setCopyFromGood(null);
   };
-
-  useEffect(() => {
-    if (highlightedGoodId && items.some((item) => item.id === highlightedGoodId)) {
-      const timer = setTimeout(() => setHighlightedGoodId(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [items, highlightedGoodId]);
-
-  const openCreate = (): void => {
-    setEditingGood(null);
-    setReadOnly(false);
-    setIsModalOpen(true);
-  };
-
-  const formatDate = (iso: string | null | undefined): string => {
-    if (!iso) return "—";
-    return new Date(iso).toLocaleString("ru-RU", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const renderSortableHeader = (columnId: string) => {
-    const col = SORT_FILTER_COLUMNS.find((c) => c.id === columnId);
-    if (!col) return null;
-    return (
-      <TableHead
-        style={{ width: widths[columnId as keyof typeof widths] }}
-        className="relative"
-      >
-        <ColumnHeaderMenu
-          column={col}
-          state={columnStates[columnId]}
-          onChange={handleColumnChange}
-        />
-        <div
-          className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-          onMouseDown={(e) => handleMouseDown(columnId, e)}
-        />
-      </TableHead>
-    );
-  };
-
-  const visibleColumnCount: number = 6 + (SHOW_SECTION_COLUMN ? 1 : 0);
 
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Товары</h1>
-          <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-            Всего: {total}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={resetWidths}>
-            Сбросить ширину
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={resetFiltersAndSort}
-            disabled={!hasActiveFiltersOrSort}
-          >
-            Сбросить фильтры/сортировку
-          </Button>
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4 mr-2" /> Создать
-          </Button>
-        </div>
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <GoodsHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          activeFiltersCount={totalActiveFilters}
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          itemTypeIdFilter={headerFilters.itemTypeId}
+          onItemTypeIdFilterChange={(v) => setFilter("itemTypeId", v)}
+          authorIdFilter={headerFilters.authorId}
+          onAuthorIdFilterChange={(v) => setFilter("authorId", v)}
+          sectionIdFilter={headerFilters.sectionId}
+          onSectionIdFilterChange={(v) => setFilter("sectionId", v)}
+          statusFilter={headerFilters.status}
+          onStatusFilterChange={(v) => setFilter("status", v)}
+          dateRange={headerFilters.dateRange}
+          onDateRangeChange={(r) => setFilter("dateRange", r)}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
+        />
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(searchInput);
-          setPage(1);
-        }}
-        className="flex gap-2"
-      >
-        <Input
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Поиск по названию, описанию, номеру..."
-          className="max-w-md"
-        />
-        <Button type="submit">
-          <Search className="h-4 w-4 mr-2" /> Найти
-        </Button>
-      </form>
+      <div className="flex-1 min-h-0">
+        {!isRestored || isLoading ? (
+          <DocumentSkeleton rows={5} />
+        ) : goods.length ? (
+          <>
+            <div className="hidden lg:block w-full h-full">
+              <GoodsTable
+                items={goods}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                widths={widths}
+                handleMouseDown={handleMouseDown}
+                columnStates={columnStates}
+                handleColumnChange={handleColumnChange}
+                highlightedId={highlightedGoodId}
+                onEdit={openEdit}
+                onCopy={handleCopy}
+                onDelete={setDeleteGoodId}
+                sortColumnId={sortColumnId}
+              />
+            </div>
 
-      {!isRestored || isLoading ? (
-        <div className="flex items-center justify-center h-40">
-          <Loader2 className="h-6 w-6 animate-spin" />
-        </div>
-      ) : (
-        <div className="rounded-md border overflow-auto max-h-[calc(100vh-260px)]">
-          <Table className="table-fixed w-full">
-            <TableHeader className="sticky top-0 bg-background z-10 shadow-sm">
-              <TableRow className="h-10 hover:bg-transparent">
-                {renderSortableHeader("name")}
-                {renderSortableHeader("item_type_name")}
-                <TableHead
-                  style={{ width: widths.description }}
-                  className="relative"
-                >
-                  Описание
-                  <div
-                    className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                    onMouseDown={(e) => handleMouseDown("description", e)}
-                  />
-                </TableHead>
-                <TableHead
-                  style={{ width: widths.author_name }}
-                  className="relative"
-                >
-                  Автор
-                  <div
-                    className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                    onMouseDown={(e) => handleMouseDown("author_name", e)}
-                  />
-                </TableHead>
-                {/* ✅ P3: колонка «Раздел» скрыта флагом, код сохранён */}
-                {SHOW_SECTION_COLUMN && (
-                  <TableHead
-                    style={{ width: widths.section_name }}
-                    className="relative"
-                  >
-                    Раздел
-                    <div
-                      className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                      onMouseDown={(e) => handleMouseDown("section_name", e)}
-                    />
-                  </TableHead>
-                )}
-                {renderSortableHeader("updated_at")}
-                <TableHead style={{ width: widths.actions }} />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={visibleColumnCount}
-                    className="text-center py-8 text-muted-foreground"
-                  >
-                    {hasActiveFiltersOrSort || search
-                      ? "Нет записей, соответствующих условиям"
-                      : "Товары не найдены"}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow
-                    key={item.id}
-                    className={
-                      highlightedGoodId === item.id
-                        ? "bg-yellow-100 dark:bg-yellow-900/30 transition-colors duration-300"
-                        : ""
-                    }
-                  >
-                    <TableCell
-                      style={{ width: widths.name }}
-                      className="py-1 align-top overflow-hidden"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openEdit(item)}
-                        className="text-left text-link hover:text-link-hover hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-1 rounded-sm transition-colors"
-                        title={item.name}
-                      >
-                        {item.is_editing_locked && (
-                          <Lock className="inline h-3 w-3 mr-1 text-amber-500" />
-                        )}
-                        {item.name}
-                      </button>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.item_type_name }}
-                      className="py-1 align-top overflow-hidden"
-                    >
-                      <div
-                        className="block w-full truncate"
-                        title={item.item_type_name ?? undefined}
-                      >
-                        {item.item_type_name ?? "—"}
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.description }}
-                      className="py-1 text-muted-foreground align-top overflow-hidden"
-                    >
-                      <div
-                        className="block w-full truncate"
-                        title={item.description ?? undefined}
-                      >
-                        {item.description || "—"}
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.author_name }}
-                      className="py-1 text-muted-foreground align-top overflow-hidden"
-                    >
-                      <div className="block w-full truncate">
-                        {item.author_name ?? "—"}
-                      </div>
-                    </TableCell>
-                    {SHOW_SECTION_COLUMN && (
-                      <TableCell
-                        style={{ width: widths.section_name }}
-                        className="py-1 text-muted-foreground align-top overflow-hidden"
-                      >
-                        <div className="block w-full truncate">
-                          {item.section_name ?? "—"}
-                        </div>
-                      </TableCell>
-                    )}
-                    <TableCell
-                      style={{ width: widths.updated_at }}
-                      className="py-1 text-muted-foreground align-top overflow-hidden"
-                    >
-                      <div className="block w-full truncate">
-                        {formatDate(item.updated_at)}
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.actions }}
-                      className="py-1 align-top"
-                    >
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-destructive hover:text-destructive"
-                        onClick={() => setDeleteGoodId(item.id)}
-                        title="Удалить"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-1 mt-3">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === 1}
-            onClick={() => setPage(1)}
-            aria-label="Первая страница"
-          >
-            <ChevronsLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === 1}
-            onClick={() => setPage(page - 1)}
-            aria-label="Предыдущая страница"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            let pageNum = i + 1;
-            if (totalPages > 5 && page > 3) pageNum = page - 2 + i;
-            if (pageNum > totalPages) return null;
-            return (
-              <Button
-                key={pageNum}
-                size="sm"
-                variant={page === pageNum ? "default" : "outline"}
-                className="h-8 w-8 p-0 tabular-nums"
-                onClick={() => setPage(pageNum)}
-                aria-current={page === pageNum ? "page" : undefined}
-              >
-                {pageNum}
+            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
+              <GoodsCards
+                items={goods}
+                onEdit={openEdit}
+                onCopy={handleCopy}
+                onDelete={setDeleteGoodId}
+                highlightedId={highlightedGoodId}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                sortColumnId={sortColumnId}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
+            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+            <p className="text-lg font-medium">
+              {totalActiveFilters > 0 || search
+                ? "По вашему запросу ничего не найдено"
+                : "Товаров пока нет"}
+            </p>
+            <p className="text-sm mb-4">
+              {totalActiveFilters > 0 || search
+                ? "Попробуйте изменить параметры поиска или фильтры"
+                : "Как только появятся товары, они отобразятся здесь"}
+            </p>
+            {(totalActiveFilters > 0 || search) && (
+              <Button variant="outline" onClick={resetAllFilters}>
+                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
               </Button>
-            );
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === totalPages}
-            onClick={() => setPage(page + 1)}
-            aria-label="Следующая страница"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === totalPages}
-            onClick={() => setPage(totalPages)}
-            aria-label="Последняя страница"
-          >
-            <ChevronsRight className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) => {
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }));
+          }}
+          onJumpInputChange={setJumpInput}
+        />
+      </div>
 
       <EditGoodModal
         open={isModalOpen}
@@ -772,6 +431,18 @@ export const GoodsPage = () => {
         readOnlyReason={readOnlyReason}
       />
 
+      {isCopyOpen && copyFromGood && (
+        <EditGoodModal
+          key={`copy-${copyFromGood.id}`}
+          open={isCopyOpen}
+          onOpenChange={handleCopyModalClose}
+          initialData={null}
+          copyFromGood={copyFromGood}
+          onSaved={handleGoodSaved}
+          readOnly={false}
+        />
+      )}
+
       <AlertDialog
         open={!!deleteGoodId}
         onOpenChange={(open) => !open && setDeleteGoodId(null)}
@@ -780,8 +451,8 @@ export const GoodsPage = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить товар?</AlertDialogTitle>
             <AlertDialogDescription>
-              Товар будет помечен как удалённый (мягкое удаление). Запись
-              останется в БД для аудита, но перестанет отображаться в списках.
+              Товар будет помечен как удалённый (мягкое удаление). Запись останется
+              в БД для аудита, но перестанет отображаться в списках.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -803,4 +474,4 @@ export const GoodsPage = () => {
       </AlertDialog>
     </div>
   );
-};
+}

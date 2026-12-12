@@ -1,8 +1,8 @@
 import { Controller } from "react-hook-form";
 import type { Control, FieldErrors } from "react-hook-form";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { FieldBlock, FieldsGrid } from "@/lib/form-blocks";
 import type { NoteFormData } from "./schemas";
 
 interface NoteCustomFieldsProps {
@@ -16,11 +16,13 @@ export const NoteCustomFields = ({
   errors,
   readOnly,
 }: NoteCustomFieldsProps) => (
-  <>
-    <div className="space-y-2">
-      <Label htmlFor="note-title">
-        Название <span className="text-destructive">*</span>
-      </Label>
+  <FieldsGrid cols={1}>
+    <FieldBlock
+      label="Название"
+      required
+      htmlFor="note-title"
+      error={errors.title?.message as string | undefined}
+    >
       <Controller
         name="title"
         control={control}
@@ -33,13 +35,9 @@ export const NoteCustomFields = ({
           />
         )}
       />
-      {errors.title && (
-        <p className="text-xs text-destructive">{errors.title.message}</p>
-      )}
-    </div>
+    </FieldBlock>
 
-    <div className="space-y-2">
-      <Label htmlFor="note-content">Содержимое</Label>
+    <FieldBlock label="Содержимое" htmlFor="note-content">
       <Controller
         name="content"
         control={control}
@@ -54,6 +52,6 @@ export const NoteCustomFields = ({
           />
         )}
       />
-    </div>
-  </>
+    </FieldBlock>
+  </FieldsGrid>
 );

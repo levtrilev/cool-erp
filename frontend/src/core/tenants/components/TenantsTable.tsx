@@ -1,0 +1,121 @@
+// frontend/src/core/tenants/components/TenantsTable.tsx
+import { CheckCircle2, XCircle, Copy, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+import {
+    Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { TenantResponseSchema } from "@/api/generated/coolERP.schemas";
+import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
+import { SORT_FILTER_COLUMNS } from "../tenants.constants";
+import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import type { useResizableColumns } from "@/components/hooks/useResizableColumns";
+
+interface TenantsTableProps {
+    items: TenantResponseSchema[];
+    isFetching: boolean;
+    isLoading: boolean;
+    widths: ReturnType<typeof useResizableColumns>["widths"];
+    handleMouseDown: ReturnType<typeof useResizableColumns>["handleMouseDown"];
+    columnStates: ColumnStates;
+    handleColumnChange: (id: string, patch: Partial<ColumnState>) => void;
+    highlightedId: string | null;
+    onEdit: (item: TenantResponseSchema) => void;
+    onCopy: (item: TenantResponseSchema) => void;
+    onDelete: (id: string) => void;
+
+}
+
+const withTooltip = (
+    content: React.ReactNode,
+    tooltipText: string | null | undefined,
+) => {
+    if (!tooltipText || tooltipText === "—") return content;
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>{content}</TooltipTrigger>
+            <TooltipContent>
+                <p className="max-w-[300px] break-words">{tooltipText}</p>
+            </TooltipContent>
+        </Tooltip>
+    );
+};
+
+export const TenantsTable = ({
+    items, isFetching, isLoading, widths, handleMouseDown,
+    columnStates, handleColumnChange, highlightedId, onEdit, onCopy, onDelete,
+}: TenantsTableProps) => {
+    const columns: DocumentTableColumn<TenantResponseSchema>[] = [
+        {
+            id: "name",
+            className: "overflow-hidden",
+            renderCell: (item) => withTooltip(
+                <button type="button" onClick={() => onEdit(item)} className="text-left text-link hover:underline font-medium truncate block w-full">
+                    {item.name}
+                </button>,
+                item.name,
+            ),
+        },
+        {
+            id: "description",
+            className: "overflow-hidden text-muted-foreground",
+            renderCell: (item) => withTooltip(
+                <div className="truncate">{item.description || "—"}</div>,
+                item.description,
+            ),
+        },
+        {
+            id: "active",
+            renderCell: (item) => item.active ? (
+                <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                    <CheckCircle2 className="h-4 w-4" /> Активна
+                </span>
+            ) : (
+                <span className="inline-flex items-center gap-1 text-xs text-red-500 dark:text-red-400">
+                    <XCircle className="h-4 w-4" /> Неактивна
+                </span>
+            ),
+        },
+    ];
+
+    const getGroupDate = (_item: TenantResponseSchema) => null; // у тенантов нет дат — группировка не нужна
+
+    return (
+        <TooltipProvider delayDuration={300}>
+            <DocumentTable
+                items={items}
+                columns={columns}
+                columnDefs={SORT_FILTER_COLUMNS}
+                widths={widths}
+                handleMouseDown={handleMouseDown}
+                columnStates={columnStates}
+                handleColumnChange={handleColumnChange}
+                highlightedId={highlightedId}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                getGroupDate={getGroupDate}
+                minWidthClass="min-w-[900px]"
+                actions={(item) => (
+                    <>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onCopy(item)}>
+                                    <Copy className="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Копировать</p></TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => onDelete(item.id)}>
+                                    <Trash2 className="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Удалить</p></TooltipContent>
+                        </Tooltip>
+                    </>
+                )}
+            />
+        </TooltipProvider>
+    );
+};

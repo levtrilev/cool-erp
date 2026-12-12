@@ -5,7 +5,7 @@ from typing import cast
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
-from datetime import date
+from datetime import date, datetime
 
 from app.core.access.schemas import UserProtocol
 from app.core.audit import service as audit_service
@@ -40,13 +40,25 @@ async def list_goods(
     db: DBSession,
     session: CurrentUser,
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, gt=0, le=1000),   # ✅ защита от ZeroDivisionError
+    limit: int = Query(100, gt=0, le=1000),
     search: str | None = None,
     sort_by: SalesGoodsSortField | None = None,
     sort_order: SortOrder = SortOrder.ASC,
+    # ── ФИЛЬТРЫ КОЛОНОК ──
     filter_name: str | None = None,
     filter_item_type_name: str | None = None,
+    filter_description: str | None = None,
+    filter_doc_number: str | None = None,
+    filter_doc_date: date | None = None,
+    # ── ФИЛЬТРЫ ШАПКИ ──
+    filter_item_type_id: uuid.UUID | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_section_id: uuid.UUID | None = None,
+    filter_doc_status: str | None = None,
+    # ── ФИЛЬТРЫ ДАТ ──
     filter_updated_at: date | None = None,
+    filter_updated_from: datetime  | None = None,
+    filter_updated_to: datetime  | None = None,
 ) -> ApiResponse[PaginatedResponse[SalesGoodsResponseSchema]]:
     """Список товаров с контролем доступа, сортировкой и фильтрами."""
     items, total = await crud_goods.get_multi(
@@ -59,9 +71,19 @@ async def list_goods(
         search=search,
         sort_by=sort_by,
         sort_order=sort_order,
+        # ── Передаем все фильтры в CRUD ──
         filter_name=filter_name,
         filter_item_type_name=filter_item_type_name,
+        filter_description=filter_description,
+        filter_doc_number=filter_doc_number,
+        filter_doc_date=filter_doc_date,
+        filter_item_type_id=filter_item_type_id,
+        filter_author_id=filter_author_id,
+        filter_section_id=filter_section_id,
+        filter_doc_status=filter_doc_status,
         filter_updated_at=filter_updated_at,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     return ApiResponse(
         success=True,
@@ -96,7 +118,6 @@ async def create_goods(
             is_superadmin=bool(session.is_superadmin),
         )
 
-        # ✅ Аудит создания — в той же транзакции, через сервис
         await audit_service.log_data_create(
             db,
             tenant_id=goods.tenant_id,
@@ -107,7 +128,7 @@ async def create_goods(
             changes=data.model_dump(mode="json"),
         )
 
-        await db.commit()          # ✅ ОДИН коммит на всю операцию
+        await db.commit()
         await db.refresh(goods)
     except PermissionError as exc:
         await db.rollback()
@@ -138,7 +159,6 @@ async def update_goods(
     session: CurrentUser,
 ) -> ApiResponse[SalesGoodsResponseSchema]:
     """Сохранение с проверкой версии, блокировки и права изменения."""
-    # ✅ old_values собираем ДО goods_service.update — иначе diff будет old == new
     goods_before = await crud_goods.get(db, id=goods_id)
     old_values: dict[str, uuid.UUID | str | None] = {}
     if goods_before:
@@ -157,7 +177,6 @@ async def update_goods(
             is_superadmin=bool(session.is_superadmin),
         )
 
-        # ✅ Аудит обновления — в той же транзакции, через сервис
         await audit_service.log_data_update(
             db,
             tenant_id=goods.tenant_id,
@@ -169,7 +188,7 @@ async def update_goods(
             new_values=data.model_dump(exclude_unset=True),
         )
 
-        await db.commit()          # ✅ ОДИН коммит на update + audit
+        await db.commit()
         await db.refresh(goods)
     except GoodsNotFoundError as exc:
         await db.rollback()
@@ -210,7 +229,6 @@ async def delete_goods(
 ) -> ApiResponse[SalesGoodsResponseSchema]:
     """Мягкое удаление с проверкой блокировки и can_delete."""
     try:
-        # ✅ Всё делает сервис: загружает, удаляет, пишет аудит
         goods = await goods_service.delete(
             db,
             goods_id=goods_id,

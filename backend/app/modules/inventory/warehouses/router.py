@@ -3,13 +3,13 @@
 import logging
 from typing import cast, Any
 import uuid
-
+from datetime import datetime  
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.access.schemas import UserProtocol
 from app.core.audit import service as audit_service
 from app.core.auth.dependencies import DBSession, CurrentUser
-from app.core.schemas import ApiResponse, PaginatedResponse
+from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder
 from app.modules.inventory.warehouses.crud import (
     crud_warehouse,
     WarehouseNotFoundError,
@@ -21,6 +21,7 @@ from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
     InvWarehouseResponseSchema,
     InvWarehouseUpdateSchema,
+    WarehouseSortField,
 )
 from app.modules.inventory.warehouses.service import warehouse_service
 
@@ -40,8 +41,18 @@ async def list_warehouses(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, gt=0, le=1000),
     search: str | None = None,
+    # ✅ НОВЫЕ ПАРАМЕТРЫ
+    sort_by: WarehouseSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from:  datetime   | None = None,
+    filter_updated_to: datetime    | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_name: str | None = None,
+    filter_description: str | None = None,
+    filter_section_name: str | None = None,
+    filter_author_name: str | None = None,
 ) -> ApiResponse[PaginatedResponse[InvWarehouseResponseSchema]]:
-    """Список складов с контролем доступа через AccessService (все 5 слоёв)."""
     items, total = await crud_warehouse.get_multi(
         db,
         user=cast(UserProtocol, session),
@@ -50,6 +61,17 @@ async def list_warehouses(
         skip=skip,
         limit=limit,
         search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_section_id=filter_section_id,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
+        filter_author_id=filter_author_id,
+        filter_name=filter_name,
+        filter_description=filter_description,
+        filter_section_name=filter_section_name,
+        filter_author_name=filter_author_name,
+
     )
     return ApiResponse(
         success=True,

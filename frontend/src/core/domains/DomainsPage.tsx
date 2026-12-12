@@ -1,117 +1,178 @@
-import { useState, useEffect } from "react";
-import {
-  Plus,
-  Search,
-  Trash2,
-  Loader2,
-  CheckCircle2,
-  PauseCircle,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+// frontend/src/core/domains/DomainsPage.tsx
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
+import { Button } from "@/components/ui/button";
+import { useMediaQuery } from "usehooks-ts";
+import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
-// ✅ Правило №9 и №10: Orval хуки и типы
-import {
-  useGetDomainsDomainsGet,
-  useDeleteDomainDomainsDomainIdDelete,
-  getDomainsDomainsGet,
-} from "@/api/generated/domains/domains";
+import { Pagination } from "@/lib/reusable/Pagination";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+
+import { useGetDomainsDomainsGet, useDeleteDomainDomainsDomainIdDelete } from "@/api/generated/domains/domains";
 import type { DomainResponseSchema } from "@/api/generated/coolERP.schemas";
+
+import { DomainsHeader } from "./DomainsHeader";
+import { DomainsTable } from "./components/DomainsTable";
+import { DomainsCards } from "./components/DomainsCards";
 import { EditDomainModal } from "./EditDomainModal";
+import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./domains.constants";
+import { type DomainsTableViewState, type DomainsQueryFilters, DOMAINS_TABLE_DEFAULT_STATE, toStoredDomains, fromStoredDomains, locateRecord } from "./domains.utils";
 
 export const DomainsPage = () => {
+  const queryClient = useQueryClient();
   const { toast } = useToast();
-  const limit = 10;
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  // ✅ Правило №22: Структура состояний
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editModalOpen, setEditModalOpen] = useState(false);
-  const [editingDomain, setEditingDomain] =
-    useState<DomainResponseSchema | null>(null);
-  const [deleteDomainId, setDeleteDomainId] = useState<string | null>(null);
-  const [highlightedDomainId, setHighlightedDomainId] = useState<string | null>(
-    null,
-  );
-
-  // ✅ Правило №29: Изменяемые колонки
-  // Ключ обновлён (v2): добавлены колонки prefix и is_active
-  const columns = [
-    { id: "name", initialWidth: 240, minWidth: 180 },
-    { id: "prefix", initialWidth: 90, minWidth: 70 },
-    { id: "is_active", initialWidth: 120, minWidth: 100 },
-    { id: "description", initialWidth: 300, minWidth: 200 },
-    { id: "count", initialWidth: 90, minWidth: 70 },
-    { id: "actions", initialWidth: 50, minWidth: 50 },
-  ];
-  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
-    columns,
-    "domains-table-widths-v2",
-  );
-
-  // ✅ Правило №9: Orval хуки.
-  // Создание/обновление больше НЕ здесь — они внутри EditDomainModal (Правило №35)
-  const { data, isLoading, refetch } = useGetDomainsDomainsGet({
-    skip: (page - 1) * limit,
-    limit,
-    search: search || undefined,
+  const { state: viewState, setState: setViewState, isRestored } = useTablePreferences<DomainsTableViewState>({
+    tableKey: "domains",
+    defaultState: DOMAINS_TABLE_DEFAULT_STATE,
+    toStored: toStoredDomains,
+    fromStored: fromStoredDomains,
   });
+
+  const columnStates: ColumnStates = viewState.columnStates;
+  const search = viewState.search;
+  const page = viewState.page;
+  const pageSize = viewState.pageSize;
+
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  // ✅ Статус оставляем в локальном стейте, но учитываем в счётчике
+  const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
+
+  const [deleteDomainId, setDeleteDomainId] = useState<string | null>(null);
+  const [highlightedDomainId, setHighlightedDomainId] = useState<string | null>(null);
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingDomain, setEditingDomain] = useState<DomainResponseSchema | null>(null);
+
+  // ✅ Состояния для копирования
+  const [copyingDomain, setCopyingDomain] = useState<DomainResponseSchema | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
+
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(COLUMNS, "domains-table-widths-v3");
+
+  const setPage = useCallback((next: number) => setViewState((prev) => ({ ...prev, page: next })), [setViewState]);
+
+  const { searchInput, setSearchInput, resetAllFilters, totalActiveFilters } = useTableFilters({
+    columnStates,
+    defaultColumnStates: DOMAINS_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    onResetAll: () => {
+      setViewState(DOMAINS_TABLE_DEFAULT_STATE);
+      setStatusFilter(undefined); // ✅ Сброс статуса
+    },
+    storageKey: "domains",
+  });
+
+  // ✅ Считаем общее количество фильтров (из хука + статус)
+  const totalFilters = totalActiveFilters + (statusFilter ? 1 : 0);
+
+  const setColumnStates = useCallback(
+    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+      setViewState((prev) => ({ ...prev, columnStates: typeof action === "function" ? action(prev.columnStates) : action }));
+    }, [setViewState]
+  );
+
+  const sortColumnId = useMemo(() => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null, [columnStates]);
+  const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
+
+  const handleColumnChange = useCallback(
+    (columnId: string, patch: Partial<ColumnState>) => {
+      setColumnStates((prev) => {
+        const next = { ...prev, [columnId]: { ...prev[columnId], ...patch } };
+        if (patch.sort !== undefined && patch.sort !== null) {
+          for (const key of Object.keys(next)) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
+          }
+        }
+        return next;
+      });
+      setPage(1);
+    }, [setColumnStates, setPage]
+  );
+
+  const queryFilters: DomainsQueryFilters = useMemo(
+    () => ({
+      search: search || undefined,
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] as any : undefined,
+      sort_order: sortColumnId
+        ? (sortDirection === "desc" ? ("desc" as any) : ("asc" as any))
+        : undefined,
+      filter_is_active: statusFilter === "active" ? true : statusFilter === "inactive" ? false : undefined,
+    }),
+    [search, sortColumnId, sortDirection, statusFilter]
+  );
+
+  const { data, isLoading, isFetching, refetch } = useGetDomainsDomainsGet(
+    { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+    { query: { enabled: isRestored, placeholderData: (prev) => prev } }
+  );
+
   const deleteMutation = useDeleteDomainDomainsDomainIdDelete();
 
-  // ✅ Правило №18 и №23: Умная навигация и подсветка
-  const handleSaved = async (id: string) => {
-    await refetch();
-    const currentItems = data?.data?.items || [];
-    if (currentItems.some((item) => item.id === id)) {
-      setHighlightedDomainId(id);
-      setTimeout(() => setHighlightedDomainId(null), 3000);
-      toast({ title: "Успешно сохранено" });
-    } else {
-      const fullList = await getDomainsDomainsGet({ limit: 1000, skip: 0 });
-      const foundIndex = (fullList.data?.items || []).findIndex(
-        (item) => item.id === id,
-      );
-      if (foundIndex !== -1) {
-        const targetPage = Math.ceil((foundIndex + 1) / limit);
+  useEffect(() => {
+    if (highlightedDomainId) {
+      const timer = setTimeout(() => setHighlightedDomainId(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [highlightedDomainId]);
+
+  const items = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
+  const handleSaved = useCallback(
+    async (id: string, name?: string) => {
+      await queryClient.invalidateQueries({ queryKey: ["domains"] });
+      const refreshed = await refetch();
+      const currentItems = refreshed.data?.data?.items ?? [];
+
+      if (currentItems.some((item) => item.id === id)) {
+        setHighlightedDomainId(id);
+        toast({ title: "Сохранено" });
+        return;
+      }
+
+      try {
+        const location = await locateRecord(id, queryFilters, pageSize);
+        if (location === null) {
+          toast({
+            title: "Сохранено",
+            description: totalFilters > 0 || search ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска." : "Запись не найдена в списке. Обновите страницу.",
+          });
+          return;
+        }
         toast({
           title: "Сохранено",
-          description: `На странице ${targetPage}`,
+          description: `Запись «${name ?? ""}» теперь на странице ${location.page} (позиция ${location.position}).`,
           action: (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(targetPage)}
-            >
+            <Button variant="outline" size="sm" onClick={() => { setPage(location.page); setHighlightedDomainId(id); }}>
               Перейти
             </Button>
           ),
         });
+      } catch (error: unknown) {
+        const err = error as { response?: { data?: { detail?: string } } };
+        toast({ variant: "destructive", title: "Ошибка навигации", description: err?.response?.data?.detail || "Не удалось определить страницу записи" });
       }
-    }
-  };
+    }, [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalFilters, search]
+  );
 
-  // ✅ Правило №25: refetch() после удаления
   const handleDelete = async () => {
     if (!deleteDomainId) return;
     try {
@@ -120,282 +181,147 @@ export const DomainsPage = () => {
       setDeleteDomainId(null);
       toast({ title: "Домен удалён" });
     } catch (error: unknown) {
-      // ✅ Правило №36: безопасная обработка ошибок через unknown
-      const err = error as { response?: { data?: { detail?: string } } };
+      const err = error as { response?: { status?: number; data?: { detail?: string } } };
       toast({
         variant: "destructive",
         title: "Ошибка удаления",
-        description: err?.response?.data?.detail || "Не удалось удалить домен",
+        description: err?.response?.status === 423 ? "Домен заблокирован другим пользователем и не может быть удалён" : err?.response?.data?.detail || "Не удалось удалить домен",
       });
     }
   };
 
-  // ✅ Правило №17: Подсветка через useEffect
-  useEffect(() => {
-    if (
-      highlightedDomainId &&
-      data?.data?.items?.some((i) => i.id === highlightedDomainId)
-    ) {
-      const timer = setTimeout(() => setHighlightedDomainId(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [data, highlightedDomainId]);
-
-  // ✅ Правило №35: страница только открывает модалку и передаёт initialData
   const openEdit = (item: DomainResponseSchema) => {
     setEditingDomain(item);
-    setEditModalOpen(true);
+    setIsModalOpen(true);
   };
 
-  const handleCloseModal = () => {
-    setIsCreateOpen(false);
-    setEditModalOpen(false);
+  const openCreate = () => {
     setEditingDomain(null);
+    setIsModalOpen(true);
   };
 
-  const items = data?.data?.items || [];
+  const handleModalClose = (open: boolean) => {
+    setIsModalOpen(open);
+    if (!open) setEditingDomain(null);
+  };
+
+  const handleCopy = (item: DomainResponseSchema) => {
+    setCopyingDomain(item);
+    setIsCopyOpen(true);
+  };
+
+  const handleCopyModalClose = (open: boolean) => {
+    setIsCopyOpen(open);
+    if (!open) setCopyingDomain(null);
+  };
 
   return (
-    <div className="container mx-auto px-4 py-3">
-      {/* ✅ Правило №11: компактный заголовок */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2 mb-2">
-        <div>
-          <h1 className="text-xl font-bold">Домены</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Всего: {data?.data?.total || 0}
-          </p>
-        </div>
-        <Button onClick={() => setIsCreateOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" /> Создать домен
-        </Button>
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <DomainsHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          activeFiltersCount={totalFilters} // ✅ Передаём общее количество
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          statusFilter={statusFilter}
+          onStatusFilterChange={(v) => { setStatusFilter(v); setPage(1); }}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
+        />
       </div>
 
-      {/* ✅ Правило №12: Поиск через form */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(searchInput);
-          setPage(1);
-        }}
-        className="flex gap-2 mb-2"
-      >
-        <div className="relative flex-1 max-w-sm">
-          <Input
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Поиск по названию..."
-            className="pl-9"
-          />
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        </div>
-        <Button type="submit" variant="secondary">
-          Найти
-        </Button>
-      </form>
-
-      {/* ✅ Правила №13, №14, №29: Таблица */}
-      <div className="rounded-md border bg-card">
-        <div className="flex justify-end p-2 border-b">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={resetWidths}
-            className="text-xs"
-          >
-            Сбросить ширину
-          </Button>
-        </div>
-        <Table className="table-fixed w-full">
-          <TableHeader>
-            <TableRow className="h-10 hover:bg-transparent">
-              <TableHead className="relative" style={{ width: widths.name }}>
-                Название
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("name", e)}
-                />
-              </TableHead>
-              <TableHead className="relative" style={{ width: widths.prefix }}>
-                Префикс
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("prefix", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: widths.is_active }}
-              >
-                Статус
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("is_active", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: widths.description }}
-              >
-                Описание
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("description", e)}
-                />
-              </TableHead>
-              <TableHead className="relative" style={{ width: widths.count }}>
-                Типов док.
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("count", e)}
-                />
-              </TableHead>
-              <TableHead style={{ width: widths.actions }}> </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={6} className="text-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin mx-auto" />
-                </TableCell>
-              </TableRow>
-            ) : items.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  Не найдено
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((item) => (
-                <TableRow
-                  key={item.id}
-                  className={
-                    highlightedDomainId === item.id
-                      ? "bg-yellow-100 dark:bg-yellow-900/30 transition-colors duration-300"
-                      : ""
-                  }
-                >
-                  <TableCell
-                    className="py-1 align-top overflow-hidden"
-                    style={{ width: widths.name }}
-                  >
-                    <button
-                      onClick={() => openEdit(item)}
-                      title={item.name}
-                      className="block w-full text-left text-link hover:text-link-hover hover:underline cursor-pointer font-medium truncate"
-                    >
-                      {item.name}
-                    </button>
-                  </TableCell>
-                  <TableCell
-                    className="py-1 align-top overflow-hidden"
-                    style={{ width: widths.prefix }}
-                  >
-                    <div
-                      title={item.prefix || ""}
-                      className="block w-full truncate"
-                    >
-                      {item.prefix || "—"}
-                    </div>
-                  </TableCell>
-                  <TableCell
-                    className="py-1 align-top"
-                    style={{ width: widths.is_active }}
-                  >
-                    {item.is_active ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
-                        <CheckCircle2 className="h-4 w-4" />
-                        Активен
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-xs text-red-500 dark:text-red-400">
-                        <PauseCircle className="h-4 w-4" />
-                        Приостановлен
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell
-                    className="py-1 align-top overflow-hidden"
-                    style={{ width: widths.description }}
-                  >
-                    <div
-                      title={item.description || ""}
-                      className="block w-full truncate"
-                    >
-                      {item.description || "—"}
-                    </div>
-                  </TableCell>
-                  <TableCell
-                    className="py-1 align-top"
-                    style={{ width: widths.count }}
-                  >
-                    <span className="text-sm font-medium">
-                      {item.doctypes_count || 0}
-                    </span>
-                  </TableCell>
-                  <TableCell
-                    className="py-1 align-top"
-                    style={{ width: widths.actions }}
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive"
-                      onClick={() => setDeleteDomainId(item.id)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
+      <div className="flex-1 min-h-0">
+        {!isRestored || isLoading ? (
+          <DocumentSkeleton rows={5} />
+        ) : items.length ? (
+          <>
+            <div className="hidden lg:block w-full h-full">
+              <DomainsTable
+                items={items}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                widths={widths}
+                handleMouseDown={handleMouseDown}
+                columnStates={columnStates}
+                handleColumnChange={handleColumnChange}
+                highlightedId={highlightedDomainId}
+                onEdit={openEdit}
+                onCopy={handleCopy}
+                onDelete={setDeleteDomainId}
+              />
+            </div>
+            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
+              <DomainsCards
+                items={items}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                highlightedId={highlightedDomainId}
+                onEdit={openEdit}
+                onCopy={handleCopy}
+                onDelete={setDeleteDomainId}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
+            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+            {/* ✅ Используем totalFilters для пустого состояния */}
+            <p className="text-lg font-medium">{totalFilters > 0 || search ? "По вашему запросу ничего не найдено" : "Доменов пока нет"}</p>
+            <p className="text-sm mb-4">{totalFilters > 0 || search ? "Попробуйте изменить параметры поиска или фильтры" : "Как только появятся домены, они отобразятся здесь"}</p>
+            {(totalFilters > 0 || search) && (
+              <Button variant="outline" onClick={resetAllFilters}><X className="h-4 w-4 mr-2" /> Сбросить фильтры</Button>
             )}
-          </TableBody>
-        </Table>
+          </div>
+        )}
       </div>
 
-      {/* ✅ Правило №35: модалка инкапсулирует форму.
-          ✅ ИСПРАВЛЕНО: initialData={editingDomain} (было items[0]) */}
-      {(isCreateOpen || editModalOpen) && (
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) => setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }))}
+          onJumpInputChange={setJumpInput}
+        />
+      </div>
+
+      <EditDomainModal
+        open={isModalOpen}
+        onOpenChange={handleModalClose}
+        initialData={editingDomain}
+        onSaved={handleSaved}
+      />
+
+      {isCopyOpen && copyingDomain && (
         <EditDomainModal
-          open={isCreateOpen || editModalOpen}
-          onOpenChange={(open) => {
-            if (!open) {
-              handleCloseModal();
-            }
-          }}
-          initialData={editingDomain}
+          key={`copy-${copyingDomain.id}`}
+          open={isCopyOpen}
+          onOpenChange={handleCopyModalClose}
+          initialData={null}
+          copyFromDomain={copyingDomain}
           onSaved={handleSaved}
         />
       )}
 
-      {/* ✅ Правило №16: AlertDialog для удаления */}
-      <AlertDialog
-        open={!!deleteDomainId}
-        onOpenChange={(open) => !open && setDeleteDomainId(null)}
-      >
+      <AlertDialog open={!!deleteDomainId} onOpenChange={(open) => !open && setDeleteDomainId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить домен?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Это действие нельзя отменить. Убедитесь, что в домене нет типов
-              документов.
-            </AlertDialogDescription>
+            <AlertDialogDescription>Домен будет помечен как удалённый (мягкое удаление). Останется в БД для аудита, но перестанет отображаться в списках.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleteMutation.isPending}
-              className="bg-destructive text-destructive-foreground"
-            >
-              {deleteMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                "Удалить"
-              )}
+            <AlertDialogAction onClick={handleDelete} disabled={deleteMutation.isPending} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              {deleteMutation.isPending ? <Loader2 className="animate-spin mr-2 h-4 w-4" /> : <Trash2 className="mr-2 h-4 w-4" />} Удалить
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

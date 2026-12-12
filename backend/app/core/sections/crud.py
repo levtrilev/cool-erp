@@ -1,3 +1,4 @@
+# backend/app/core/sections/crud.py
 import uuid
 from datetime import datetime, timezone
 
@@ -16,17 +17,15 @@ from app.core.sections.models import (
     PROTECTED_SECTION_TYPES,
     SectionModel,
     SectionType,
+    tenant_default_section_name,
 )
 from app.core.sections.schemas import (
     SectionCreateSchema,
     SectionUpdateSchema,
+    SectionSortField,
+    SortOrder,
 )
-from app.core.sections.models import (
-    PROTECTED_SECTION_TYPES,
-    SectionModel,
-    SectionType,
-    tenant_default_section_name,
-)
+
 
 class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchema]):
     """
@@ -36,7 +35,7 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
     ✅ Используется self.model (не прямое имя класса).
     ✅ Только flush(); commit выполняется в роутере/сервисе.
     """
-    
+
     async def list_for_user(
         self,
         db: AsyncSession,
@@ -47,6 +46,10 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
+        filter_section_type: str | None = None,
+        filter_tenant_id: uuid.UUID | None = None,
+        sort_by: SectionSortField | None = None,
+        sort_order: SortOrder = SortOrder.asc,
     ) -> tuple[list[SectionModel], int]:
         """
         Список разделов, видимых пользователю.
@@ -64,42 +67,62 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         conditions: list[ColumnElement[bool]] = []
 
         if not is_superadmin:
-            # ✅ Правило №26: фильтрация на уровне SQL
             conditions.append(
                 or_(
-                    model.tenant_id.is_(None),       # платформенные
-                    model.tenant_id == tenant_id,    # своей организации
+                    model.tenant_id.is_(None),
+                    model.tenant_id == tenant_id,
                 )
             )
         elif target_tenant_id is not None:
-            # ✅ НОВОЕ: Суперадмин запросил разделы для конкретной организации
-            # (например, при выборе разделов в форме редактирования роли).
-            # Показываем только платформенные + разделы целевой организации,
-            # чтобы нельзя было выбрать раздел чужой организации.
             conditions.append(
                 or_(
-                    model.tenant_id.is_(None),        # платформенные («Общий»)
-                    model.tenant_id == target_tenant_id,  # целевой организации
+                    model.tenant_id.is_(None),
+                    model.tenant_id == target_tenant_id,
                 )
             )
-        # ✅ Суперадмин без target_tenant_id видит все разделы
-        # (общая страница списка разделов) — условия не добавляются
 
         if search:
             pattern = f"%{search}%"
             conditions.append(model.name.ilike(pattern))
 
+        # ✅ Фильтр по типу раздела
+        if filter_section_type:
+            conditions.append(model.section_type == filter_section_type)
+
+        # ✅ Фильтр по организации (только для админской таблицы)
+        if filter_tenant_id:
+            conditions.append(model.tenant_id == filter_tenant_id)
+
+        # ✅ Сортировка
+        order_column = model.name  # по умолчанию
+        if sort_by:
+            if sort_by == SectionSortField.by_name:
+                order_column = model.name
+            elif sort_by == SectionSortField.by_section_type:
+                order_column = model.section_type
+            elif sort_by == SectionSortField.by_updated_at:
+                order_column = model.updated_at
+            elif sort_by == SectionSortField.by_tenant_name:
+                # tenant_name — денормализованное поле; если его нет в модели,
+                # сортируем по tenant_id (или по имени организации через join).
+                order_column = model.tenant_id
+        order_clause = (
+            order_column.desc() if sort_order == SortOrder.desc else order_column.asc()
+        )
+
         count_stmt = select(func.count()).select_from(model)
-        stmt = select(model).order_by(model.name.asc())
+        stmt = select(model).order_by(order_clause)
+
         if conditions:
             count_stmt = count_stmt.where(*conditions)
             stmt = stmt.where(*conditions)
+
         stmt = stmt.offset(skip).limit(limit)
 
         total = (await db.execute(count_stmt)).scalar_one()
         items = list((await db.execute(stmt)).scalars().all())
         return items, total
-    
+
     async def get_for_user(
         self,
         db: AsyncSession,
@@ -143,7 +166,6 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         ТЗ §9: Создать/переименовать произвольный Раздел —
         только Администратор Организации или Суперадмин.
         """
-        # ✅ Проверка прав
         if not is_admin and not is_superadmin:
             raise SectionNotAdminError(
                 "Создание разделов доступно только администратору или суперадмину"
@@ -181,23 +203,15 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         """
         model = self.model
 
-        # section = model(
-        #     tenant_id=tenant_id,
-        #     name=f"Общий для организации «{tenant_name}»",
-        #     description="Автоматически созданный раздел для организации",
-        #     section_type=SectionType.TENANT_DEFAULT,
-        #     created_by_user_id=None,  # системное создание
-        #     updated_by_user_id=None,
-        # )
         section = model(
             tenant_id=tenant_id,
-            name=tenant_default_section_name(tenant_name),  # ✅ Было: f"Общий для организации «{tenant_name}»"
+            name=tenant_default_section_name(tenant_name),
             description="Автоматически созданный раздел для организации",
             section_type=SectionType.TENANT_DEFAULT,
             created_by_user_id=None,
             updated_by_user_id=None,
         )
-        
+
         db.add(section)
         await db.flush()
         await db.refresh(section)
@@ -216,16 +230,14 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         """
         model = self.model
 
-        stmt = select(model).where(
-            model.section_type == SectionType.PLATFORM
-        )
+        stmt = select(model).where(model.section_type == SectionType.PLATFORM)
         existing = (await db.execute(stmt)).scalar_one_or_none()
 
         if existing is not None:
             return existing
 
         section = model(
-            tenant_id=None,  # платформенный — виден всем
+            tenant_id=None,
             name="Общий",
             description="Общий платформенный раздел для всех организаций",
             section_type=SectionType.PLATFORM,
@@ -272,7 +284,6 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         if section is None:
             raise SectionNotFoundError("Раздел не найден")
 
-        # ✅ ТЗ §4.1: защищённые разделы нельзя переименовывать
         if section.section_type in PROTECTED_SECTION_TYPES:
             raise SectionProtectedError(
                 "Платформенные и общие разделы нельзя переименовывать"
@@ -324,14 +335,11 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
         if section is None:
             raise SectionNotFoundError("Раздел не найден")
 
-        # ✅ ТЗ §4.1: защищённые разделы нельзя удалять
         if section.section_type in PROTECTED_SECTION_TYPES:
             raise SectionProtectedError(
                 "Платформенные и общие разделы нельзя удалить"
             )
 
-        # ✅ Проверка наличия документов в разделе
-        # Пока проверяем только notes; в будущем — все типы документов
         docs_count = await db.scalar(
             select(func.count()).select_from(NotesModel).where(
                 NotesModel.section_id == section_id,
@@ -345,7 +353,6 @@ class CRUDSection(CRUDBase[SectionModel, SectionCreateSchema, SectionUpdateSchem
                 f"Сначала переместите или удалите документы."
             )
 
-        # Физическое удаление (раздел не содержит документов)
         await db.delete(section)
         await db.flush()
 

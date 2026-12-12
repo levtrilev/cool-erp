@@ -1,9 +1,20 @@
+# backend/app/core/sections/schemas.py
 import uuid
 from datetime import datetime
-
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
+# ✅ Enum для сортировки (названия членов не конфликтуют с Enum.name)
+class SectionSortField(str, Enum):
+    by_name = "name"
+    by_section_type = "section_type"
+    by_tenant_name = "tenant_name"
+    by_updated_at = "updated_at"
 
+class SortOrder(str, Enum):
+    asc = "asc"
+    desc = "desc"
+    
 class SectionCreateSchema(BaseModel):
     """Создание произвольного раздела (только админ/суперадмин)."""
 

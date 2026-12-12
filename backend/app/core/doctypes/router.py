@@ -10,6 +10,7 @@ from app.core.doctypes.schemas import (
     DoctypeCreateSchema,
     DoctypeUpdateSchema,
     DoctypeResponseSchema,
+    SortOrder,
 )
 from app.core.doctypes.service import doctype_service
 from app.core.schemas import ApiResponse, PaginatedResponse
@@ -23,9 +24,12 @@ async def get_doctypes(
     db: DBSession,
     available_for_tenant_id: uuid.UUID | None = None,
     domain_id: uuid.UUID | None = None,
+    is_active: bool | None = None,
     skip: int = 0,
     limit: int = 10,
     search: str | None = None,
+    sort_by: str | None = None,
+    sort_order: SortOrder | None = None,
 ):
     """Получение списка типов документов."""
     items, total = await crud_doctype.get_multi_paginated(
@@ -37,6 +41,9 @@ async def get_doctypes(
         user_is_superadmin=bool(current_session.is_superadmin),
         target_tenant_id=available_for_tenant_id,
         domain_id=domain_id,
+        is_active=is_active,
+        sort_by=sort_by,
+        sort_order=sort_order.value if sort_order else None,
     )
     paginated_data = PaginatedResponse(
         items=[DoctypeResponseSchema.model_validate(item) for item in items],
@@ -142,7 +149,6 @@ async def delete_doctype(
 ):
     """Удаление типа документа. Только для суперадмина."""
     try:
-        # ✅ Всё делает сервис (загрузка, удаление, аудит)
         deleted_obj = await doctype_service.delete(
             db,
             doctype_id=doctype_id,

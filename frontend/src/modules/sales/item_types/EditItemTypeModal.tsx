@@ -29,6 +29,7 @@ import { FormSection } from "@/lib/form-blocks/FormSection";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ItemTypeCustomFields } from "./ItemTypeCustomFields";
+import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
 import {
   itemTypeFormSchema,
   CREATE_DEFAULTS,
@@ -38,8 +39,8 @@ import {
 /** Геометрия окна определяется конкретной модалкой (не шаблоном). */
 const ITEM_TYPE_DIALOG_SIZE: DocumentDialogSize = {
   width: 860,
-  minWidth: 640,
-  minHeight: 520,
+  minWidth: 0,    // ✅ Убрали жесткий минимум
+  minHeight: 0,   // ✅ Убрали жесткий минимум
   maxWidth: "92vw",
   maxHeight: "90vh",
 };
@@ -180,8 +181,8 @@ export const EditItemTypeModal = ({
       sectionName={
         (
           initialData as
-            | (SalesItemTypeResponseSchema & { section_name?: string })
-            | null
+          | (SalesItemTypeResponseSchema & { section_name?: string })
+          | null
         )?.section_name
       }
       // ✅ Номер, дата и тэги рендерятся на вкладке «Прочее», поэтому
@@ -207,6 +208,7 @@ export const EditItemTypeModal = ({
         </FormTabPanel>
 
         <FormTabPanel value="other" label="Прочее">
+          {/* ✅ Сетка на мобилке в 1 колонку, на десктопе в 2 */}
           <FormSection title="Документ" columns={2}>
             <div className="space-y-2">
               <Label htmlFor={`${docForm.formId}-doc_number`}>
@@ -233,18 +235,15 @@ export const EditItemTypeModal = ({
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${docForm.formId}-doc_date`}>
-                Дата документа
-              </Label>
+              <Label htmlFor={`${docForm.formId}-doc_date`}>Дата документа</Label>
               <Controller
                 name="doc_date"
                 control={docForm.control}
                 render={({ field }) => (
-                  <Input
-                    id={`${docForm.formId}-doc_date`}
-                    type="date"
-                    {...field}
-                    value={field.value ?? ""}
+                  <SingleDatePicker
+                    value={field.value ?? undefined}
+                    onChange={field.onChange}
+                    placeholder="Выберите дату"
                     disabled={readOnly}
                   />
                 )}

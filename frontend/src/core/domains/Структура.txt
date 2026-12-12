@@ -1,0 +1,11 @@
+frontend/src/core/domains/
+├── DomainsPage.tsx               (Главный файл: логика, стейты, вызовы)
+├── DomainsHeader.tsx             (Шапка: поиск + фильтр по статусу)
+├── schemas.ts                    (Zod-схема, типы, дефолты, DOMAIN_STATUS_OPTIONS)
+├── EditDomainModal.tsx           (Универсальная модалка через DocumentFormShell)
+├── domains.constants.ts          (COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── domains.utils.ts              (toStored, fromStored, locateRecord, типы)
+│
+└── components/
+    ├── DomainsTable.tsx          (Десктопная таблица через DocumentTable)
+    └── DomainsCards.tsx          (Мобильные карточки)

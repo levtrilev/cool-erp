@@ -73,6 +73,11 @@ async def get_sales_item_types(
     filter_vat_rate: str | None = None,
     filter_doc_number: str | None = None,
     filter_updated_at: datetime | None = None,
+    filter_doc_status: str | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
 ) -> ApiResponse[PaginatedResponse[SalesItemTypeResponseSchema]]:
     """Список типов номенклатуры с контролем доступа, сортировкой и фильтрами."""
     items, total = await crud_sales_item_type.get_multi(
@@ -90,6 +95,11 @@ async def get_sales_item_types(
         filter_vat_rate=_parse_vat_filter(filter_vat_rate),
         filter_doc_number=filter_doc_number,
         filter_updated_at=filter_updated_at,
+        filter_doc_status=filter_doc_status,
+        filter_author_id=filter_author_id,
+        filter_section_id=filter_section_id,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     paginated = PaginatedResponse[SalesItemTypeResponseSchema](
         items=[SalesItemTypeResponseSchema.model_validate(i) for i in items],

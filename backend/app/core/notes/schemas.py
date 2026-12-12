@@ -94,6 +94,7 @@ class NoteSortField(str, Enum):
     DOC_STATUS = "doc_status"
     SECTION_NAME = "section_name"
     UPDATED_AT = "updated_at"
+    AUTHOR_NAME = "author_name"
 
 
 # class SortOrder(str, Enum):

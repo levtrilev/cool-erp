@@ -1,0 +1,44 @@
+E:\ClaudeCode\projects\cool-erp\frontend\src\components\ui\
+│
+├── ——— БАЗОВЫЕ ЭЛЕМЕНТЫ (Buttons & Inputs) ———
+├── button.tsx               (Кнопка: варианты primary, outline, ghost, destructive, sizes)
+├── input.tsx                (Текстовое поле ввода)
+├── textarea.tsx             (Многострочное текстовое поле)
+├── checkbox.tsx             (Чекбокс)
+├── switch.tsx               (Тумблер (Switch) вкл/выкл)
+├── label.tsx                (Метка для полей ввода)
+├── input-group.tsx          (Группа инпутов: иконки, кнопки, префиксы)
+│
+├── ——— ВЫПАДАЮЩИЕ СПИСКИ И СЕЛЕКТЫ ———
+├── select.tsx               (Стандартный селект (Radix UI))
+├── combobox.tsx             (Селект с поиском: Popover + Command)
+├── command.tsx              (Командная палитра для поиска)
+│
+├── ——— МОДАЛЬНЫЕ ОКНА И ПАНЕЛИ ———
+├── dialog.tsx               (Модальное окно (базовое))
+├── alert-dialog.tsx         (Модалка подтверждения: "Вы уверены?")
+├── drawer.tsx               (Выезжающая шторка (vaul))
+├── sheet.tsx                (Боковая панель (Radix Dialog))
+│
+├── ——— НАВИГАЦИЯ И МЕНЮ ———
+├── dropdown-menu.tsx        (Выпадающее меню (профиль, темы))
+├── tabs.tsx                 (Вкладки)
+├── pagination.tsx           (UI-пагинация)
+│
+├── ——— ОТОБРАЖЕНИЕ ДАННЫХ ———
+├── table.tsx                (Базовые элементы HTML-таблицы)
+├── card.tsx                 (Карточка)
+├── badge.tsx                (Бейдж (статусы, метки))
+├── alert.tsx                (Уведомления внутри страницы (не тосты))
+├── calendar.tsx             (Календарь (react-day-picker))
+├── popover.tsx              (Всплывающее окно (для календаря, селектов))
+├── tooltip.tsx              (Всплывающая подсказка при наведении) // ✅ ДОБАВЛЕНО
+│
+├── ——— УВЕДОМЛЕНИЯ (TOAST) ———
+├── toast.tsx                (Компонент одного тоста)
+├── toaster.tsx              (Контейнер для рендера всех тостов)
+├── use-toast.ts             (Глобальный стейт-менеджер для тостов)
+│
+├── ——— ФОРМЫ (React Hook Form) ———
+├── form.tsx                 (Обертка над react-hook-form)
+├── form-utils.ts            (Контексты для form.tsx)

@@ -31,8 +31,8 @@ type SalesOrderLineResponse = NonNullable<SalesOrderResponseSchema["lines"]>[num
 /** Геометрия окна заказа продажи — широкая форма со спецификацией. */
 const SALES_ORDER_DIALOG_SIZE: DocumentDialogSize = {
   width: 1100,
-  minWidth: 760,
-  minHeight: 480,
+  minWidth: 0,
+  minHeight: 0,
   maxWidth: "92vw",
   maxHeight: "90vh",
 };
@@ -83,10 +83,13 @@ interface EditSalesOrderModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: SalesOrderResponseSchema | null;
-  onSaved: (id: string, docNumber?: string) => Promise<void>;
+  /** ✅ Единая сигнатура (гайд п.14): (id, name?) */
+  onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
   copyFromOrder?: SalesOrderResponseSchema | null;
+  /** ✅ Проброс мобилки в спецификацию (гайд п.3) */
+  isMobile?: boolean;
 }
 
 /** Модалка создания / редактирования / копирования заказа продажи. */
@@ -98,6 +101,7 @@ export const EditSalesOrderModal = ({
   readOnly = false,
   readOnlyReason,
   copyFromOrder = null,
+  isMobile,
 }: EditSalesOrderModalProps) => {
   const createMutation = useCreateSalesOrderSalesOrdersPost();
   const updateMutation = useUpdateSalesOrderSalesOrdersOrderIdPut();
@@ -107,9 +111,11 @@ export const EditSalesOrderModal = ({
   const sourceOrder: SalesOrderResponseSchema | null =
     copyFromOrder ?? initialData ?? null;
 
-  const copyTitle: string = copyFromOrder?.doc_number
-    ? `Копирование заказа: ${copyFromOrder.doc_number}`
-    : "Копирование заказа";
+  // ✅ buildCopyTitle — обязателен (гайд п.19), единый формат `${name} (копия)`.
+  //    У заказа name = doc_number, fallback — «Копия заказа».
+  const buildCopyTitle = useCallback((source: SalesOrderResponseSchema): string => {
+    return source.doc_number ? `${source.doc_number} (копия)` : "Копия заказа";
+  }, []);
 
   // ── Черновик строк спецификации (Правило №46) ────────────────────
   const [orderLinesDraft, setOrderLinesDraft] =
@@ -187,6 +193,8 @@ export const EditSalesOrderModal = ({
     queryKey: ["sales-orders"],
     formId: "sales-order-form",
     createStatusEnum: SalesOrderCreateSchemaDocStatus,
+    // ✅ buildCopyTitle — обязателен (гайд п.19)
+    buildCopyTitle,
     buildEditDefaults: (source, isCopyMode, defaults) => ({
       ...defaults,
       section_id: source.section_id,
@@ -224,7 +232,7 @@ export const EditSalesOrderModal = ({
       delivery_method: formData.delivery_method || null,
       // ✅ Копия создаётся мутацией создания — строки уходят вместе с заказом
       lines: orderLinesDraft
-        .filter((line) => !line.markedForDeletion)
+        .filter((line) => !line.markedForDeletion && line.goods_id)
         .map((line) => ({
           line_no: line.line_no,
           goods_id: line.goods_id,
@@ -255,16 +263,16 @@ export const EditSalesOrderModal = ({
         lastInitializedLinesKey.current === null
           ? undefined
           : orderLinesDraft
-              .filter((line) => !line.markedForDeletion)
-              .map((line) => ({
-                id: line.id,
-                line_no: line.line_no,
-                goods_id: line.goods_id,
-                quantity: line.quantity,
-                price_with_vat: line.price_with_vat,
-                discount_percent: line.discount_percent ?? 0,
-                vat_rate_percent: line.vat_rate_percent,
-              })),
+            .filter((line) => !line.markedForDeletion && line.goods_id)
+            .map((line) => ({
+              id: line.id,
+              line_no: line.line_no,
+              goods_id: line.goods_id,
+              quantity: line.quantity,
+              price_with_vat: line.price_with_vat,
+              discount_percent: line.discount_percent ?? 0,
+              vat_rate_percent: line.vat_rate_percent,
+            })),
     }),
     callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
     callUpdate: (id, payload) =>
@@ -285,18 +293,24 @@ export const EditSalesOrderModal = ({
     return total;
   }, [orderLinesDraft]);
 
+  // ✅ Заголовок создания/копирования — через buildCopyTitle (гайд п.19)
+  const titleCreate: string = isCopy && copyFromOrder
+    ? buildCopyTitle(copyFromOrder)
+    : "Новый заказ продажи";
+
+  // ✅ Заголовок редактирования — с номером (гайд п.8)
+  const titleEdit: string = isCopy
+    ? titleCreate
+    : `Редактировать заказ: ${initialData?.doc_number ?? ""}`;
+
   return (
     <DocumentFormShell
       docForm={docForm}
       open={open}
       dialogSize={SALES_ORDER_DIALOG_SIZE}
       hasDraftChanges={hasLineChanges}
-      titleCreate={isCopy ? copyTitle : "Новый заказ продажи"}
-      titleEdit={
-        isCopy
-          ? copyTitle
-          : `Редактировать заказ: ${initialData?.doc_number ?? ""}`
-      }
+      titleCreate={titleCreate}
+      titleEdit={titleEdit}
       titleView="Просмотр заказа (только чтение)"
       readOnlyReason={readOnlyReason}
       version={initialData?.version}
@@ -304,8 +318,8 @@ export const EditSalesOrderModal = ({
       sectionName={
         (
           sourceOrder as
-            | (SalesOrderResponseSchema & { section_name?: string })
-            | null
+          | (SalesOrderResponseSchema & { section_name?: string })
+          | null
         )?.section_name
       }
       visibility={{ hideTags: true }}
@@ -320,6 +334,7 @@ export const EditSalesOrderModal = ({
             orderLinesDraft={orderLinesDraft}
             setOrderLinesDraft={setOrderLinesDraft}
             totalAmount={totalAmount}
+            isMobile={isMobile}
           />
         </FormTabPanel>
         <FormTabPanel value="delivery" label="Доставка">

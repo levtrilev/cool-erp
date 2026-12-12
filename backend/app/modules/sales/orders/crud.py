@@ -14,7 +14,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any, cast as typing_cast
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update, case # ✅ Добавили case
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
@@ -141,6 +141,7 @@ class CRUDSalesOrder(
             db.add(new_line)
 
         await db.flush()
+
     # ==================================================================
     # СПИСОК (ТЗ §2.6 — RLS-семантика) + СОРТИРОВКА + ФИЛЬТРЫ (SQL-уровень)
     # ==================================================================
@@ -158,12 +159,21 @@ class CRUDSalesOrder(
         sort_by: SalesOrderSortField | None = None,
         sort_order: SortOrder = SortOrder.ASC,
         filter_doc_number: str | None = None,
-        filter_doc_date: date | None = None,
+        filter_doc_date: datetime | None = None,
         filter_customer_name: str | None = None,
         filter_supplier_name: str | None = None,
         filter_doc_status: str | None = None,
         filter_updated_at: date | None = None,
         filter_total_amount: Decimal | None = None,
+        # ✅ НОВЫЕ ПАРАМЕТРЫ
+        filter_customer_id: uuid.UUID | None = None,
+        filter_supplier_id: uuid.UUID | None = None,
+        filter_manager_id: uuid.UUID | None = None,
+        filter_delivery_due_date_from: datetime | None = None,
+        filter_delivery_due_date_to: datetime | None = None,
+        filter_delivery_due_date: datetime | None = None,
+        filter_doc_date_from: date  | None = None,
+        filter_doc_date_to: date  | None = None,  
     ) -> tuple[list[SalesOrderModel], int]:
         """
         Список заказов с контролем доступа, сортировкой и фильтрацией.
@@ -246,6 +256,15 @@ class CRUDSalesOrder(
             cond = model.doc_status == filter_doc_status
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
+            # ✅ Фильтр по диапазону дат документа
+        if filter_doc_date_from is not None:
+            cond = model.doc_date >= filter_doc_date_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        if filter_doc_date_to is not None:
+            cond = model.doc_date <= filter_doc_date_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
         if filter_updated_at is not None:
             # ✅ Диапазон вместо CAST по колонке (sargable, индексы работают)
             day_start = datetime.combine(
@@ -265,7 +284,39 @@ class CRUDSalesOrder(
             cond = model.total_amount == filter_total_amount
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
-            
+
+        # ✅ НОВЫЕ ФИЛЬТРЫ (по ID)
+        if filter_customer_id:
+            cond = model.customer_id == filter_customer_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        if filter_supplier_id:
+            cond = model.supplier_id == filter_supplier_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        if filter_manager_id:
+            cond = model.manager_id == filter_manager_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ✅ НОВЫЕ ФИЛЬТРЫ ДАТ (Дата исполнения)
+        if filter_delivery_due_date_from is not None:
+            cond = model.delivery_due_date >= filter_delivery_due_date_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_delivery_due_date_to is not None:
+            cond = model.delivery_due_date <= filter_delivery_due_date_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_delivery_due_date is not None:
+            day_start = datetime.combine(filter_delivery_due_date, time.min)
+            day_end = datetime.combine(filter_delivery_due_date, time.max)
+            cond = and_(model.delivery_due_date >= day_start, model.delivery_due_date <= day_end)
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
 
         # ── СОРТИРОВКА (whitelist через Enum) ───────────────────────
@@ -293,9 +344,17 @@ class CRUDSalesOrder(
                 else supplier_alias.name.desc()
             )
         elif sort_by == SalesOrderSortField.doc_status:
-            stmt = stmt.order_by(
-                model.doc_status.asc() if ascending else model.doc_status.desc()
+            # ✅ ПРАВИЛЬНАЯ СОРТИРОВКА СТАТУСОВ (Черновик -> ... -> Архив)
+            status_order = case(
+                (model.doc_status == "draft", 1),
+                (model.doc_status == "pending", 2),
+                (model.doc_status == "approved", 3),
+                (model.doc_status == "active", 4),
+                (model.doc_status == "archived", 5),
+                else_=6
             )
+            stmt = stmt.order_by(status_order.asc() if ascending else status_order.desc())
+            
         elif sort_by == SalesOrderSortField.total_amount:
             stmt = stmt.order_by(
                 model.total_amount.asc()
@@ -305,6 +364,11 @@ class CRUDSalesOrder(
         elif sort_by == SalesOrderSortField.updated_at:
             stmt = stmt.order_by(
                 model.updated_at.asc() if ascending else model.updated_at.desc()
+            )
+        # ✅ Сортировка по дате исполнения
+        elif sort_by == SalesOrderSortField.delivery_due_date:
+            stmt = stmt.order_by(
+                model.delivery_due_date.asc() if ascending else model.delivery_due_date.desc()
             )
         else:
             # Порядок по умолчанию: новые сверху

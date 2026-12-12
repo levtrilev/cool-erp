@@ -9,6 +9,8 @@ from app.core.domains.schemas import (
     DomainCreateSchema,
     DomainUpdateSchema,
     DomainResponseSchema,
+    DomainSortField, 
+    DomainSortOrder, 
 )
 from app.core.domains.service import domain_service  # ✅ Сервис удаления
 from app.core.schemas import ApiResponse, PaginatedResponse
@@ -23,16 +25,20 @@ async def get_domains(
     skip: int = 0,
     limit: int = 10,
     search: str | None = None,
+    sort_by: DomainSortField | None = None,
+    sort_order: DomainSortOrder = DomainSortOrder.ASC,
+    filter_is_active: bool | None = None,
 ):
-    """Получение списка доменов."""
-    items, total = await crud_domain.get_multi_paginated(
+    """Получение списка доменов с фильтрацией и сортировкой."""
+    items, total = await crud_domain.get_multi_paginated_filtered(  
         db,
-        tenant_id=current_session.tenant_id,
         skip=skip,
         limit=limit,
         search=search,
         search_field="name",
-        user_is_superadmin=bool(current_session.is_superadmin),
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_is_active=filter_is_active,
     )
     paginated_data = PaginatedResponse(
         items=[DomainResponseSchema.model_validate(item) for item in items],

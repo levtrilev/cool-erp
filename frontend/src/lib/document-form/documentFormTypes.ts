@@ -10,7 +10,7 @@ import type { Control, FieldErrors, UseFormSetValue } from "react-hook-form";
  */
 export interface DocumentBaseFormValues<TDocStatus extends string = string> {
   section_id: string;
-  doc_status: TDocStatus;
+  doc_status?: TDocStatus; // ✅ Сделали опциональным (у некоторых документов нет статуса)
   doc_number?: string;
   doc_date?: string;
   or_tags?: string[];

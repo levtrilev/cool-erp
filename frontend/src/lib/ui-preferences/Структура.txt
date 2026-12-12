@@ -1,0 +1,17 @@
+E:\ClaudeCode\projects\cool-erp\frontend\src\lib\ui-preferences\
+│
+├── UiPreferencesProvider.tsx   (Главный провайдер. Запрашивает настройки с бэкенда, управляет оптимистичным кэшем, делает PATCH с дебаунсом)
+├── uiPreferencesContext.ts     (React Context для доступа к настройкам из любого места)
+├── useUiPreferences.ts         (Хук для получения контекста, с защитой от использования вне провайдера)
+│
+├── useTablePreferences.ts      (Хук для сохранения состояния таблицы: пагинация, поиск, сортировка колонок)
+├── useTableFilters.ts          (Хук для управления фильтрами шапки: поиск, дебаунс, фильтры, localStorage) 
+├── tableColumnStates.ts        (Сериализация и десериализация состояний колонок (сортировка/фильтр) для БД)
+│
+├── useThemePreference.ts       (Хук для управления темой: смена режима, выбор палитры, реактивность)
+├── themePalettes.ts            (Справочники палитр, нормализация тем (если пришла невалидная — ставит дефолт))
+├── useSystemTheme.ts           (Определяет системную тему (светлая/тёмная) через matchMedia)
+├── browserAppearance.ts        (Логика применения темы/раскладки к DOM. Чтение и запись в cookie для первого кадра)
+│
+├── useNavigationPreference.ts  (Хук для управления раскладкой навигации: сайдбар или топбар)
+└── types.ts                    (Все типы настроек: UiPreferences, UiThemePreference, функции нормализации и слияния патчей)

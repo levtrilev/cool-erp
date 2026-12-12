@@ -1,600 +1,405 @@
-import { useState, useEffect } from "react";
-// import { useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Trash2, Building2, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+// frontend/src/core/tenants/AdminTenantsPage.tsx
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
+import { Button } from "@/components/ui/button";
 import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CreateTenantModal } from "./CreateTenantModal";
-import { EditTenantModal } from "./EditTenantModal";
+import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { Pagination } from "@/lib/reusable/Pagination";
+import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
+import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { ListFilter, X, Loader2, Trash2, AlertCircle } from "lucide-react";
+import { useMediaQuery } from "usehooks-ts";
 import {
   useReadTenantsTenantsGet,
-  readTenantsTenantsGet,
   useDeleteTenantTenantsTenantIdDelete,
 } from "@/api/generated/tenants/tenants";
 import type { TenantResponseSchema } from "@/api/generated/coolERP.schemas";
+import { SortOrder } from "@/api/generated/coolERP.schemas";
+import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+
+import { TenantsHeader } from "./TenantsHeader";
+import { TenantsTable } from "./components/TenantsTable";
+import { TenantsCards } from "./components/TenantsCards";
+import { EditTenantModal } from "./EditTenantModal";
+import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./tenants.constants";
+import {
+  type TenantsTableViewState,
+  type TenantsQueryFilters,
+  TENANTS_TABLE_DEFAULT_STATE,
+  toStoredTenants,
+  fromStoredTenants,
+  locateRecord,
+} from "./tenants.utils";
 
 export function AdminTenantsPage() {
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [limit] = useState(10);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editingTenant, setEditingTenant] =
-    useState<TenantResponseSchema | null>(null);
-  const [editModalOpen, setEditModalOpen] = useState(false);
-  const [deleteTenantId, setDeleteTenantId] = useState<string | null>(null);
-  const [highlightedTenantId, setHighlightedTenantId] = useState<string | null>(
-    null,
-  );
-  // const queryClient = useQueryClient();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  const skip = (page - 1) * limit;
+  const { state: viewState, setState: setViewState, isRestored } =
+    useTablePreferences<TenantsTableViewState>({
+      tableKey: "admin-tenants",
+      defaultState: TENANTS_TABLE_DEFAULT_STATE,
+      toStored: toStoredTenants,
+      fromStored: fromStoredTenants,
+    });
 
-  // Получение списка тенантов
+  const columnStates: ColumnStates = viewState.columnStates;
+  const search: string = viewState.search;
+  const page: number = viewState.page;
+  const pageSize = viewState.pageSize;
+
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [deleteTenantId, setDeleteTenantId] = useState<string | null>(null);
+  const [highlightedTenantId, setHighlightedTenantId] = useState<string | null>(null);
+  const [copyFromTenant, setCopyFromTenant] = useState<TenantResponseSchema | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
+
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
+    COLUMNS,
+    "tenants-table-widths",
+  );
+
+  const setPage = useCallback(
+    (next: number) => setViewState((prev) => ({ ...prev, page: next })),
+    [setViewState],
+  );
+
   const {
-    data: tenantsData,
-    isLoading,
-    isError,
-    refetch,
-  } = useReadTenantsTenantsGet({
-    skip,
-    limit,
-    search: search || undefined,
+    searchInput, setSearchInput, headerFilters, setFilter, resetAllFilters, totalActiveFilters,
+  } = useTableFilters({
+    columnStates,
+    defaultColumnStates: TENANTS_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    onResetAll: () => setViewState(TENANTS_TABLE_DEFAULT_STATE),
+    storageKey: "tenants",
   });
 
-  // Удаление тенанта
+  /** ✅ Типизированный setColumnStates (гайд п.3), без any */
+  const setColumnStates = useCallback(
+    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+      setViewState((prev) => ({
+        ...prev,
+        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+      }));
+    },
+    [setViewState],
+  );
+
+  const sortColumnId = useMemo(
+    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+    [columnStates],
+  );
+
+  const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
+
+  const handleColumnChange = useCallback(
+    (columnId: string, patch: Partial<ColumnState>) => {
+      setColumnStates((prev) => {
+        const next: ColumnStates = { ...prev, [columnId]: { ...prev[columnId], ...patch } };
+        if (patch.sort !== undefined && patch.sort !== null) {
+          for (const key of Object.keys(next)) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
+          }
+        }
+        return next;
+      });
+      setPage(1);
+    },
+    [setColumnStates, setPage],
+  );
+
+  /** ✅ queryFilters теперь включает фильтры и серверную сортировку */
+  const queryFilters: TenantsQueryFilters = useMemo(
+    () => ({
+      search: search || undefined,
+      is_active:
+        headerFilters.isActive === "active"
+          ? true
+          : headerFilters.isActive === "inactive"
+            ? false
+            : undefined,
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      sort_order: sortColumnId
+        ? (sortDirection === "desc" ? SortOrder.desc : SortOrder.asc)
+        : undefined,
+    }),
+    [search, headerFilters.isActive, sortColumnId, sortDirection],
+  );
+
+  const { data, isLoading, isFetching, isError, refetch } = useReadTenantsTenantsGet(
+    { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+    { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+  );
+
   const deleteMutation = useDeleteTenantTenantsTenantIdDelete();
 
-  // Автосброс подсветки через 3 секунды
+  /** ✅ useDocumentModal: у тенантов нет lock-эндпоинтов, передаём заглушки */
+  const {
+    isModalOpen, editingItem: editingTenant, readOnly, readOnlyReason,
+    openEdit, openCreate, handleModalClose,
+  } = useDocumentModal<TenantResponseSchema>({
+    entityName: "Организация",
+    acquireLockFn: async () => ({ data: {} }), // нет lock — заглушка
+    releaseLockFn: async () => ({ data: {} }),
+  });
+
+  useReleaseLockOnUnload({
+    isOpen: isModalOpen,
+    docId: editingTenant?.id,
+    readOnly,
+    apiBaseUrl: "/api/v1/tenants", // заглушка, lock нет
+  });
+
+  const tenants = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages: number = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
   useEffect(() => {
     if (highlightedTenantId) {
-      const timer = setTimeout(() => {
-        setHighlightedTenantId(null);
-      }, 3000);
+      const timer = setTimeout(() => setHighlightedTenantId(null), 3000);
       return () => clearTimeout(timer);
     }
   }, [highlightedTenantId]);
 
-  // Обработка обновления тенанта (из EditTenantModal)
-  const handleTenantUpdated = async (tenantId: string, tenantName: string) => {
-    // Сначала обновляем данные
-    const result = await refetch();
-    const updatedItems = result.data?.data?.items || [];
+  /** ✅ Единый handleSaved (гайд п.14) */
+  const handleSaved = useCallback(
+    async (id: string, name?: string) => {
+      await queryClient.invalidateQueries({ queryKey: ["tenants"] });
+      const refreshed = await refetch();
+      const currentItems = refreshed.data?.data?.items ?? [];
 
-    // Проверяем, есть ли запись на текущей странице
-    const tenantExists = updatedItems.some((t) => t.id === tenantId);
+      if (currentItems.some((item) => item.id === id)) {
+        setHighlightedTenantId(id);
+        toast({ title: "Сохранено", description: name ? `Запись «${name}» обновлена` : undefined });
+        return;
+      }
 
-    if (tenantExists) {
-      // Запись на текущей странице - подсвечиваем
-      setHighlightedTenantId(tenantId);
-      toast({
-        title: "Организация обновлена",
-        description: "Запись обновлена и выделена в списке",
-      });
-      return;
-    }
-
-    // Записи нет на текущей странице - ищем её в полном списке
-    try {
-      const allTenantsData = await readTenantsTenantsGet({
-        limit: 1000,
-        skip: 0,
-      });
-
-      if (allTenantsData?.data?.items) {
-        const tenantIndex = allTenantsData.data.items.findIndex(
-          (t: TenantResponseSchema) => t.id === tenantId,
-        );
-
-        if (tenantIndex !== -1) {
-          const targetPage = Math.floor(tenantIndex / limit) + 1;
+      try {
+        const location = await locateRecord(id, queryFilters, pageSize);
+        if (location === null) {
           toast({
-            title: "Организация обновлена",
-            description: `Запись "${tenantName}" переместилась на страницу ${targetPage}`,
-            action: (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setPage(targetPage);
-                  setTimeout(() => {
-                    setHighlightedTenantId(tenantId);
-                  }, 500);
-                }}
-              >
-                Перейти
-              </Button>
-            ),
+            title: "Сохранено",
+            description:
+              totalActiveFilters > 0 || search
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
+                : "Запись не найдена в списке. Обновите страницу.",
           });
           return;
         }
+        const targetPage: number = location.page;
+        toast({
+          title: "Сохранено",
+          description: `Запись «${name ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+          action: (
+            <Button variant="outline" size="sm" onClick={() => { setPage(targetPage); setHighlightedTenantId(id); }}>
+              Перейти
+            </Button>
+          ),
+        });
+      } catch (error: unknown) {
+        const err = error as { response?: { data?: { detail?: string } } };
+        toast({
+          variant: "destructive",
+          title: "Ошибка навигации",
+          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+        });
       }
+    },
+    [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
+  );
 
-      toast({
-        title: "Организация обновлена",
-        description: "Запись переместилась на другую страницу",
-      });
-    } catch (error) {
-      console.error("Ошибка поиска организации:", error);
-      toast({
-        variant: "destructive",
-        title: "Ошибка",
-        description: "Не удалось определить новое местоположение записи",
-      });
-    }
-  };
-  // const handleTenantUpdated = async (tenantId: string, tenantName: string) => {
-  //   const result = await refetch();
-  //   const updatedItems = result.data?.items || [];
-  //   const tenantExists = updatedItems.some((t) => t.id === tenantId);
-
-  //   if (tenantExists) {
-  //     setHighlightedTenantId(tenantId);
-  //     return;
-  //   }
-
-  //   try {
-  //     const allTenantsData = await readTenantsTenantsGet({
-  //       limit: 1000,
-  //       skip: 0,
-  //     });
-
-  //     if (allTenantsData?.items) {
-  //       const tenantIndex = allTenantsData.items.findIndex(
-  //         (t: TenantResponseSchema) => t.id === tenantId,
-  //       );
-
-  //       if (tenantIndex !== -1) {
-  //         const targetPage = Math.floor(tenantIndex / limit) + 1;
-  //         toast({
-  //           title: "Организация обновлена",
-  //           description: `Запись "${tenantName}" переместилась на страницу ${targetPage}`,
-  //           action: (
-  //             <Button
-  //               variant="outline"
-  //               size="sm"
-  //               onClick={() => {
-  //                 setPage(targetPage);
-  //                 setTimeout(() => {
-  //                   setHighlightedTenantId(tenantId);
-  //                 }, 500);
-  //               }}
-  //             >
-  //               Перейти
-  //             </Button>
-  //           ),
-  //         });
-  //         return;
-  //       }
-  //     }
-
-  //     toast({
-  //       title: "Организация обновлена",
-  //       description: "Запись переместилась на другую страницу",
-  //     });
-  //   } catch (error) {
-  //     console.error("Ошибка поиска организации:", error);
-  //     toast({
-  //       variant: "destructive",
-  //       title: "Ошибка",
-  //       description: "Не удалось определить новое местоположение записи",
-  //     });
-  //   }
-  // };
-
-  // Обработка создания тенанта (из CreateTenantModal)
-  const handleTenantCreated = async (newId: string) => {
-    // Сначала обновляем данные текущей страницы
-    const result = await refetch();
-    const currentItems = result.data?.data?.items || [];
-
-    // Проверяем, есть ли новая запись на текущей странице
-    const tenantExists = currentItems.some((t) => t.id === newId);
-
-    if (tenantExists) {
-      // Запись на текущей странице - подсвечиваем
-      setHighlightedTenantId(newId);
-      toast({
-        title: "Создано",
-        description: "Запись добавлена и выделена в списке",
-      });
-      return;
-    }
-
-    // Записи нет на текущей странице - ищем её в полном списке
+  const handleDelete = async (): Promise<void> => {
+    if (!deleteTenantId) return;
     try {
-      const allTenantsData = await readTenantsTenantsGet({
-        limit: 1000,
-        skip: 0,
-      });
-
-      if (allTenantsData?.data?.items) {
-        const itemIndex = allTenantsData.data.items.findIndex(
-          (t: TenantResponseSchema) => t.id === newId,
-        );
-
-        if (itemIndex !== -1) {
-          const targetPage = Math.floor(itemIndex / limit) + 1;
-          toast({
-            title: "Создано",
-            description: `Запись переместилась на страницу ${targetPage}`,
-            action: (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setPage(targetPage);
-                  setTimeout(() => {
-                    setHighlightedTenantId(newId);
-                  }, 500);
-                }}
-              >
-                Перейти
-              </Button>
-            ),
-          });
-          return;
-        }
-      }
-
-      toast({
-        title: "Создано",
-        description: "Запись успешно добавлена в систему",
-      });
-    } catch (error) {
-      console.error("Ошибка поиска организации:", error);
+      await deleteMutation.mutateAsync({ tenantId: deleteTenantId });
+      await refetch();
+      setDeleteTenantId(null);
+      toast({ title: "Организация удалена" });
+    } catch (error: unknown) {
+      const err = error as { response?: { status?: number; data?: { detail?: string } } };
       toast({
         variant: "destructive",
-        title: "Ошибка",
-        description: "Не удалось определить местоположение записи",
+        title: "Ошибка удаления",
+        description:
+          err?.response?.status === 423
+            ? "Организация заблокирована другим пользователем и не может быть удалена"
+            : err?.response?.data?.detail || "Не удалось удалить организацию",
       });
     }
   };
 
-  // const handleTenantCreated = async (newId: string) => {
-  //   const allTenantsData = await readTenantsTenantsGet({
-  //     limit: 1000,
-  //     skip: 0,
-  //   });
-
-  //   if (!allTenantsData?.items) {
-  //     toast({
-  //       title: "Создано",
-  //       description: "Запись успешно добавлена в систему",
-  //     });
-  //     return;
-  //   }
-
-  //   const itemIndex = allTenantsData.items.findIndex(
-  //     (t: TenantResponseSchema) => t.id === newId,
-  //   );
-
-  //   if (itemIndex === -1) {
-  //     toast({
-  //       title: "Создано",
-  //       description: "Запись успешно добавлена в систему",
-  //     });
-  //     return;
-  //   }
-
-  //   const targetPage = Math.floor(itemIndex / limit) + 1;
-
-  //   if (targetPage === page) {
-  //     setHighlightedTenantId(newId);
-  //     toast({
-  //       title: "Создано",
-  //       description: "Запись добавлена и выделена в списке",
-  //     });
-  //     setTimeout(() => {
-  //       setHighlightedTenantId(null);
-  //     }, 3000);
-  //     return;
-  //   }
-
-  //   toast({
-  //     title: "Создано",
-  //     description: `Запись переместилась на страницу ${targetPage}`,
-  //     action: (
-  //       <Button
-  //         variant="outline"
-  //         size="sm"
-  //         onClick={() => {
-  //           setPage(targetPage);
-  //           setTimeout(() => {
-  //             setHighlightedTenantId(newId);
-  //             setTimeout(() => {
-  //               setHighlightedTenantId(null);
-  //             }, 3000);
-  //           }, 500);
-  //         }}
-  //       >
-  //         Перейти
-  //       </Button>
-  //     ),
-  //   });
-  // };
-
-  // Удаление
-  const handleDelete = (tenantId: string) => {
-    deleteMutation.mutate(
-      { tenantId },
-      {
-        onSuccess: async () => {
-          toast({
-            title: "Организация удалена",
-            description: "Запись успешно удалена из базы данных",
-          });
-          await refetch();
-          setDeleteTenantId(null);
-        },
-        onError: () => {
-          toast({
-            variant: "destructive",
-            title: "Ошибка",
-            description: "Не удалось удалить организацию",
-          });
-        },
-      },
-    );
+  const handleCopy = (item: TenantResponseSchema) => {
+    setCopyFromTenant(item);
+    setIsCopyOpen(true);
   };
 
-  const handleEdit = (tenant: TenantResponseSchema) => {
-    setEditingTenant(tenant);
-    setEditModalOpen(true);
+  const handleCopyModalClose = (open: boolean) => {
+    setIsCopyOpen(open);
+    if (!open) setCopyFromTenant(null);
   };
 
-  // Поиск через form
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSearch(searchInput);
-    setPage(1);
-  };
-
-  if (isLoading) {
+  /** ✅ Обработка состояния загрузки с ошибкой (восстановлено из старого кода) */
+  if (isError) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
+        <AlertCircle className="h-12 w-12 mb-4 text-destructive opacity-80" />
+        <p className="text-lg font-medium text-destructive">Не удалось загрузить список организаций</p>
+        <p className="text-sm mb-4">Проверьте соединение или попробуйте позже.</p>
+        <Button variant="outline" onClick={() => refetch()}>
+          <Loader2 className="h-4 w-4 mr-2" /> Обновить
+        </Button>
       </div>
     );
   }
-
-  if (isError || !tenantsData) {
-    return (
-      <div className="text-center text-destructive py-8">
-        Не удалось загрузить список организаций
-      </div>
-    );
-  }
-
-  const tenants = tenantsData.data?.items || [];
-  const total = tenantsData.data?.total || 0;
-  const totalPages = Math.ceil(total / limit);
 
   return (
-    <div className="container mx-auto px-4 py-3">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2 mb-2">
-        <div>
-          <h1 className="text-xl font-bold flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-primary" />
-            Организации
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Всего: {total}</p>
-        </div>
-        <div className="flex gap-2 w-full md:w-auto">
-          <Button onClick={() => setIsCreateOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            Создать
-          </Button>
-          <form
-            onSubmit={handleSearch}
-            className="flex gap-2 flex-1 md:flex-initial"
-          >
-            <Input
-              placeholder="Поиск по названию..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full md:w-64"
-            />
-            <Button type="submit" variant="secondary">
-              <Search className="h-4 w-4 mr-2" />
-              Найти
-            </Button>
-          </form>
-        </div>
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <TenantsHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          activeFiltersCount={totalActiveFilters}
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          statusFilter={headerFilters.isActive as "active" | "inactive" | undefined}
+          onStatusFilterChange={(v) => setFilter("isActive", v)}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
+        />
       </div>
 
-      <div className="rounded-md border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="h-10 py-2">Название</TableHead>
-              <TableHead className="h-10 py-2">Описание</TableHead>
-              <TableHead className="h-10 py-2">Статус</TableHead>
-              <TableHead className="h-10 py-2 text-right">Действия</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {tenants.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={4}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  Организации не найдены
-                </TableCell>
-              </TableRow>
-            ) : (
-              tenants.map((tenant) => (
-                <TableRow
-                  key={tenant.id}
-                  className={
-                    highlightedTenantId === tenant.id
-                      ? "bg-yellow-100 dark:bg-yellow-900/30 transition-colors duration-300"
-                      : ""
-                  }
-                >
-                  <TableCell className="py-1">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(tenant)}
-                      className="text-link hover:text-link-hover hover:underline cursor-pointer text-left font-medium"
-                    >
-                      {tenant.name}
-                    </button>
-                  </TableCell>
-                  <TableCell className="py-1">
-                    {tenant.description || "—"}
-                  </TableCell>
-                  <TableCell className="py-1">
-                    <span
-                      className={`px-2 py-1 rounded-full text-xs ${
-                        tenant.active
-                          ? "bg-green-100 text-green-800"
-                          : "bg-gray-100 text-gray-800"
-                      }`}
-                    >
-                      {tenant.active ? "Активна" : "Неактивна"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-1 text-right">
-                    <div className="flex justify-end gap-2">
-                      <AlertDialog
-                        open={deleteTenantId === tenant.id}
-                        onOpenChange={(open) =>
-                          !open && setDeleteTenantId(null)
-                        }
-                      >
-                        <AlertDialogTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => setDeleteTenantId(tenant.id)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Вы уверены?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              Это действие нельзя отменить. Организация{" "}
-                              <strong>{tenant.name}</strong> будет безвозвратно
-                              удалена из системы.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Отмена</AlertDialogCancel>
-                            <AlertDialogAction
-                              onClick={() => handleDelete(tenant.id)}
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              disabled={deleteMutation.isPending}
-                            >
-                              {deleteMutation.isPending
-                                ? "Удаление..."
-                                : "Удалить"}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
+      <div className="flex-1 min-h-0">
+        {!isRestored || isLoading ? (
+          <DocumentSkeleton rows={5} />
+        ) : tenants.length ? (
+          <>
+            <div className="hidden lg:block w-full h-full">
+              <TenantsTable
+                items={tenants}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                widths={widths}
+                handleMouseDown={handleMouseDown}
+                columnStates={columnStates}
+                handleColumnChange={handleColumnChange}
+                highlightedId={highlightedTenantId}
+                onEdit={openEdit}
+                onCopy={handleCopy}
+                onDelete={setDeleteTenantId}
+              />
+            </div>
+            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
+              <TenantsCards
+                items={tenants}
+                onEdit={openEdit}
+                onCopy={handleCopy}
+                onDelete={setDeleteTenantId}
+                highlightedId={highlightedTenantId}
+                isFetching={isFetching}
+                isLoading={isLoading}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
+            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+            <p className="text-lg font-medium">
+              {totalActiveFilters > 0 || search ? "По вашему запросу ничего не найдено" : "Организаций пока нет"}
+            </p>
+            <p className="text-sm mb-4">
+              {totalActiveFilters > 0 || search
+                ? "Попробуйте изменить параметры поиска или фильтры"
+                : "Как только появятся организации, они отобразятся здесь"}
+            </p>
+            {(totalActiveFilters > 0 || search) && (
+              <Button variant="outline" onClick={resetAllFilters}>
+                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+              </Button>
             )}
-          </TableBody>
-        </Table>
+          </div>
+        )}
       </div>
 
-      {totalPages > 1 && (
-        <div className="mt-6 flex justify-center">
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className={
-                    page === 1
-                      ? "pointer-events-none opacity-50"
-                      : "cursor-pointer"
-                  }
-                />
-              </PaginationItem>
-              {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                let pageNum = i + 1;
-                if (totalPages > 5 && page > 3) {
-                  pageNum = page - 2 + i;
-                }
-                if (pageNum > totalPages) return null;
-                return (
-                  <PaginationItem key={pageNum}>
-                    <PaginationLink
-                      isActive={page === pageNum}
-                      onClick={() => setPage(pageNum)}
-                      className="cursor-pointer"
-                    >
-                      {pageNum}
-                    </PaginationLink>
-                  </PaginationItem>
-                );
-              })}
-              <PaginationItem>
-                <PaginationNext
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className={
-                    page === totalPages
-                      ? "pointer-events-none opacity-50"
-                      : "cursor-pointer"
-                  }
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </div>
-      )}
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) => {
+            setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }));
+          }}
+          onJumpInputChange={setJumpInput}
+        />
+      </div>
 
-      <CreateTenantModal
-        open={isCreateOpen}
-        onOpenChange={setIsCreateOpen}
-        onTenantCreated={handleTenantCreated}
+      <EditTenantModal
+        open={isModalOpen}
+        onOpenChange={handleModalClose}
+        initialData={editingTenant}
+        onSaved={handleSaved}
+        readOnly={readOnly}
+        readOnlyReason={readOnlyReason}
       />
-      {editingTenant && (
+
+      {isCopyOpen && copyFromTenant && (
         <EditTenantModal
-          key={editingTenant.id}
-          open={editModalOpen}
-          onOpenChange={setEditModalOpen}
-          tenant={editingTenant}
-          onTenantUpdated={handleTenantUpdated}
+          key={`copy-${copyFromTenant.id}`}
+          open={isCopyOpen}
+          onOpenChange={handleCopyModalClose}
+          initialData={null}
+          copyFromTenant={copyFromTenant}
+          onSaved={handleSaved}
+          readOnly={false}
         />
       )}
+
+      <AlertDialog open={!!deleteTenantId} onOpenChange={(open) => !open && setDeleteTenantId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить организацию?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Запись будет помечена как удалённая (мягкое удаление). Останется в БД для аудита,
+              но перестанет отображаться в списках.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMutation.isPending ? <Loader2 className="animate-spin mr-2 h-4 w-4" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              Удалить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 """Pydantic-схемы для регионов (Правило №21)."""
 import uuid
 from datetime import date, datetime
-
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -90,3 +90,12 @@ class SalesRegionResponseSchema(BaseModel):
     updated_by_user_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
     deleted_by_user_id: uuid.UUID | None = None
+
+class SalesRegionSortField(str, Enum):
+    """Whitelist колонок для сортировки."""
+    NAME = "name"
+    CAPITAL = "capital"
+    CODE = "code"
+    AREA = "area"
+    UPDATED_AT = "updated_at"
+    

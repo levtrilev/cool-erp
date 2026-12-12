@@ -1,0 +1,12 @@
+src/core/roles/
+├── AdminRolesPage.tsx            (главный файл: логика, стейты, таблица)
+├── RolesHeader.tsx               (шапка: поиск, кнопки)
+├── EditRoleModal.tsx             (модалка: create/edit/copy, вкладки)
+├── PermissionsTab.tsx            (вкладка «Полномочия»)
+├── UsersTab.tsx                  (вкладка «Пользователи»)
+├── schemas.ts                    (Zod-схема, RoleFormData, CREATE_DEFAULTS)
+├── roles.constants.ts            (COLUMNS, SORT_FILTER_COLUMNS, buildInitialColumnStates)
+├── roles.utils.ts                (toStoredRoles, fromStoredRoles, locateRecord, типы) 
+└── components/
+    ├── RolesTable.tsx            (таблица — десктоп)
+    └── RolesCards.tsx            (карточки — мобилка)

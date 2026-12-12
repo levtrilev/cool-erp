@@ -1,6 +1,7 @@
+// frontend/src/core/users/EditUserModal.tsx
+
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import {
   Dialog,
   DialogContent,
@@ -14,45 +15,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
-// import { readUsersAuthGetResponse } from "@/api/generated/zod/authentication/authentication.schema";
 import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
 import { readTenantsTenantsGet } from "@/api/generated/tenants/tenants";
 import { useEffect, useState } from "react";
-import { Plus, Tag, X } from "lucide-react";
+import { Plus, Tags, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { UserResponseSchema } from "@/api/generated/coolERP.schemas";
 import { useUpdateUserUsersUserIdPut } from "@/api/generated/users/users";
-// import { ReadUsersUsersGetResponse } from "@/api/generated/zod/users/users.schema";
+import { editUserSchema, TAG_REGEX, type EditUserFormData } from "./schemas";
 
-// ✅ Валидация формата тега (ТЗ §6.2.1–6.2.3)
-// Формат: <пространство>:<значение>, без пробелов, регистр значим
-const TAG_REGEX = /^[^\s:]+:[^\s:]+$/;
-
-const editUserSchema = z.object({
-  name: z.string().min(2, "Имя должно содержать минимум 2 символа"),
-  email: z.string().email("Некорректный email"),
-  password: z
-    .string()
-    .min(8, "Пароль должен содержать минимум 8 символов")
-    .optional()
-    .or(z.literal("")),
-  tenant_id: z.string().uuid("Выберите организацию"),
-  tags: z.array(z.string()).optional(),
-});
-
-type EditUserFormData = z.infer<typeof editUserSchema>;
-
-// // ✅ Извлекаем тип из Zod-схемы (гарантированно работает)
-// type UserResponseSchema = NonNullable<
-//   z.infer<typeof ReadUsersUsersGetResponse>["data"]
-// >["items"][number];
-
-// interface EditUserModalProps {
-//   open: boolean;
-//   onOpenChange: (open: boolean) => void;
-//   user: UserResponseSchema | null;
-//   onUserUpdated: (userId: string, userName: string) => Promise<void>;
-// }
 interface EditUserModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -69,7 +40,6 @@ export const EditUserModal = ({
   const { toast } = useToast();
   const updateUserMutation = useUpdateUserUsersUserIdPut();
 
-  // ✅ Определяем права текущего пользователя (ТЗ §6.3.2: теги назначает только Админ/Суперадмин)
   const { data: currentUserData } = useGetCurrentUserAuthUserGet();
   const canEditTags =
     currentUserData?.data?.is_admin === true ||
@@ -78,7 +48,7 @@ export const EditUserModal = ({
   const {
     register,
     handleSubmit,
-    control, // ✅ Добавляем control для Controller
+    control,
     formState: { errors, isDirty },
     reset,
   } = useForm<EditUserFormData>({
@@ -91,7 +61,6 @@ export const EditUserModal = ({
     },
   });
 
-  // ✅ Состояние для ввода нового тега
   const [tagInput, setTagInput] = useState("");
   const [tagError, setTagError] = useState<string | null>(null);
 
@@ -101,13 +70,12 @@ export const EditUserModal = ({
         name: user.name,
         email: user.email,
         password: "",
-        tenant_id: user.tenant_id || "", // ✅ Controller автоматически подхватит это значение
+        tenant_id: user.tenant_id || "",
         tags: (user as unknown as { tags?: string[] })?.tags ?? [],
       });
     }
   }, [open, user, reset]);
 
-  // ✅ Добавление тега с валидацией формата (ТЗ §6.2)
   const handleAddTag = (
     currentTags: string[],
     onChange: (tags: string[]) => void,
@@ -115,7 +83,6 @@ export const EditUserModal = ({
     const trimmed = tagInput.trim();
     if (!trimmed) return;
 
-    // Проверка формата (ТЗ §6.2.1–6.2.2)
     if (!TAG_REGEX.test(trimmed)) {
       setTagError(
         "Формат тега: пространство:значение (без пробелов). Пример: регион:сибирь",
@@ -123,7 +90,6 @@ export const EditUserModal = ({
       return;
     }
 
-    // Проверка на дубликат (ТЗ §6.2.3: регистр значим)
     if (currentTags.includes(trimmed)) {
       setTagError(`Тег "${trimmed}" уже добавлен`);
       return;
@@ -134,7 +100,6 @@ export const EditUserModal = ({
     setTagError(null);
   };
 
-  // ✅ Удаление тега
   const handleRemoveTag = (
     tagToRemove: string,
     currentTags: string[],
@@ -166,7 +131,6 @@ export const EditUserModal = ({
             description: `Данные ${data.name} успешно изменены`,
           });
 
-          // ✅ Передаём ID и новое имя в родительский компонент
           await onUserUpdated(user.id, data.name);
 
           onOpenChange(false);
@@ -195,7 +159,8 @@ export const EditUserModal = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      {/* ✅ Добавили ограничение высоты и скролл для мобильной адаптивности (п.8) */}
+      <DialogContent className="max-h-[90vh] overflow-y-auto p-4 sm:p-6 w-[95vw] sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Редактирование пользователя</DialogTitle>
           <DialogDescription>
@@ -242,7 +207,6 @@ export const EditUserModal = ({
           <div className="space-y-2">
             <Label>Организация</Label>
 
-            {/* ✅ Controller связывает Generic-компонент с формой, не нарушая его универсальность */}
             <Controller
               name="tenant_id"
               control={control}
@@ -250,22 +214,18 @@ export const EditUserModal = ({
                 <ReferenceSelect
                   fetchFn={async (params) => {
                     const response = await readTenantsTenantsGet(params);
-                    // Распаковываем ApiResponse -> { items, total }
                     return {
                       items: response?.data?.items ?? [],
                       total: response?.data?.total ?? 0,
                     };
                   }}
-                  queryKey={["tenants", "active"]} // ✅ Чистый ключ кэша, без специфики пользователя
-                  value={field.value || ""} // ✅ Значение берется напрямую из формы
-                  onValueChange={field.onChange} // ✅ Изменение сразу идет в форму
+                  queryKey={["tenants", "active"]}
+                  value={field.value || ""}
+                  onValueChange={field.onChange}
                   placeholder="Выберите организацию"
                   selectedLabel={user?.tenant_name ?? "Выберите организацию"}
                   heading="Выберите организацию"
-                  columns={[
-                    { column: "description", label: "Описание" },
-                    // { column: "name", label: "Название полное" },
-                  ]}
+                  columns={[{ column: "description", label: "Описание" }]}
                 />
               )}
             />
@@ -277,10 +237,9 @@ export const EditUserModal = ({
             )}
           </div>
 
-          {/* ✅ НОВОЕ: Редактор тегов доступа (ТЗ §6.3) */}
           <div className="space-y-2">
             <Label className="flex items-center gap-2">
-              <Tag className="h-4 w-4 text-muted-foreground" />
+              <Tags className="h-4 w-4 text-muted-foreground" />
               Теги доступа
               <span className="text-xs text-muted-foreground font-normal">
                 (формат: пространство:значение)
@@ -294,7 +253,6 @@ export const EditUserModal = ({
                 const tags = field.value ?? [];
                 return (
                   <div className="space-y-2">
-                    {/* Отображение текущих тегов */}
                     {tags.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 p-2 rounded-md border bg-muted/30 min-h-[36px]">
                         {tags.map((tag) => (
@@ -327,7 +285,6 @@ export const EditUserModal = ({
                       </p>
                     )}
 
-                    {/* Ввод нового тега (только для Админа/Суперадмина — ТЗ §6.3.2) */}
                     {canEditTags && (
                       <div className="flex gap-2">
                         <Input
@@ -359,12 +316,10 @@ export const EditUserModal = ({
                       </div>
                     )}
 
-                    {/* Ошибка валидации тега */}
                     {tagError && (
                       <p className="text-xs text-destructive">{tagError}</p>
                     )}
 
-                    {/* Подсказка */}
                     <p className="text-xs text-muted-foreground">
                       Теги определяют доступ пользователя к документам с
                       соответствующими тегами. Примеры: регион:сибирь,

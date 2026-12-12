@@ -1,8 +1,10 @@
 // frontend/src/lib/ui-preferences/tableColumnStates.ts
 import {
   TableColumnStateSchemaSort,
+  type TablePreferenceSchemaColumnStates,
 //   type TableColumnStateSchema,
 } from "@/api/generated/coolERP.schemas";
+import type { ColumnStates, ColumnDef } from "@/lib/reusable/ColumnHeaderMenu";
 
 /** Плоские значения сортировки колонок (контракт ColumnHeaderMenu). */
 export type ColumnSort = "asc" | "desc";
@@ -49,3 +51,40 @@ export const columnFilterToApi = (filter: unknown): string | null => {
 export const columnFilterFromApi = (
   filter: string | null | undefined,
 ): string | null => filter ?? null;
+
+/**
+ * ColumnStates → формат хранения (API).
+ * Generic: подходит для любой таблицы (заметки, склады, заказы…).
+ */
+export const columnStatesToStored = (
+  states: ColumnStates,
+): TablePreferenceSchemaColumnStates =>
+  Object.fromEntries(
+    Object.entries(states).map(([key, value]) => [
+      key,
+      {
+        sort: columnSortToApi(value.sort),
+        filter: columnFilterToApi(value.filter),
+      },
+    ]),
+  );
+
+/**
+ * Формат хранения (API) → ColumnStates.
+ * `columns` — список колонок таблицы, чтобы инициализировать
+ * отсутствующие в БД колонки дефолтом {sort:null, filter:null}.
+ */
+export const columnStatesFromStored = (
+  stored: TablePreferenceSchemaColumnStates | undefined,
+  columns: readonly ColumnDef[],
+): ColumnStates => {
+  const result: ColumnStates = {};
+  for (const column of columns) {
+    const raw = stored?.[column.id];
+    result[column.id] = {
+      sort: columnSortFromApi(raw?.sort),
+      filter: columnFilterFromApi(raw?.filter),
+    };
+  }
+  return result;
+};

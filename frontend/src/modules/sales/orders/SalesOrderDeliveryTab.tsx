@@ -1,3 +1,4 @@
+// frontend/src/modules/sales/orders/SalesOrderDeliveryTab.tsx
 import { Controller, type Control, type FieldErrors } from "react-hook-form";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -19,10 +20,18 @@ interface SalesOrderDeliveryTabProps {
 }
 
 /** Вкладка «Доставка»: адрес и способ доставки. */
-export const SalesOrderDeliveryTab = ({ control, readOnly }: SalesOrderDeliveryTabProps) => {
+export const SalesOrderDeliveryTab = ({
+  control,
+  errors,
+  readOnly,
+}: SalesOrderDeliveryTabProps) => {
   return (
     <FieldsGrid cols={1}>
-      <FieldBlock label="Адрес доставки" htmlFor="delivery_address">
+      <FieldBlock
+        label="Адрес доставки"
+        htmlFor="delivery_address"
+        error={errors.delivery_address?.message as string | undefined}
+      >
         <Controller
           name="delivery_address"
           control={control}
@@ -39,7 +48,11 @@ export const SalesOrderDeliveryTab = ({ control, readOnly }: SalesOrderDeliveryT
         />
       </FieldBlock>
 
-      <FieldBlock label="Способ доставки" htmlFor="delivery_method">
+      <FieldBlock
+        label="Способ доставки"
+        htmlFor="delivery_method"
+        error={errors.delivery_method?.message as string | undefined}
+      >
         <Controller
           name="delivery_method"
           control={control}

@@ -1,0 +1,30 @@
+src/lib/reusable/
+├── ColumnHeaderMenu.tsx            (Меню сортировки и фильтрации для заголовков таблиц)
+├── DocumentHeader.tsx              (Универсальный каркас заголовка страницы документа: кнопки, счетчики, слот для фильтров)
+├── DocumentTable.tsx               (Универсальная таблица: ресайз, sticky-заголовки, группировка, рендер ячеек через renderCell)
+├── DocumentSkeleton.tsx            (Универсальный скелетон для таблиц и карточек во время загрузки)
+├── FilterField.tsx                 (Обертка для полей фильтра: иконка, рамка, кнопка очистки)
+├── Pagination.tsx                  (Универсальная пагинация для всех таблиц)
+├── tableLocate.utils.ts            (Утилита для поиска записи по страницам после сохранения)
+│
+├── DesktopCalendarPopover.tsx      (Календарь для выбора ПЕРИОДА — десктоп)
+├── MobileCalendarDialog.tsx        (Календарь для выбора ПЕРИОДА — мобилка)
+├── SingleDatePicker.tsx            (Календарь для выбора ОДНОЙ ДАТЫ — формы документов)
+│
+├── DesktopReferenceSelect.tsx      (Селект с поиском — десктоп)
+├── MobileReferenceSelect.tsx       (Селект с поиском — мобилка)
+├── ReferenceSelect.tsx             (Фасад: авто-переключение Desktop/Mobile селектов)
+├── ReferenceMultiSelectChips.tsx   (Мультивыбор с отображением выбранных элементов в виде чипсов)
+└── TenantReferenceMultiSelect.tsx  (✅ НОВЫЙ: общий виджет выбора организаций (тенантов) — используется в core/doctypes и др.)
+
+# ⚠️ СТАРЫЙ ФАЙЛ (проверить использование, при отсутствии импортов — удалить):
+# └── ReferenceMultiSelect.tsx        (Базовый мультивыбор из справочника: чекбоксы, поиск, пагинация)  [старый]
+
+# ❌ ФАЙЛЫ НА УДАЛЕНИЕ (бэкапы, не используются в проекте):
+# ├── ReferenceMultiSelect copy.tsx
+# ├── ReferenceMultiSelectChips copy.tsx
+# ├── ReferenceSelect_bak3.tsx
+# └── ReferenceSelect_bak261006_.tsx
+
+# ❌ УДАЛЕНО (перенесено в lib/reusable):
+# └── core/tenants/TenantMultiSelect.tsx   (заменён на lib/reusable/TenantReferenceMultiSelect.tsx)

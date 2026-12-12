@@ -1,28 +1,20 @@
+// frontend/src/core/audit/AuditChangesCell.tsx
+
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
-
-const formatAuditValue = (val: any) => {
-    if (val === null || val === undefined || val === "") return "пусто";
-    if (Array.isArray(val)) {
-        if (val.length === 0) return "пусто";
-        return val.join(", ");
-    }
-    if (typeof val === "object") return JSON.stringify(val);
-    return String(val);
-};
+import { formatAuditValue } from "./audit.utils";
 
 const LIST_FIELDS = ["Полномочия", "Разделы", "Пользователи", "Теги", "Спецификация",
     "Доступно организациям", "Роли"];
 
-export const AuditChangesCell = ({
-    changes,
-    action,
-}: {
-    changes: Record<string, any>;
+interface AuditChangesCellProps {
+    changes: Record<string, { old: unknown; new: unknown }>;
     action: string;
-}) => {
+}
+
+export const AuditChangesCell = ({ changes, action }: AuditChangesCellProps) => {
     const [isExpanded, setIsExpanded] = useState(false);
 
     const entries = Object.entries(changes).filter(([_, val]) => {
@@ -74,18 +66,15 @@ export const AuditChangesCell = ({
                 </Badge>
                 <div className="text-[11px] flex-1 flex items-center justify-between gap-2 w-full">
                     <div className="flex items-center flex-wrap gap-1">
-                        {/* ✅ ТОВАР: белый фон внутри обводки */}
                         <span className="font-mono bg-white dark:bg-background text-foreground px-1.5 py-0.5 rounded border border-border shadow-sm text-[10px]">
                             {doc}
                         </span>
-                        {/* ✅ ХАРАКТЕРИСТИКИ: без обводки */}
                         {rights && (
                             <span className={kind === "add" ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}>
                                 ({rights})
                             </span>
                         )}
                     </div>
-                    {/* ✅ ID: всегда справа, мелкий и прозрачный */}
                     {idText && (
                         <span className="text-[9px] text-muted-foreground/40 font-mono shrink-0 ml-auto">
                             {idText}
@@ -137,6 +126,7 @@ export const AuditChangesCell = ({
             </div>
         );
     };
+
     // Функция для вывода блока (Было / Стало / Создано / Удалено)
     const renderListBlock = (text: string, hideHeaders: boolean = false) => {
         const lines = text.split("\n").filter(Boolean);
@@ -147,14 +137,12 @@ export const AuditChangesCell = ({
 
         return (
             <div className="space-y-2">
-                {/* Обычные изменения (без маркеров) */}
                 {changed.length > 0 && (
                     <div className="space-y-1">
                         {changed.map((line, idx) => renderPlainRow(line, idx))}
                     </div>
                 )}
 
-                {/* Удаленные */}
                 {removed.length > 0 && (
                     <div className="space-y-1">
                         {!hideHeaders && (
@@ -164,7 +152,6 @@ export const AuditChangesCell = ({
                     </div>
                 )}
 
-                {/* Добавленные */}
                 {added.length > 0 && (
                     <div className="space-y-1">
                         {!hideHeaders && (
@@ -176,10 +163,11 @@ export const AuditChangesCell = ({
             </div>
         );
     };
+
     return (
         <div className="space-y-1 text-xs w-full">
             <div className="w-full space-y-2">
-                {visibleEntries.map(([field, val]: [string, any]) => {
+                {visibleEntries.map(([field, val]) => {
                     const rawOld = val?.old;
                     const rawNew = val?.new;
 
@@ -205,7 +193,6 @@ export const AuditChangesCell = ({
                                                     {action === "delete" ? "Удалено" : "Было"}
                                                 </span>
                                             </div>
-                                            {/* ✅ hideHeaders = true, чтобы не дублировать "Удалено:" */}
                                             {renderListBlock(oldVal, true)}
                                         </div>
                                     )}

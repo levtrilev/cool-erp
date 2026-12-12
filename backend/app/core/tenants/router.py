@@ -1,10 +1,10 @@
-"""backend/app/core/tenant/router.py"""
+# backend/app/core/tenant/router.py
 from typing import Any, Optional
 import uuid
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.core.audit import service as audit_service  # ✅ Аудит
+from app.core.audit import service as audit_service
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse
 from app.core.tenants.crud import crud_tenant
@@ -12,8 +12,10 @@ from app.core.tenants.schemas import (
     TenantCreateSchema,
     TenantResponseSchema,
     TenantUpdateSchema,
+    TenantSortField,
+    SortOrder, # ✅ Импортируем Enum сортировки
 )
-from app.core.tenants.service import tenant_service  # ✅ Сервис удаления
+from app.core.tenants.service import tenant_service
 
 router = APIRouter(prefix="/tenants", tags=["Tenants"])
 
@@ -32,14 +34,12 @@ async def read_tenants(
     skip: int = 0,
     limit: int = 100,
     search: Optional[str] = None,
-    active_only: bool = False,
+    is_active: Optional[bool] = None, # ✅ Заменили active_only
+    sort_by: Optional[TenantSortField] = None, # ✅ Сортировка
+    sort_order: SortOrder = SortOrder.asc,     # ✅ Направление
 ) -> ApiResponse[PaginatedResponse[TenantResponseSchema]]:
     """
     Получение списка организаций с пагинацией, поиском и фильтром по активности.
-
-    Права:
-    - Суперадмин видит все организации.
-    - Обычный пользователь видит только свою организацию.
     """
     items, total = await crud_tenant.get_multi_paginated(
         db,
@@ -47,7 +47,9 @@ async def read_tenants(
         skip=skip,
         limit=limit,
         search=search,
-        active_only=active_only,
+        is_active=is_active, # ✅ Передаем фильтр
+        sort_by=sort_by,     # ✅ Передаем сортировку
+        sort_order=sort_order,
         user_is_superadmin=bool(session.is_superadmin),
     )
 

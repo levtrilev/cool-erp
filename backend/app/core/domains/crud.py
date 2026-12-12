@@ -1,46 +1,39 @@
+# app/core/domains/crud.py
 import uuid
-from typing import Optional
+from typing import Optional, Tuple, List
 
-from sqlalchemy import select
+from sqlalchemy import select, func, asc, desc
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
 from app.core.domains.models import DomainModel
-from app.core.domains.schemas import DomainCreateSchema, DomainUpdateSchema
+from app.core.domains.schemas import (
+    DomainCreateSchema,
+    DomainUpdateSchema,
+    DomainSortField,
+    DomainSortOrder,
+)
 from app.core.crud.base import CRUDBase
 
 
 class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
     """
     CRUD для доменов.
-    
-    ✅ Правило №31: Наследуемся от CRUDBase.
-    Переопределяем только те методы, где нужна специфичная бизнес-логика:
-    - create — проверка уникальности name
-    - update — проверка уникальности name при изменении
-    - remove — защита от удаления, если в домене есть doctypes
-    
-    НЕ переопределяем (используем базовые методы):
-    - get — базовая реализация подходит
-    - get_multi_paginated — базовая реализация подходит (поиск по name)
     """
 
     async def create(
         self,
         db: AsyncSession,
         obj_in: DomainCreateSchema,
-        tenant_id: Optional[uuid.UUID] = None,
+        user_id: Optional[uuid.UUID] = None,          # ✅ как в базовом
+        tenant_id: Optional[uuid.UUID] = None,        # ✅ как в базовом
         user_is_superadmin: bool = False,
     ) -> DomainModel:
-        """
-        Создание домена с проверкой уникальности имени.
-        
-        Переопределено, т.к. нужна проверка уникальности name.
-        """
+        """Создание домена с проверкой уникальности имени."""
         if not user_is_superadmin:
             raise HTTPException(status_code=403, detail="Только для суперадмина")
 
-        # Проверка уникальности name
         stmt = select(self.model).where(self.model.name == obj_in.name)
         if (await db.execute(stmt)).scalar_one_or_none():
             raise HTTPException(
@@ -48,7 +41,6 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
                 detail=f"Домен '{obj_in.name}' уже существует"
             )
 
-        # Создаём объект
         db_obj = self.model(**obj_in.model_dump())
         db.add(db_obj)
         await db.commit()
@@ -60,18 +52,14 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
         db: AsyncSession,
         db_obj: DomainModel,
         obj_in: DomainUpdateSchema,
-        tenant_id: Optional[uuid.UUID] = None,
+        user_id: Optional[uuid.UUID] = None,          # ✅ как в базовом
+        tenant_id: Optional[uuid.UUID] = None,        # ✅ как в базовом
         user_is_superadmin: bool = False,
     ) -> DomainModel:
-        """
-        Обновление домена с проверкой уникальности имени.
-        
-        Переопределено, т.к. нужна проверка уникальности name при изменении.
-        """
+        """Обновление домена с проверкой уникальности имени."""
         if not user_is_superadmin:
             raise HTTPException(status_code=403, detail="Только для суперадмина")
 
-        # Проверка уникальности при изменении name
         update_data = obj_in.model_dump(exclude_unset=True)
         if "name" in update_data and update_data["name"] != db_obj.name:
             stmt_check = select(self.model).where(
@@ -83,7 +71,6 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
                     detail=f"Домен '{update_data['name']}' уже существует"
                 )
 
-        # Обновляем поля
         for key, value in update_data.items():
             setattr(db_obj, key, value)
 
@@ -96,16 +83,11 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
         db: AsyncSession,
         id: uuid.UUID,
     ) -> Optional[DomainModel]:
-        """
-        Удаление домена с защитой от удаления, если есть doctypes.
-        
-        Переопределено, т.к. нужна проверка наличия связанных doctypes.
-        """
+        """Удаление домена с защитой от удаления, если есть doctypes."""
         db_obj = await self.get(db, id=id)
         if not db_obj:
             return None
 
-        # ✅ Защита: нельзя удалить домен, если в нём есть типы документов
         if len(db_obj.doctypes) > 0:
             raise HTTPException(
                 status_code=400,
@@ -116,6 +98,60 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
         await db.delete(db_obj)
         await db.commit()
         return db_obj
+
+    # ✅ НОВЫЙ МЕТОД (не переопределение) — чтобы не ломать сигнатуру базового
+    async def get_multi_paginated_filtered(
+        self,
+        db: AsyncSession,
+        *,
+        skip: int = 0,
+        limit: int = 10,
+        search: Optional[str] = None,
+        search_field: str = "name",
+        sort_by: Optional[DomainSortField] = None,
+        sort_order: DomainSortOrder = DomainSortOrder.ASC,
+        filter_is_active: Optional[bool] = None,
+    ) -> Tuple[List[DomainModel], int]:
+        """
+        Получение списка доменов с фильтрацией и сортировкой.
+        Вызывается из роутера вместо базового get_multi_paginated.
+        """
+        stmt = select(self.model).options(selectinload(self.model.doctypes))
+
+        if filter_is_active is not None:
+            stmt = stmt.where(self.model.is_active == filter_is_active)
+
+        if search:
+            stmt = stmt.where(getattr(self.model, search_field).ilike(f"%{search}%"))
+
+        # Сортировка (кроме doctypes_count)
+        if sort_by and sort_by != DomainSortField.DOCTYPES_COUNT:
+            column = getattr(self.model, sort_by.value)
+            if sort_order == DomainSortOrder.DESC:
+                stmt = stmt.order_by(desc(column))
+            else:
+                stmt = stmt.order_by(asc(column))
+        else:
+            stmt = stmt.order_by(asc(self.model.name))
+
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total = (await db.execute(count_stmt)).scalar_one()
+
+        # Сортировка по doctypes_count — в памяти
+        if sort_by == DomainSortField.DOCTYPES_COUNT:
+            result = await db.execute(stmt)
+            all_items = list(result.scalars().all())     # ✅ list, чтобы был .sort
+            all_items.sort(
+                key=lambda x: len(x.doctypes) if x.doctypes else 0,
+                reverse=(sort_order == DomainSortOrder.DESC),
+            )
+            items = all_items[skip : skip + limit]
+        else:
+            stmt = stmt.offset(skip).limit(limit)
+            result = await db.execute(stmt)
+            items = list(result.scalars().all())
+
+        return items, total
 
 
 # ✅ Экземпляр CRUD

@@ -1,20 +1,25 @@
+// frontend/src/core/audit/AuditAccessTab.tsx
+
 import { useState, useRef } from "react";
 import { format } from "date-fns";
-import { ru } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { useMediaQuery } from "usehooks-ts";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useToast } from "@/components/ui/use-toast";
+import { DesktopCalendarPopover } from "@/lib/reusable/DesktopCalendarPopover";
+import { MobileCalendarDialog } from "@/lib/reusable/MobileCalendarDialog";
 import { ReferenceSelect, type ReferenceItem } from "@/lib/reusable/ReferenceSelect";
 import { readUsersUsersGet } from "@/api/generated/users/users";
 import { useListAccessAudit } from "@/api/generated/audit-access-logs/audit-access-logs";
-import { User, X, CalendarIcon, Settings2, Search, LogIn, LogOut, ShieldAlert } from "lucide-react";
-import { AuditPagination } from "./AuditPagination";
+import { User, X, Settings2, ListFilter, Filter, ChevronDown } from "lucide-react";
+import { Pagination } from "@/lib/reusable/Pagination";
 import { AuditHeader } from "./AuditHeader";
-import React from "react";
 import { AXIOS_INSTANCE } from "@/api/custom-instance";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FilterField } from "@/lib/reusable/FilterField";
+import { AuditAccessTable } from "./components/AuditAccessTable";
+import { AuditAccessCards } from "./components/AuditAccessCards";
+import type { AuditAccessItem, AuditAccessQueryFilters } from "./schemas";
 
 interface AuditAccessTabProps {
     activeTab: "access" | "data";
@@ -22,6 +27,8 @@ interface AuditAccessTabProps {
 }
 
 export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) => {
+    const { toast } = useToast();
+
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [jumpInput, setJumpInput] = useState("");
@@ -31,28 +38,41 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
     const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
     const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
 
+    const isMobile = useMediaQuery("(max-width: 1023px)");
+
+    const [filtersOpen, setFiltersOpen] = useState(false);
+
+    const activeFiltersCount = [
+        userEmailFilter,
+        actionFilter,
+        statusFilter,
+        dateRange?.from,
+    ].filter(Boolean).length;
+
     const startDate = dateRange?.from ? format(dateRange.from, "yyyy-MM-dd") : undefined;
     const endDate = dateRange?.to ? format(dateRange.to, "yyyy-MM-dd") : undefined;
     const skip = (page - 1) * pageSize;
 
     const [isExporting, setIsExporting] = useState(false);
-    const exportRef = useRef(false); // ✅ Мгновенный флаг
+    const exportRef = useRef(false);
+
+    const queryFilters: AuditAccessQueryFilters = {
+        skip,
+        limit: pageSize,
+        user_email: userEmailFilter,
+        action: actionFilter,
+        status: statusFilter,
+        start_date: startDate,
+        end_date: endDate,
+    };
 
     const { data, isLoading, isFetching, refetch } = useListAccessAudit(
-        {
-            skip,
-            limit: pageSize,
-            user_email: userEmailFilter,
-            action: actionFilter,
-            status: statusFilter,
-            start_date: startDate,
-            end_date: endDate,
-        } as any,
+        queryFilters,
         { query: { refetchOnMount: "always" } },
     );
 
-    const total = (data?.data as any)?.total || 0;
-    const items = data?.data?.items ?? [];
+    const total: number = data?.data?.total ?? 0;
+    const items: AuditAccessItem[] = (data?.data?.items ?? []) as AuditAccessItem[];
 
     const handleExport = async () => {
         const params = new URLSearchParams();
@@ -67,13 +87,8 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
         setIsExporting(true);
 
         try {
-            // ✅ Убрали хардкод и используем настроенный инстанс
             const url = `/api/v1/audit/export/access?${params.toString()}`;
-            const response = await AXIOS_INSTANCE.get(url, {
-                responseType: "blob",
-            });
-
-            // Скачиваем файл
+            const response = await AXIOS_INSTANCE.get(url, { responseType: "blob" });
             const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
             const downloadUrl = window.URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -85,31 +100,70 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
             window.URL.revokeObjectURL(downloadUrl);
         } catch (error) {
             console.error("Ошибка экспорта:", error);
-            alert("Не удалось скачать файл");
+            toast({
+                variant: "destructive",
+                title: "Ошибка",
+                description: "Не удалось скачать файл",
+            });
         } finally {
             exportRef.current = false;
             setIsExporting(false);
         }
     };
 
+    const resetAllFilters = () => {
+        setUserEmailFilter(undefined);
+        setActionFilter(undefined);
+        setStatusFilter(undefined);
+        setDateRange(undefined);
+        setPage(1);
+    };
+
     return (
         <div className="flex flex-col h-full gap-4">
-            <AuditHeader
-                activeTab={activeTab}
-                onTabChange={onTabChange}
-                total={total}
-                isFetching={isFetching}
-                onRefresh={refetch}
-                onExport={handleExport}
-                isExporting={isExporting} // ✅ Передаём
-            />
+            <div className="shrink-0">
+                <AuditHeader
+                    activeTab={activeTab}
+                    onTabChange={onTabChange}
+                    total={total}
+                    isFetching={isFetching}
+                    onRefresh={refetch}
+                    onExport={handleExport}
+                    isExporting={isExporting}
+                    activeFiltersCount={activeFiltersCount}
+                    onResetFilters={resetAllFilters}
+                />
+            </div>
 
-            {/* Фильтры */}
-            <div className="bg-muted/40 border rounded-lg p-3 flex flex-wrap gap-3 items-center shadow-sm shrink-0">
+            <div className="lg:hidden shrink-0">
+                <Button
+                    variant="outline"
+                    className="w-full justify-between h-10"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                >
+                    <span className="flex items-center gap-2">
+                        <Filter className="h-4 w-4" />
+                        Фильтры
+                        {activeFiltersCount > 0 && (
+                            <span className="bg-primary text-primary-foreground text-[10px] rounded-full px-1.5 py-0.5 leading-none">
+                                {activeFiltersCount}
+                            </span>
+                        )}
+                    </span>
+                    <ChevronDown
+                        className={`h-4 w-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`}
+                    />
+                </Button>
+            </div>
+
+            <div
+                className={`bg-muted/40 border rounded-lg p-3 shadow-sm shrink-0 grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:gap-3 lg:items-center ${filtersOpen ? "grid" : "hidden"
+                    } lg:flex`}
+            >
                 {/* Пользователь */}
-                <div className="flex items-center gap-2 border rounded-md px-3 h-9 bg-background w-[320px] shrink-0">
+                <div className="col-span-2 lg:col-span-1 flex items-center gap-2 border rounded-md px-3 h-9 bg-background w-full lg:w-[320px] shrink-0">
                     <User className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <div className="flex-1 min-w-[180px]">
+                    <div className="flex-1 min-w-0">
                         <ReferenceSelect
                             fetchFn={async (params) => {
                                 const response = await readUsersUsersGet({ skip: params.skip, limit: params.limit, search: params.search });
@@ -120,10 +174,10 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
                             value={userEmailFilter || ""}
                             onValueChange={(value) => { setUserEmailFilter(value || undefined); setPage(1); }}
                             placeholder="Все пользователи"
-                            selectedLabel={userEmailFilter || "Все пользователи"}
+                            selectedLabel={undefined}
                             heading="Выберите пользователя"
                             columns={[{ column: "description", label: "Имя" }]}
-                            triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm"
+                            triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full"
                         />
                     </div>
                     {userEmailFilter && (
@@ -134,210 +188,138 @@ export const AuditAccessTab = ({ activeTab, onTabChange }: AuditAccessTabProps) 
                 </div>
 
                 {/* Действие */}
-                <div className="flex items-center gap-2 border rounded-md px-3 h-9 bg-background min-w-[180px] shrink-0">
-                    <Settings2 className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <div className="flex-1 min-w-0">
-                        <Select
-                            value={actionFilter || "all"}
-                            onValueChange={(val) => { setActionFilter(val === "all" ? undefined : val); setPage(1); }}
-                        >
-                            <SelectTrigger className="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm text-muted-foreground">
-                                <SelectValue placeholder="Все действия" />
-                            </SelectTrigger>
-                            <SelectContent position="popper" align="start" className="min-w-[180px]">
-                                <SelectItem value="all">Все действия</SelectItem>
-                                <SelectItem value="login">Вход</SelectItem>
-                                <SelectItem value="logout">Выход</SelectItem>
-                                <SelectItem value="access_denied">Доступ запрещен</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    {actionFilter && (
-                        <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => { setActionFilter(undefined); setPage(1); }}>
-                            <X className="h-3 w-3" />
-                        </Button>
-                    )}
-                </div>
+                <FilterField
+                    icon={Settings2}
+                    hasValue={!!actionFilter}
+                    onClear={() => { setActionFilter(undefined); setPage(1); }}
+                    widthClass="lg:w-[220px]"
+                >
+                    <Select
+                        value={actionFilter || "all"}
+                        onValueChange={(val) => { setActionFilter(val === "all" ? undefined : val); setPage(1); }}
+                    >
+                        <SelectTrigger className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate">
+                            <SelectValue placeholder="Все действия" />
+                        </SelectTrigger>
+                        {/* ✅ Убрали жесткую ширину, чтобы список не выезжал */}
+                        <SelectContent>
+                            <SelectItem value="all">Все действия</SelectItem>
+                            <SelectItem value="login">Вход</SelectItem>
+                            <SelectItem value="logout">Выход</SelectItem>
+                            <SelectItem value="access_denied">Доступ запрещен</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </FilterField>
 
                 {/* Статус */}
-                <div className="flex items-center gap-2 border rounded-md px-3 h-9 bg-background w-[180px] shrink-0">
-                    <Search className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <div className="flex-1 min-w-0">
-                        <Select
-                            value={statusFilter || "all"}
-                            onValueChange={(val) => { setStatusFilter(val === "all" ? undefined : val); setPage(1); }}
-                        >
-                            <SelectTrigger className="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm text-muted-foreground">
-                                <SelectValue placeholder="Все статусы" />
-                            </SelectTrigger>
-                            <SelectContent position="popper" align="start" className="min-w-[180px]">
-                                <SelectItem value="all">Все статусы</SelectItem>
-                                <SelectItem value="success">Успешно</SelectItem>
-                                <SelectItem value="fail">Ошибка</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    {statusFilter && (
-                        <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => { setStatusFilter(undefined); setPage(1); }}>
-                            <X className="h-3 w-3" />
-                        </Button>
-                    )}
-                </div>
+                <FilterField
+                    icon={ListFilter}
+                    hasValue={!!statusFilter}
+                    onClear={() => { setStatusFilter(undefined); setPage(1); }}
+                    widthClass="lg:w-[220px]"
+                >
+                    <Select
+                        value={statusFilter || "all"}
+                        onValueChange={(val) => { setStatusFilter(val === "all" ? undefined : val); setPage(1); }}
+                    >
+                        <SelectTrigger className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate">
+                            <SelectValue placeholder="Все статусы" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">Все статусы</SelectItem>
+                            <SelectItem value="success">Успешно</SelectItem>
+                            <SelectItem value="fail">Ошибка</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </FilterField>
 
                 {/* Период */}
-                <div className="flex items-center border rounded-md bg-background shrink-0 h-9">
-                    <Popover>
-                        <PopoverTrigger asChild>
-                            <Button variant="ghost" className={`w-[220px] justify-start text-left font-normal px-3 h-full ${!dateRange?.from && "text-muted-foreground"}`}>
-                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                {dateRange?.from ? (
-                                    dateRange.to ? (
-                                        <>{format(dateRange.from, "dd.MM.yyyy", { locale: ru })} — {format(dateRange.to, "dd.MM.yyyy", { locale: ru })}</>
-                                    ) : (
-                                        format(dateRange.from, "dd.MM.yyyy", { locale: ru })
-                                    )
-                                ) : (
-                                    <span>Выберите период</span>
-                                )}
-                            </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                            <div className="p-3 px-4">
-                                <Calendar
-                                    mode="range"
-                                    defaultMonth={dateRange?.from}
-                                    selected={dateRange}
-                                    onSelect={(range) => { setDateRange(range); setPage(1); }}
-                                    numberOfMonths={2}
-                                    locale={ru}
-                                    className="[--cell-size:2rem] [&_.rdp-month]:w-full [&_.rdp-table]:w-full [&_.rdp-head_cell]:w-7 [&_.rdp-head_cell]:text-[0.65rem] [&_.rdp-cell]:w-7 [&_.rdp-cell]:h-7 [&_.rdp-cell]:p-0.5 [&_.rdp-day]:w-7 [&_.rdp-day]:h-7 [&_.rdp-day]:text-[0.7rem] [&_.rdp-caption_label]:text-xs [&_.rdp-caption_label]:font-medium [&_.rdp-month_caption]:mb-1 [&_.rdp-months]:gap-4 [&_.rdp-row]:gap-0.5 [&_.rdp-day_range_start]:rounded-l-md [&_.rdp-day_range_end]:rounded-r-md"
-                                />
-                            </div>
-                        </PopoverContent>
-                    </Popover>
-                    {dateRange?.from && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground mr-1" onClick={() => { setDateRange(undefined); setPage(1); }}>
-                            <X className="h-4 w-4" />
+                <FilterField
+                    hasValue={!!dateRange?.from}
+                    onClear={() => { setDateRange(undefined); setPage(1); }}
+                    widthClass="col-span-2 lg:w-[240px]"
+                >
+                    {isMobile ? (
+                        <MobileCalendarDialog
+                            dateRange={dateRange}
+                            onSelect={(range) => { setDateRange(range); setPage(1); }}
+                            placeholder="Выберите период"
+                        />
+                    ) : (
+                        <DesktopCalendarPopover
+                            dateRange={dateRange}
+                            onSelect={(range) => { setDateRange(range); setPage(1); }}
+                            placeholder="Выберите период"
+                            triggerClassName="h-9 px-0 bg-transparent text-sm w-full"
+                        />
+                    )}
+                </FilterField>
+                {/* ✅ Кнопка сброса для мобилки (внутри блока фильтров) */}
+                <div className="col-span-2 lg:hidden mt-2">
+                    {activeFiltersCount > 0 && (
+                        <Button
+                            variant="outline"
+                            className="w-full h-10"
+                            onClick={resetAllFilters}
+                        >
+                            <X className="h-4 w-4 mr-2" /> Сбросить все фильтры
                         </Button>
                     )}
                 </div>
+            </div>
 
-                {(userEmailFilter || actionFilter || statusFilter || dateRange?.from) && (
-                    <Button
-                        variant="ghost"
-                        className="text-muted-foreground hover:text-foreground h-9 ml-auto"
-                        onClick={() => {
-                            setUserEmailFilter(undefined);
-                            setActionFilter(undefined);
-                            setStatusFilter(undefined);
-                            setDateRange(undefined);
-                            setPage(1);
-                        }}
-                    >
-                        <X className="h-4 w-4 mr-1" /> Сбросить все
-                    </Button>
+            <div className="flex-1 min-h-0">
+                {isLoading ? (
+                    <div className="space-y-3 p-2">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                            <div key={i} className="flex items-center gap-4 p-3 border rounded-lg bg-card">
+                                <div className="h-4 w-32 bg-muted animate-pulse rounded" />
+                                <div className="h-4 w-24 bg-muted animate-pulse rounded" />
+                                <div className="h-4 flex-1 bg-muted animate-pulse rounded" />
+                                <div className="h-4 w-16 bg-muted animate-pulse rounded" />
+                            </div>
+                        ))}
+                    </div>
+                ) : items.length ? (
+                    <>
+                        <div className="hidden lg:block w-full">
+                            <AuditAccessTable items={items} isFetching={isFetching} isLoading={isLoading} />
+                        </div>
+                        <div className="block lg:hidden">
+                            <AuditAccessCards items={items} isFetching={isFetching} isLoading={isLoading} />
+                        </div>
+                    </>
+                ) : (
+                    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+                        <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+                        {activeFiltersCount > 0 ? (
+                            <>
+                                <p className="text-lg font-medium">По вашему запросу ничего не найдено</p>
+                                <p className="text-sm mb-4">Попробуйте изменить параметры фильтра или периода</p>
+                                <Button variant="outline" onClick={resetAllFilters}>
+                                    <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+                                </Button>
+                            </>
+                        ) : (
+                            <>
+                                <p className="text-lg font-medium">Записей пока нет</p>
+                                <p className="text-sm">Как только появятся события, они отобразятся здесь</p>
+                            </>
+                        )}
+                    </div>
                 )}
             </div>
 
-            {/* Таблица */}
-            {isLoading ? (
-                <div className="text-center py-8 flex-1">Загрузка...</div>
-            ) : items.length ? (
-                <div className="w-full overflow-x-auto overflow-y-auto h-[calc(100dvh-350px)] rounded-md border relative">
-                    {/* ✅ Изменена минимальная ширина, так как колонок стало меньше */}
-                    <Table className="table-fixed w-full min-w-[700px]">
-                        <TableHeader className="bg-background border-b sticky top-0 z-20 shadow-sm h-[37px]">
-                            <TableRow className="hover:bg-transparent">
-                                {/* ✅ Обновлены проценты ширины: убрали 20% у ресурса, распределили */}
-                                <TableHead className="w-[30%] font-semibold text-foreground">Пользователь</TableHead>
-                                <TableHead className="w-[20%] font-semibold text-foreground">Действие</TableHead>
-                                <TableHead className="w-[15%] font-semibold text-foreground">Статус</TableHead>
-                                <TableHead className="w-[20%] font-semibold text-foreground">IP</TableHead>
-                                <TableHead className="w-[15%] font-semibold text-foreground">Время</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody className={isFetching && !isLoading ? "opacity-60 transition-opacity" : ""}>
-                            {items.map((log: any, index: number, array: any[]) => {
-                                const currentDate = new Date(log.created_at).toLocaleDateString("ru-RU", {
-                                    day: "numeric", month: "long", year: "numeric"
-                                });
-                                const prevDate = index > 0
-                                    ? new Date(array[index - 1].created_at).toLocaleDateString("ru-RU", {
-                                        day: "numeric", month: "long", year: "numeric"
-                                    })
-                                    : null;
-                                const showDateHeader = currentDate !== prevDate;
-
-                                return (
-                                    <React.Fragment key={log.id}>
-                                        {showDateHeader && (
-                                            // ✅ Непрозрачный фон и z-10 (ниже заголовка)
-                                            <TableRow className="bg-muted hover:bg-muted border-y sticky top-[37px] z-10 shadow-sm">
-                                                {/* ✅ Уменьшили colSpan с 6 до 5 */}
-                                                <TableCell colSpan={5} className="py-2 px-4 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                                                    {currentDate}
-                                                </TableCell>
-                                            </TableRow>
-                                        )}
-
-                                        <TableRow>
-                                            <TableCell className="align-top truncate" title={log.user_email || "Система"}>
-                                                {log.user_email || "Система"}
-                                            </TableCell>
-                                            <TableCell className="align-top">
-                                                {log.action === "login" ? (
-                                                    <span className="flex items-center gap-1 text-green-600 font-medium">
-                                                        <LogIn className="h-4 w-4" /> Вход
-                                                    </span>
-                                                ) : log.action === "logout" ? (
-                                                    <span className="flex items-center gap-1 text-muted-foreground">
-                                                        <LogOut className="h-4 w-4" /> Выход
-                                                    </span>
-                                                ) : log.action === "access_denied" ? (
-                                                    <span className="flex items-center gap-1 text-red-600 font-medium">
-                                                        <ShieldAlert className="h-4 w-4" /> Доступ запрещён
-                                                    </span>
-                                                ) : (
-                                                    log.action
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="align-top">
-                                                {/* ✅ Мягкий статус без плашки */}
-                                                <span className={`font-medium ${log.status === "success" ? "text-green-600" : "text-red-600"}`}>
-                                                    {log.status === "success" ? "Успешно" : "Ошибка"}
-                                                </span>
-                                            </TableCell>
-                                            <TableCell className="align-top truncate">{log.ip_address}</TableCell>
-                                            <TableCell className="align-top whitespace-nowrap text-xs">
-                                                {new Date(log.created_at).toLocaleTimeString("ru-RU", { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                                            </TableCell>
-                                        </TableRow>
-                                    </React.Fragment>
-                                );
-                            })}
-                        </TableBody>
-                    </Table>
-                </div>
-            ) : (
-                <div className="flex flex-col items-center justify-center flex-1 text-muted-foreground">
-                    <Search className="h-12 w-12 mb-4 opacity-20" />
-                    <p className="text-lg font-medium">Логов не найдено</p>
-                    <p className="text-sm">Попробуйте изменить параметры фильтра или периода</p>
-                </div>
-            )}
-
-            {/* Пагинация */}
             <div className="shrink-0">
-                <AuditPagination
+                <Pagination
                     page={page}
                     pageSize={pageSize}
                     total={total}
                     isFetching={isFetching}
                     jumpInput={jumpInput}
                     onPageChange={setPage}
-                    onPageSizeChange={(val) => { setPageSize(Number(val)); setPage(1); }}
+                    onPageSizeChange={(val: string) => { setPageSize(Number(val)); setPage(1); }}
                     onJumpInputChange={setJumpInput}
-
                 />
             </div>
         </div>

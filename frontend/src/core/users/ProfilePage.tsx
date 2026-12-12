@@ -1,41 +1,27 @@
+// frontend/src/core/users/ProfilePage.tsx
+
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useToast } from "@/components/ui/use-toast"; // ✅ Импортируем toast
+import { useToast } from "@/components/ui/use-toast";
 
-import { 
-  useGetCurrentUserAuthUserGet, 
-  // useUpdateUserAuthUserIdPut 
-} from "@/api/generated/authentication/authentication";
+import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import { useUpdateUserUsersUserIdPut } from "@/api/generated/users/users";
-
-// Схема валидации формы
-const profileSchema = z.object({
-  name: z.string().min(2, "Имя должно содержать минимум 2 символа"),
-  email: z.string().email("Некорректный email"),
-  password: z.string().min(8, "Пароль должен содержать минимум 8 символов").optional().or(z.literal("")),
-});
-
-type ProfileFormData = z.infer<typeof profileSchema>;
+import { profileSchema, type ProfileFormData } from "./schemas";
 
 export const ProfilePage = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { toast } = useToast(); // ✅ Хук для уведомлений
+  const { toast } = useToast();
 
-  // Получаем данные текущего пользователя
   const { data: userData, isLoading: isLoadingUser } = useGetCurrentUserAuthUserGet();
-  
-  // Хук для обновления пользователя
   const updateUserMutation = useUpdateUserUsersUserIdPut();
 
-  // Инициализируем форму с данными пользователя
   const {
     register,
     handleSubmit,
@@ -60,7 +46,6 @@ export const ProfilePage = () => {
       return;
     }
 
-    // Готовим данные для отправки (убираем пустой пароль)
     const updateData = {
       name: data.name,
       email: data.email,
@@ -74,16 +59,13 @@ export const ProfilePage = () => {
       },
       {
         onSuccess: () => {
-          // ✅ Красивое уведомление об успехе
           toast({
             title: "Профиль обновлен",
             description: "Ваши изменения успешно сохранены",
           });
-          
-          // Инвалидируем кэш
+
           queryClient.invalidateQueries({ queryKey: ["getUserAuthUserGet"] });
-          
-          // Сбрасываем форму с новыми значениями
+
           reset({
             name: data.name,
             email: data.email,
@@ -91,16 +73,15 @@ export const ProfilePage = () => {
           });
         },
         onError: (error: unknown) => {
-          // ✅ Красивое уведомление об ошибке
           let message = "Ошибка обновления профиля";
-          
-          if (error && typeof error === 'object' && 'response' in error) {
+
+          if (error && typeof error === "object" && "response" in error) {
             const response = (error as { response?: { data?: { detail?: string } } }).response;
             if (response?.data?.detail) {
               message = response.data.detail;
             }
           }
-          
+
           toast({
             variant: "destructive",
             title: "Ошибка",
@@ -142,7 +123,6 @@ export const ProfilePage = () => {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-            {/* Имя */}
             <div className="space-y-2">
               <Label htmlFor="name">Имя</Label>
               <Input
@@ -156,7 +136,6 @@ export const ProfilePage = () => {
               )}
             </div>
 
-            {/* Email */}
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -170,7 +149,6 @@ export const ProfilePage = () => {
               )}
             </div>
 
-            {/* Пароль */}
             <div className="space-y-2">
               <Label htmlFor="password">
                 Новый пароль <span className="text-muted-foreground text-xs">(оставьте пустым, если не хотите менять)</span>
@@ -186,7 +164,6 @@ export const ProfilePage = () => {
               )}
             </div>
 
-            {/* Информация об аккаунте */}
             <div className="rounded-lg bg-muted p-4 space-y-2">
               <h3 className="font-semibold text-sm">Информация об аккаунте</h3>
               <div className="text-sm space-y-1">
@@ -203,13 +180,12 @@ export const ProfilePage = () => {
                   {userData.data.is_superadmin
                     ? "Супер-администратор"
                     : userData.data.is_admin
-                    ? "Администратор"
-                    : "Пользователь"}
+                      ? "Администратор"
+                      : "Пользователь"}
                 </p>
               </div>
             </div>
 
-            {/* Кнопки */}
             <div className="flex gap-4">
               <Button
                 type="submit"

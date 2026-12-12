@@ -1,0 +1,3 @@
+E:\ClaudeCode\projects\cool-erp\frontend\src\components\hooks\
+├── useResizableColumns.ts    (Хук для ресайза колонок таблицы: тянет за границу, сохраняет ширину в localStorage)
+└── useTableSortFilter.ts     (Хук для клиентской сортировки и фильтрации списков/таблиц на фронтенде)

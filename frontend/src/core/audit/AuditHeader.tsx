@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { RefreshCw, Download, ShieldCheck } from "lucide-react";
+import { RefreshCw, Download, History, X } from "lucide-react"; // ✅ Добавили X
 
 interface AuditHeaderProps {
     activeTab: "access" | "data";
@@ -9,7 +9,9 @@ interface AuditHeaderProps {
     isFetching: boolean;
     onRefresh: () => void;
     onExport: () => void;
-    isExporting?: boolean; // ✅ Добавлен пропс
+    isExporting?: boolean;
+    activeFiltersCount?: number;
+    onResetFilters?: () => void; // ✅ Новый пропс
 }
 
 export const AuditHeader = ({
@@ -20,12 +22,14 @@ export const AuditHeader = ({
     onRefresh,
     onExport,
     isExporting = false,
+    activeFiltersCount = 0,
+    onResetFilters, // ✅ Добавили
 }: AuditHeaderProps) => {
     return (
         <div className="flex justify-between items-center shrink-0 gap-4 flex-wrap">
             <div className="flex items-center gap-4 flex-wrap">
                 <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-7 w-7 text-primary" />
+                    <History className="h-7 w-7 text-primary" />
                     <h1 className="text-2xl font-bold">Аудит</h1>
                 </div>
 
@@ -44,7 +48,27 @@ export const AuditHeader = ({
                 </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 w-full sm:w-auto justify-end flex-wrap items-center">
+                {/* ✅ Счётчик фильтров и кнопка сброса на десктопе */}
+                {activeFiltersCount > 0 && onResetFilters && (
+                    <div className="hidden lg:flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 px-2.5 py-1.5 rounded-md border">
+                            <span>Фильтров:</span>
+                            <span className="font-semibold text-foreground">{activeFiltersCount}</span>
+                        </div>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={onResetFilters}
+                            className="text-muted-foreground hover:text-foreground h-9 px-2"
+                            title="Сбросить все фильтры"
+                        >
+                            <X className="h-4 w-4 mr-1" />
+                            Сбросить
+                        </Button>
+                    </div>
+                )}
+
                 <Button onClick={onRefresh} variant="outline" disabled={isFetching}>
                     <RefreshCw
                         className={`h-4 w-4 mr-2 ${isFetching ? "animate-spin" : ""}`}
@@ -52,7 +76,6 @@ export const AuditHeader = ({
                     Обновить
                 </Button>
 
-                {/* ✅ Кнопка экспорта: значок остается, но кнопка блокируется на время скачивания */}
                 <Button
                     onClick={onExport}
                     variant="outline"

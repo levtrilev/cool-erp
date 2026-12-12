@@ -1,0 +1,12 @@
+E:\ClaudeCode\projects\cool-erp\frontend\src\api\
+├── custom-instance.ts        (Настройка Axios: baseURL, withCredentials, транспортный адаптер для Orval)
+│
+└── generated/                (Папка, полностью управляемая Orval)
+    ├── coolERP.schemas.ts    (Все TypeScript-типы и Enums, сгенерированные из Pydantic-схем бэкенда)
+    ├── authentication/       (Модуль Auth: логин, логаут, получение текущего юзера)
+    ├── users/                (Модуль Users: список пользователей)
+    ├── sections/             (Модуль Sections: разделы)
+    ├── notes/                (Модуль Notes: CRUD заметок, блокировки)
+    ├── inventory-warehouses/ (Модуль Warehouses: CRUD складов, блокировки)
+    ├── user-preferences/     (Модуль UI Preferences: получение и PATCH настроек темы/таблиц)
+    └── ...                   (другие модули (orders, products и т.д.), когда они появятся)
