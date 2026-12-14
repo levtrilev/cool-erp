@@ -14,7 +14,7 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, cast as typing_cast
+from typing import Any, cast
 
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +28,7 @@ from app.core.access.schemas import (
 from app.core.access.service import AccessService, DocumentProtocol
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
+from app.core.schemas import SortOrder  # ✅ ДОБАВИЛИ
 from app.modules.sales.regions.exceptions import (
     RegionEditingLockedError,
     RegionNotFoundError,
@@ -36,6 +37,7 @@ from app.modules.sales.regions.exceptions import (
 from app.modules.sales.regions.models import SalesRegionModel
 from app.modules.sales.regions.schemas import (
     SalesRegionCreateSchema,
+    SalesRegionSortField,  # ✅ ДОБАВИЛИ
     SalesRegionUpdateSchema,
 )
 
@@ -57,6 +59,8 @@ class CRUDRegion(
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
+        sort_by: SalesRegionSortField | None = None,  # ✅ ДОБАВИЛИ
+        sort_order: SortOrder = SortOrder.ASC,         # ✅ ДОБАВИЛИ
     ) -> tuple[list[SalesRegionModel], int]:
         """
         Список регионов с фильтрацией по полному алгоритму ТЗ §8.2.
@@ -108,60 +112,37 @@ class CRUDRegion(
             count_stmt = count_stmt.where(search_filter)
 
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
-        stmt = stmt.order_by(model.name.asc()).offset(skip).limit(limit)
+
+        # ✅ Сортировка
+        ascending = sort_order == SortOrder.ASC
+        if sort_by == SalesRegionSortField.NAME:
+            stmt = stmt.order_by(model.name.asc() if ascending else model.name.desc())
+        elif sort_by == SalesRegionSortField.CAPITAL:
+            stmt = stmt.order_by(
+                model.capital.asc().nullslast() if ascending else model.capital.desc().nullslast()
+            )
+        elif sort_by == SalesRegionSortField.CODE:
+            stmt = stmt.order_by(
+                model.code.asc().nullslast() if ascending else model.code.desc().nullslast()
+            )
+        elif sort_by == SalesRegionSortField.AREA:
+            stmt = stmt.order_by(
+                model.area.asc().nullslast() if ascending else model.area.desc().nullslast()
+            )
+        elif sort_by == SalesRegionSortField.UPDATED_AT:
+            stmt = stmt.order_by(
+                model.updated_at.asc().nullslast() if ascending else model.updated_at.desc().nullslast()
+            )
+        else:
+            stmt = stmt.order_by(model.name.asc())  # Дефолтная сортировка
+
+        stmt = stmt.offset(skip).limit(limit)
         items: list[SalesRegionModel] = list((await db.execute(stmt)).scalars().all())
         return items, total
 
     # ==================================================================
     # ОДИН ДОКУМЕНТ С ПОЛНОЙ ПРОВЕРКОЙ ЧЕРЕЗ AccessService.resolve_access
     # ==================================================================
-
-    # async def get_for_user(
-    #     self,
-    #     db: AsyncSession,
-    #     *,
-    #     region_id: uuid.UUID,
-    #     user: UserProtocol,
-    # ) -> SalesRegionModel | None:
-    #     """
-    #     Получение одного региона с полной проверкой доступа.
-
-    #     ✅ Использует AccessService.resolve_access(), который выполняет
-    #     все 9 шагов алгоритма ТЗ §8.2, включая:
-    #     - Потолок уровня 1 для платформенного раздела (§4.3.3)
-    #     - Тег-проверку (§6)
-    #     - Делегирование (§11, когда будет реализовано)
-
-    #     Возвращает None, если документ не существует для пользователя
-    #     (ТЗ §2.3, §2.6: запись не возвращается, не находится поиском).
-    #     """
-    #     model: type[SalesRegionModel] = self.model
-
-    #     # Загружаем регион
-    #     stmt: Select[tuple[SalesRegionModel]] = (
-    #         select(model)
-    #         .where(
-    #             model.id == region_id,
-    #             model.deleted_at.is_(None),
-    #         )
-    #     )
-    #     result = await db.execute(stmt)
-    #     region = result.scalar_one_or_none()
-
-    #     if region is None:
-    #         return None
-
-    #     # ✅ Делегируем проверку доступа в AccessService
-    #     access_service = AccessService(db)
-    #     access_result: AccessResult = await access_service.resolve_access(
-    #         user, region
-    #     )
-
-    #     # ТЗ §2.3: нет права на чтение ⇒ запись не существует
-    #     if not access_result.visible:
-    #         return None
-
-    #     return region
 
     async def get_for_user(
         self,
@@ -191,7 +172,7 @@ class CRUDRegion(
 
         # ✅ Передаём модель напрямую — она совместима с DocumentProtocolV2
         access_service = AccessService(db)
-        region_doc: DocumentProtocol = typing_cast(DocumentProtocol, region)
+        region_doc: DocumentProtocol = cast(DocumentProtocol, region)
         access_result: AccessResult = await access_service.resolve_access(user, region_doc)
 
         # ТЗ §2.3: нет права на чтение ⇒ запись не существует
@@ -203,41 +184,6 @@ class CRUDRegion(
     # ==================================================================
     # ПРОВЕРКА ПРАВА НА РЕДАКТИРОВАНИЕ (для роутера)
     # ==================================================================
-    # async def check_edit_access(
-    #     self,
-    #     db: AsyncSession,
-    #     *,
-    #     region_id: uuid.UUID,
-    #     user: UserProtocol,
-    # ) -> AccessResult | None:
-    #     """
-    #     Проверка права на редактирование региона.
-
-    #     Возвращает AccessResult, если документ видим.
-    #     Возвращает None, если документ не существует для пользователя.
-
-    #     Роутер использует access_result.level для определения
-    #     возможности редактирования:
-    #     - level >= ACCESS_LEVEL_AUTHOR (2) → может редактировать
-    #     - level < ACCESS_LEVEL_AUTHOR → только чтение (ТЗ §5.4)
-    #     """
-    #     model: type[SalesRegionModel] = self.model
-
-    #     stmt: Select[tuple[SalesRegionModel]] = (
-    #         select(model)
-    #         .where(
-    #             model.id == region_id,
-    #             model.deleted_at.is_(None),
-    #         )
-    #     )
-    #     result = await db.execute(stmt)
-    #     region = result.scalar_one_or_none()
-
-    #     if region is None:
-    #         return None
-
-    #     access_service = AccessService(db)
-    #     return await access_service.resolve_access(user, region)
 
     async def check_edit_access(
         self,
@@ -260,12 +206,12 @@ class CRUDRegion(
             return None
 
         access_service = AccessService(db)
-        # ✅ typing.cast — обход ограничения типизации протоколов с дескрипторами
-        region_doc: DocumentProtocol = typing_cast("DocumentProtocol", region)
+        # ✅ cast — обход ограничения типизации протоколов с дескрипторами
+        region_doc: DocumentProtocol = cast(DocumentProtocol, region)
         return await access_service.resolve_access(user, region_doc)
 
     # ==================================================================
-    # БЛОКИРОВКИ (Правило №40, часть 3-4) — без изменений
+    # БЛОКИРОВКИ (Правило №40, часть 3-4)
     # ==================================================================
 
     async def acquire_editing_lock(
@@ -287,6 +233,7 @@ class CRUDRegion(
             or_(
                 model.editing_by_user_id.is_(None),  # ✅ свободно
                 model.editing_since < cutoff,  # ✅ истекло
+                model.editing_by_user_id == user.id,  # ✅ ТЫ САМ ДЕРЖИШЬ БЛОКИРОВКУ
             ),
         ]
 
@@ -343,7 +290,7 @@ class CRUDRegion(
         return region
 
     # ==================================================================
-    # СОХРАНЕНИЕ С ВЕРСИЕЙ (Правило №40, часть 5) — без изменений
+    # СОХРАНЕНИЕ С ВЕРСИЕЙ (Правило №40, часть 5)
     # ==================================================================
 
     async def save_with_version(
@@ -403,7 +350,7 @@ class CRUDRegion(
         return region
 
     # ==================================================================
-    # МЯГКОЕ УДАЛЕНИЕ (Правило №40, часть 6) — без изменений
+    # МЯГКОЕ УДАЛЕНИЕ (Правило №40, часть 6)
     # ==================================================================
 
     async def mark_deleted(

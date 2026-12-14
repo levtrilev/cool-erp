@@ -1,155 +1,223 @@
-import { useState, useEffect, useCallback } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Trash2, Loader2, FolderOpen, ShieldCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+// frontend/src/core/sections/AdminSectionsPage.tsx
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-// ✅ Единая модалка для создания и редактирования
-import { EditSectionModal } from "./EditSectionModal";
-
-// ✅ Правило №9: Orval-хуки
-import {
-  useGetSectionsSectionsGet,
-  getSectionsSectionsGet,
-  useDeleteSectionSectionsSectionIdDelete,
-} from "@/api/generated/sections/sections";
+import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { Pagination } from "@/lib/reusable/Pagination";
+import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
+import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { ListFilter, X, Loader2, Trash2, AlertCircle } from "lucide-react";
+import { useMediaQuery } from "usehooks-ts";
+import { useGetSectionsSectionsGet, useDeleteSectionSectionsSectionIdDelete } from "@/api/generated/sections/sections";
 import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import type { SectionResponseSchema } from "@/api/generated/coolERP.schemas";
-
-import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import { SortOrder } from "@/api/generated/coolERP.schemas";
+import { SectionsHeader } from "./SectionsHeader";
+import { SectionsTable } from "./components/SectionsTable";
+import { SectionsCards } from "./components/SectionsCards";
+import { EditSectionModal } from "./EditSectionModal";
+import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./sections.constants";
 import {
-  SECTION_TYPE_BADGE_CLASSES,
-  SECTION_TYPE_LABELS,
-} from "./schemas";
-
-// ✅ Правило №29: конфигурация колонок для ресайза
-const COLUMNS = [
-  { id: "name", initialWidth: 250, minWidth: 150 },
-  { id: "section_type", initialWidth: 200, minWidth: 130 },
-  { id: "tenant_name", initialWidth: 180, minWidth: 120 },
-  { id: "description", initialWidth: 220, minWidth: 140 },
-  { id: "updated_at", initialWidth: 160, minWidth: 120 },
-  { id: "actions", initialWidth: 100, minWidth: 80 },
-];
+  type SectionsTableViewState,
+  type SectionsQueryFilters,
+  SECTIONS_TABLE_DEFAULT_STATE,
+  toStoredSections,
+  fromStoredSections,
+  locateRecord,
+} from "./sections.utils";
 
 export function AdminSectionsPage() {
-  const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  // Состояния (Правило №22: разделение состояний поиска)
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [limit] = useState(15);
-  // ✅ ЕДИНАЯ модалка: для создания — initialData = null
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingSection, setEditingSection] =
-    useState<SectionResponseSchema | null>(null);
-  const [deleteSectionId, setDeleteSectionId] = useState<string | null>(null);
-  const [highlightedSectionId, setHighlightedSectionId] = useState<
-    string | null
-  >(null);
-
-  // ✅ Текущий пользователь для проверки прав
   const { data: currentUser } = useGetCurrentUserAuthUserGet();
-  const canManageSections: boolean =
-    currentUser?.data?.is_admin === true ||
-    currentUser?.data?.is_superadmin === true;
+  const canManageSections = currentUser?.data?.is_admin === true || currentUser?.data?.is_superadmin === true;
 
-  // ✅ Правило №29: ресайз колонок
-  // const { widths, handleMouseDown, resetWidths } = useResizableColumns(
-  const { widths, handleMouseDown } = useResizableColumns(
-    COLUMNS,
-    "sections-table-widths"
+  const { state: viewState, setState: setViewState, isRestored } = useTablePreferences<SectionsTableViewState>({
+    tableKey: "admin-sections",
+    defaultState: SECTIONS_TABLE_DEFAULT_STATE,
+    toStored: toStoredSections,
+    fromStored: fromStoredSections,
+  });
+
+  const columnStates: ColumnStates = viewState.columnStates;
+  const search: string = viewState.search;
+  const page: number = viewState.page;
+  const pageSize = viewState.pageSize;
+
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [deleteSectionId, setDeleteSectionId] = useState<string | null>(null);
+  const [highlightedSectionId, setHighlightedSectionId] = useState<string | null>(null);
+
+  // ✅ Стейты для копирования
+  const [copyFromSection, setCopyFromSection] = useState<SectionResponseSchema | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
+
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(COLUMNS, "sections-table-widths");
+
+  const setPage = useCallback(
+    (next: number) => setViewState((prev) => ({ ...prev, page: next })),
+    [setViewState],
   );
 
-  // ✅ Правило №9: Orval-хук для списка
+  // ✅ Возвращаем headerFilters и setFilter
   const {
-    data: sectionsData,
-    isLoading,
-    refetch,
-  } = useGetSectionsSectionsGet({
-    skip: (page - 1) * limit,
-    limit,
-    search: search || undefined,
+    searchInput, setSearchInput, headerFilters, setFilter, resetAllFilters, totalActiveFilters
+  } = useTableFilters({
+    columnStates,
+    defaultColumnStates: SECTIONS_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    onResetAll: () => setViewState(SECTIONS_TABLE_DEFAULT_STATE),
+    storageKey: "sections",
   });
+
+  const setColumnStates = useCallback(
+    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+      setViewState((prev) => ({
+        ...prev,
+        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+      }));
+    },
+    [setViewState],
+  );
+
+  const sortColumnId = useMemo(
+    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+    [columnStates],
+  );
+
+  const handleColumnChange = useCallback(
+    (columnId: string, patch: Partial<ColumnState>) => {
+      setColumnStates((prev) => {
+        const next: ColumnStates = { ...prev, [columnId]: { ...prev[columnId], ...patch } };
+        if (patch.sort !== undefined && patch.sort !== null) {
+          for (const key of Object.keys(next)) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
+          }
+        }
+        return next;
+      });
+      setPage(1);
+    },
+    [setColumnStates, setPage],
+  );
+
+  const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
+
+  // ✅ queryFilters теперь включает фильтры и сортировку
+  const queryFilters: SectionsQueryFilters = useMemo(
+    () => ({
+      search: search || undefined,
+      filter_section_type: headerFilters.sectionType,
+      filter_tenant_id: headerFilters.organizationId,
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      sort_order: sortColumnId
+        ? (sortDirection === "desc" ? SortOrder.desc : SortOrder.asc)
+        : undefined,
+    }),
+    // ✅ ДОБАВЛЕН sortColumnId и sortDirection в зависимости!
+    [search, headerFilters.sectionType, headerFilters.organizationId, sortColumnId, sortDirection],
+  );
+
+  const { data, isLoading, isFetching, isError, refetch } = useGetSectionsSectionsGet(
+    { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+    { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+  );
 
   const deleteMutation = useDeleteSectionSectionsSectionIdDelete();
 
-  const items = sectionsData?.data?.items ?? [];
-  const total = sectionsData?.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const {
+    isModalOpen, editingItem: editingSection, readOnly, readOnlyReason,
+    openEdit, openCreate, handleModalClose,
+  } = useDocumentModal<SectionResponseSchema>({
+    entityName: "Раздел",
+    acquireLockFn: async () => ({ data: {} }),
+    releaseLockFn: async () => ({ data: {} }),
+  });
 
-  // ✅ Правило №18: Умная навигация + Правило №23: Подсветка
+  useReleaseLockOnUnload({
+    isOpen: isModalOpen,
+    docId: editingSection?.id,
+    readOnly,
+    apiBaseUrl: "/api/v1/sections",
+  });
+
+  const sections = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages: number = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
+  useEffect(() => {
+    if (highlightedSectionId) {
+      const timer = setTimeout(() => setHighlightedSectionId(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [highlightedSectionId]);
+
   const handleSaved = useCallback(
     async (id: string, name?: string) => {
       await queryClient.invalidateQueries({ queryKey: ["sections"] });
-      await refetch();
+      const refreshed = await refetch();
+      const currentItems = refreshed.data?.data?.items ?? [];
 
-      const currentItems = sectionsData?.data?.items ?? [];
       if (currentItems.some((item) => item.id === id)) {
         setHighlightedSectionId(id);
-        setTimeout(() => setHighlightedSectionId(null), 3000);
-        toast({ title: "Успешно сохранено" });
-      } else {
-        try {
-          const fullList = await getSectionsSectionsGet({
-            limit: 1000,
-            skip: 0,
-            search: search || undefined,
-          });
-          const foundIndex = (fullList?.data?.items ?? []).findIndex(
-            (item) => item.id === id
-          );
-          if (foundIndex !== -1) {
-            const targetPage = Math.ceil((foundIndex + 1) / limit);
-            setPage(targetPage);
-            setHighlightedSectionId(id);
-            setTimeout(() => setHighlightedSectionId(null), 3000);
-            toast({
-              title: "Сохранено",
-              description: `Запись «${name ?? ""}» на странице ${targetPage}`,
-            });
-          }
-        } catch (error: unknown) {
-          // ✅ Правило №36: безопасная обработка ошибок (без console.error)
-          const err = error as { response?: { data?: { detail?: string } } };
+        toast({ title: "Сохранено" });
+        return;
+      }
+
+      try {
+        const location = await locateRecord(id, queryFilters, pageSize);
+        if (location === null) {
           toast({
-            variant: "destructive",
-            title: "Ошибка навигации",
-            description:
-              err?.response?.data?.detail || "Не удалось найти запись",
+            title: "Сохранено",
+            description: totalActiveFilters > 0 || search
+              ? "Запись не отображается в текущем списке."
+              : "Запись не найдена. Обновите страницу.",
           });
+          return;
         }
+        const targetPage: number = location.page;
+        toast({
+          title: "Сохранено",
+          description: `Запись «${name ?? ""}» теперь на странице ${targetPage}.`,
+          action: (
+            <Button variant="outline" size="sm" onClick={() => { setPage(targetPage); setHighlightedSectionId(id); }}>
+              Перейти
+            </Button>
+          ),
+        });
+      } catch (error: unknown) {
+        const err = error as { response?: { data?: { detail?: string } } };
+        toast({
+          variant: "destructive",
+          title: "Ошибка навигации",
+          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+        });
       }
     },
-    [sectionsData, limit, search, toast, refetch, queryClient]
+    [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
   );
 
-  // ✅ Правило №16: Удаление через AlertDialog
-  // ✅ Правило №25: refetch после удаления
-  // ✅ Правило №36: безопасная обработка ошибок (без console.error)
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<void> => {
     if (!deleteSectionId) return;
     try {
       await deleteMutation.mutateAsync({ sectionId: deleteSectionId });
@@ -157,340 +225,160 @@ export function AdminSectionsPage() {
       setDeleteSectionId(null);
       toast({ title: "Раздел удалён" });
     } catch (error: unknown) {
-      const err = error as {
-        response?: { data?: { detail?: string }; status?: number };
-      };
+      const err = error as { response?: { status?: number; data?: { detail?: string } } };
       const status = err?.response?.status;
       const detail = err?.response?.data?.detail;
 
       let message = "Не удалось удалить раздел";
-      if (status === 403) {
-        message = detail || "Раздел защищён от удаления";
-      } else if (status === 409) {
-        message = detail || "Раздел содержит документы и не может быть удалён";
-      } else if (detail) {
-        message = detail;
-      }
+      if (status === 403) message = detail || "Раздел защищён от удаления";
+      else if (status === 409) message = detail || "Раздел содержит документы и не может быть удалён";
+      else if (status === 423) message = "Раздел заблокирован другим пользователем";
+      else if (detail) message = detail;
 
-      toast({
-        variant: "destructive",
-        title: "Ошибка удаления",
-        description: message,
-      });
+      toast({ variant: "destructive", title: "Ошибка удаления", description: message });
     }
   };
 
-  // ✅ Открытие модалки создания (Правило №35: одна модалка на два режима)
-  const openCreate = () => {
-    setEditingSection(null); // ✅ initialData = null → режим создания
-    setIsModalOpen(true);
+  // ✅ Обработчики для копирования
+  const handleCopy = (item: SectionResponseSchema) => {
+    setCopyFromSection(item);
+    setIsCopyOpen(true);
   };
 
-  // ✅ Открытие модалки редактирования
-  const openEdit = (section: SectionResponseSchema) => {
-    setEditingSection(section); // ✅ initialData = section → режим редактирования
-    setIsModalOpen(true);
+  const handleCopyModalClose = (open: boolean) => {
+    setIsCopyOpen(open);
+    if (!open) setCopyFromSection(null);
   };
 
-  // ✅ Правило №12: Поиск через form
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSearch(searchInput);
-    setPage(1);
-  };
-
-  // ✅ Правило №17: Автосброс подсветки через 3 секунды
-  useEffect(() => {
-    if (
-      highlightedSectionId &&
-      sectionsData?.data?.items?.some((i) => i.id === highlightedSectionId)
-    ) {
-      const timer = setTimeout(() => setHighlightedSectionId(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [sectionsData, highlightedSectionId]);
-
-  const formatDate = (iso: string | null | undefined): string => {
-    if (!iso) return "—";
-    return new Date(iso).toLocaleString("ru-RU", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  if (isLoading) {
+  if (isError) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
+        <AlertCircle className="h-12 w-12 mb-4 text-destructive opacity-80" />
+        <p className="text-lg font-medium text-destructive">Не удалось загрузить список разделов</p>
+        <Button variant="outline" onClick={() => refetch()} className="mt-4"><Loader2 className="h-4 w-4 mr-2" /> Обновить</Button>
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto px-4 py-3">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2 mb-2">
-        <div>
-          <h1 className="text-xl font-bold flex items-center gap-2">
-            <FolderOpen className="h-5 w-5 text-primary" />
-            Разделы
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Всего: {total}</p>
-        </div>
-
-        <div className="flex gap-2 w-full md:w-auto">
-          {/* ✅ Кнопка создания только для админа/суперадмина (ТЗ §9) */}
-          {canManageSections && (
-            <Button onClick={openCreate}>
-              <Plus className="h-4 w-4 mr-2" />
-              Создать
-            </Button>
-          )}
-          <form
-            onSubmit={handleSearch}
-            className="flex gap-2 flex-1 md:flex-initial"
-          >
-            <Input
-              placeholder="Поиск по названию..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full md:w-64"
-            />
-            <Button type="submit" variant="secondary">
-              <Search className="h-4 w-4 mr-2" />
-              Найти
-            </Button>
-          </form>
-        </div>
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <SectionsHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          canManageSections={canManageSections}
+          activeFiltersCount={totalActiveFilters}
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          // ✅ Передаем фильтры
+          sectionTypeFilter={headerFilters.sectionType}
+          onSectionTypeFilterChange={(v) => setFilter("sectionType", v)}
+          organizationIdFilter={headerFilters.organizationId}
+          onOrganizationIdFilterChange={(v) => setFilter("organizationId", v)}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
+        />
       </div>
 
-      {/* ✅ Правила №13/14: Фиксированная ширина + Sticky-заголовки */}
-      <div className="rounded-md border bg-card overflow-auto max-h-[calc(100vh-260px)]">
-        <Table className="table-fixed w-full">
-          <TableHeader className="sticky top-0 bg-background z-10 shadow-sm">
-            <TableRow className="h-10 hover:bg-transparent">
-              <TableHead style={{ width: widths.name }} className="relative">
-                Название
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("name", e)}
-                />
-              </TableHead>
-              <TableHead
-                style={{ width: widths.section_type }}
-                className="relative"
-              >
-                Тип раздела
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("section_type", e)}
-                />
-              </TableHead>
-              <TableHead
-                style={{ width: widths.tenant_name }}
-                className="relative"
-              >
-                Организация
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("tenant_name", e)}
-                />
-              </TableHead>
-              <TableHead
-                style={{ width: widths.description }}
-                className="relative"
-              >
-                Описание
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("description", e)}
-                />
-              </TableHead>
-              <TableHead
-                style={{ width: widths.updated_at }}
-                className="relative"
-              >
-                Обновлено
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("updated_at", e)}
-                />
-              </TableHead>
-              <TableHead style={{ width: widths.actions }} className="relative">
-                Действия
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  Разделы не найдены
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((section) => (
-                <TableRow
-                  key={section.id}
-                  className={
-                    highlightedSectionId === section.id
-                      ? "bg-yellow-100 dark:bg-yellow-900/30 transition-colors duration-300"
-                      : ""
-                  }
-                >
-                  {/* ✅ Правило №11: Компактная ячейка */}
-                  <TableCell
-                    style={{ width: widths.name }}
-                    className="py-1 align-top overflow-hidden"
-                  >
-                    {/* ✅ Название как кликабельная ссылка для редактирования */}
-                    {section.is_protected || !canManageSections ? (
-                      <div
-                        title={section.name}
-                        className="block w-full truncate font-medium"
-                      >
-                        {section.name}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openEdit(section)}
-                        className="text-left text-link hover:text-link-hover hover:underline cursor-pointer font-medium w-full truncate block"
-                        title={section.name}
-                      >
-                        {section.name}
-                      </button>
-                    )}
-                  </TableCell>
-
-                  {/* ✅ Тип раздела с бейджем */}
-                  <TableCell
-                    style={{ width: widths.section_type }}
-                    className="py-1 align-top"
-                  >
-                    <Badge
-                      variant="secondary"
-                      className={
-                        SECTION_TYPE_BADGE_CLASSES[section.section_type] ?? ""
-                      }
-                    >
-                      {section.section_type_label ||
-                        SECTION_TYPE_LABELS[section.section_type] ||
-                        section.section_type}
-                    </Badge>
-                  </TableCell>
-
-                  {/* ✅ Правило №42: денормализованное имя организации */}
-                  <TableCell
-                    style={{ width: widths.tenant_name }}
-                    className="py-1 align-top overflow-hidden"
-                  >
-                    <div className="truncate">
-                      {(section as SectionResponseSchema & { tenant_name?: string }).tenant_name ?? "—"}
-                    </div>
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: widths.description }}
-                    className="py-1 align-top overflow-hidden"
-                  >
-                    <div className="truncate">
-                      {section.description ?? "—"}
-                    </div>
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: widths.updated_at }}
-                    className="py-1 align-top text-xs text-muted-foreground"
-                  >
-                    {formatDate(section.updated_at)}
-                  </TableCell>
-
-                  {/* ✅ Колонка Действия */}
-                  <TableCell
-                    style={{ width: widths.actions }}
-                    className="py-1 align-top"
-                  >
-                    {section.is_protected ? (
-                      // ✅ Защищённые разделы: только иконка защиты
-                      <div
-                        className="flex items-center gap-1 text-muted-foreground"
-                        title="Защищённый раздел: редактирование и удаление запрещены"
-                      >
-                        <ShieldCheck className="h-4 w-4 text-blue-500" />
-                        <span className="text-xs">Защищён</span>
-                      </div>
-                    ) : canManageSections ? (
-                      // ✅ Произвольные разделы: только удаление
-                      <div className="flex gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => setDeleteSectionId(section.id)}
-                          title="Удалить"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        Только просмотр
-                      </span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
+      <div className="flex-1 min-h-0">
+        {!isRestored || isLoading ? (
+          <DocumentSkeleton rows={5} />
+        ) : sections.length ? (
+          <>
+            <div className="hidden lg:block w-full h-full">
+              <SectionsTable
+                items={sections}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                widths={widths}
+                handleMouseDown={handleMouseDown}
+                columnStates={columnStates}
+                handleColumnChange={handleColumnChange}
+                highlightedId={highlightedSectionId}
+                onEdit={openEdit}
+                onDelete={setDeleteSectionId}
+                onCopy={handleCopy} // ✅ Добавили копирование
+                canManageSections={canManageSections}
+                sortColumnId={sortColumnId}
+              />
+            </div>
+            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
+              <SectionsCards
+                items={sections}
+                onEdit={openEdit}
+                onDelete={setDeleteSectionId}
+                onCopy={handleCopy} // ✅ Добавили копирование
+                highlightedId={highlightedSectionId}
+                isFetching={isFetching}
+                isLoading={isLoading}
+                canManageSections={canManageSections}
+                sortColumnId={sortColumnId}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
+            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+            <p className="text-lg font-medium">
+              {totalActiveFilters > 0 || search ? "По вашему запросу ничего не найдено" : "Разделов пока нет"}
+            </p>
+            <p className="text-sm mb-4">
+              {totalActiveFilters > 0 || search
+                ? "Попробуйте изменить параметры поиска или фильтры"
+                : "Как только появятся разделы, они отобразятся здесь"}
+            </p>
+            {(totalActiveFilters > 0 || search) && (
+              <Button variant="outline" onClick={resetAllFilters}>
+                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+              </Button>
             )}
-          </TableBody>
-        </Table>
+          </div>
+        )}
       </div>
 
-      {/* Пагинация */}
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">
-            Страница {page} из {totalPages}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page === 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Назад
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page === totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Вперёд
-            </Button>
-          </div>
-        </div>
-      )}
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) => {
+            setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }));
+          }}
+          onJumpInputChange={setJumpInput}
+        />
+      </div>
 
-      {/* ✅ Правило №35: ЕДИНАЯ модалка для создания и редактирования */}
       <EditSectionModal
         open={isModalOpen}
-        onOpenChange={setIsModalOpen}
+        onOpenChange={handleModalClose}
         initialData={editingSection}
         onSaved={handleSaved}
+        readOnly={readOnly}
+        readOnlyReason={readOnlyReason}
       />
 
-      {/* ✅ Правило №16: Удаление через AlertDialog */}
-      <AlertDialog
-        open={!!deleteSectionId}
-        onOpenChange={(open) => !open && setDeleteSectionId(null)}
-      >
+      {/* ✅ Модалка копирования */}
+      {isCopyOpen && copyFromSection && (
+        <EditSectionModal
+          key={`copy-${copyFromSection.id}`}
+          open={isCopyOpen}
+          onOpenChange={handleCopyModalClose}
+          initialData={null}
+          copyFromSection={copyFromSection}
+          onSaved={handleSaved}
+          readOnly={false}
+        />
+      )}
+
+      <AlertDialog open={!!deleteSectionId} onOpenChange={(open) => !open && setDeleteSectionId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить раздел?</AlertDialogTitle>
@@ -506,11 +394,7 @@ export function AdminSectionsPage() {
               disabled={deleteMutation.isPending}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleteMutation.isPending ? (
-                <Loader2 className="animate-spin mr-2 h-4 w-4" />
-              ) : (
-                <Trash2 className="mr-2 h-4 w-4" />
-              )}
+              {deleteMutation.isPending ? <Loader2 className="animate-spin mr-2 h-4 w-4" /> : <Trash2 className="mr-2 h-4 w-4" />}
               Удалить
             </AlertDialogAction>
           </AlertDialogFooter>

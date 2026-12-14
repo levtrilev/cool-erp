@@ -5,7 +5,7 @@ import type {
   ColumnStates,
   FilterValue,
   SortDirection,
-} from "@/core/notes/ColumnHeaderMenu";
+} from "@/lib/reusable/ColumnHeaderMenu";
 
 /**
  * Хук для клиентской сортировки и фильтрации списков.

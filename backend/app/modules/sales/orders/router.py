@@ -11,7 +11,8 @@
   DELETE /sales-orders/{order_id}/lock  — освобождение блокировки
 """
 import uuid
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import cast as typing_cast
 
 from fastapi import APIRouter, HTTPException, status
@@ -35,9 +36,10 @@ from app.modules.sales.orders.schemas import (
     SalesOrderSortField,
     SalesOrderUpdateSchema,
 )
-from decimal import Decimal, InvalidOperation
+from app.modules.sales.orders.service import sales_order_service
 
 router = APIRouter(prefix="/sales-orders", tags=["sales-orders"])
+
 
 def _parse_amount_filter(value: str | None) -> Decimal | None:
     """
@@ -58,9 +60,13 @@ def _parse_amount_filter(value: str | None) -> Decimal | None:
         ) from exc
 
 
+# ==================================================================
+# СПИСОК
+# ==================================================================
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[SalesOrderResponseSchema]],
+    operation_id="getSalesOrdersSalesOrdersGet",
 )
 async def get_sales_orders(
     current_session: CurrentUser,
@@ -71,19 +77,27 @@ async def get_sales_orders(
     sort_by: SalesOrderSortField | None = None,
     sort_order: SortOrder = SortOrder.ASC,
     filter_doc_number: str | None = None,
-    filter_doc_date: date | None = None,
+    filter_doc_date: datetime | None = None,
     filter_customer_name: str | None = None,
     filter_supplier_name: str | None = None,
     filter_doc_status: str | None = None,
     filter_updated_at: date | None = None,
     filter_total_amount: str | None = None,
+    filter_customer_id: uuid.UUID | None = None,
+    filter_supplier_id: uuid.UUID | None = None,
+    filter_manager_id: uuid.UUID | None = None,
+    filter_delivery_due_date_from: datetime | None = None,
+    filter_delivery_due_date_to: datetime | None = None,
+    filter_delivery_due_date: datetime | None = None,
+    filter_doc_date_from: date  | None = None, 
+    filter_doc_date_to: date  | None = None,   
 ) -> ApiResponse[PaginatedResponse[SalesOrderResponseSchema]]:
     """Список заказов с контролем доступа, сортировкой и фильтрацией."""
     items, total = await crud_sales_order.get_multi(
         db,
         user=typing_cast(UserProtocol, current_session),
         tenant_id=current_session.tenant_id,
-        is_superadmin=current_session.is_superadmin,
+        is_superadmin=bool(current_session.is_superadmin),
         skip=skip,
         limit=limit,
         search=search,
@@ -96,6 +110,14 @@ async def get_sales_orders(
         filter_doc_status=filter_doc_status,
         filter_updated_at=filter_updated_at,
         filter_total_amount=_parse_amount_filter(filter_total_amount),
+        filter_customer_id=filter_customer_id,
+        filter_supplier_id=filter_supplier_id,
+        filter_manager_id=filter_manager_id,
+        filter_delivery_due_date_from=filter_delivery_due_date_from,
+        filter_delivery_due_date_to=filter_delivery_due_date_to,
+        filter_delivery_due_date=filter_delivery_due_date,
+        filter_doc_date_from=filter_doc_date_from, 
+        filter_doc_date_to=filter_doc_date_to,    
     )
     paginated = PaginatedResponse[SalesOrderResponseSchema](
         items=[SalesOrderResponseSchema.model_validate(item) for item in items],
@@ -109,8 +131,14 @@ async def get_sales_orders(
         data=paginated,
     )
 
+
+# ==================================================================
+# ОДНА ЗАПИСЬ
+# ==================================================================
 @router.get(
-    "/{order_id}", response_model=ApiResponse[SalesOrderResponseSchema]
+    "/{order_id}",
+    operation_id="getSalesOrderSalesOrdersOrderIdGet",
+    response_model=ApiResponse[SalesOrderResponseSchema],
 )
 async def get_sales_order(
     order_id: uuid.UUID,
@@ -123,7 +151,7 @@ async def get_sales_order(
         order_id=order_id,
         user=typing_cast(UserProtocol, current_session),
         tenant_id=current_session.tenant_id,
-        is_superadmin=current_session.is_superadmin,
+        is_superadmin=bool(current_session.is_superadmin),
     )
     if order is None:
         raise HTTPException(
@@ -136,24 +164,28 @@ async def get_sales_order(
     )
 
 
+# ==================================================================
+# СОЗДАНИЕ (через сервис, аудит внутри)
+# ==================================================================
 @router.post(
     "/",
     response_model=ApiResponse[SalesOrderResponseSchema],
     status_code=status.HTTP_201_CREATED,
+    operation_id="createSalesOrderSalesOrdersPost",
 )
 async def create_sales_order(
     obj_in: SalesOrderCreateSchema,
     current_session: CurrentUser,
     db: DBSession,
 ) -> ApiResponse[SalesOrderResponseSchema]:
-    """Создание заказа со строками спецификации."""
+    """Создание заказа со строками спецификации + аудит в сервисе."""
     try:
-        order = await crud_sales_order.create_for_user(
+        order = await sales_order_service.create(
             db,
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SectionNotInTenantError as exc:
         raise HTTPException(
@@ -168,6 +200,7 @@ async def create_sales_order(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
 
+    # ✅ Правило №40, часть 8.1: commit в роутере
     await db.commit()
     await db.refresh(order)
     return ApiResponse(
@@ -177,8 +210,13 @@ async def create_sales_order(
     )
 
 
+# ==================================================================
+# ОБНОВЛЕНИЕ (через сервис, аудит внутри)
+# ==================================================================
 @router.put(
-    "/{order_id}", response_model=ApiResponse[SalesOrderResponseSchema]
+    "/{order_id}",
+    operation_id="updateSalesOrderSalesOrdersOrderIdPut",
+    response_model=ApiResponse[SalesOrderResponseSchema],
 )
 async def update_sales_order(
     order_id: uuid.UUID,
@@ -186,16 +224,15 @@ async def update_sales_order(
     current_session: CurrentUser,
     db: DBSession,
 ) -> ApiResponse[SalesOrderResponseSchema]:
-    """Сохранение с проверкой доступа, версии (409) и блокировки (423)."""
+    """Сохранение с проверкой доступа, версии (409) и блокировки (423) + аудит."""
     try:
-        order = await crud_sales_order.save_with_version(
+        order = await sales_order_service.update(
             db,
             order_id=order_id,
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
-            user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(
@@ -235,23 +272,27 @@ async def update_sales_order(
     )
 
 
+# ==================================================================
+# УДАЛЕНИЕ (через сервис, аудит внутри)
+# ==================================================================
 @router.delete(
-    "/{order_id}", response_model=ApiResponse[SalesOrderResponseSchema]
+    "/{order_id}",
+    operation_id="deleteSalesOrderSalesOrdersOrderIdDelete",
+    response_model=ApiResponse[SalesOrderResponseSchema],
 )
 async def delete_sales_order(
     order_id: uuid.UUID,
     current_session: CurrentUser,
     db: DBSession,
 ) -> ApiResponse[SalesOrderResponseSchema]:
-    """Мягкое удаление с проверкой can_delete через AccessService."""
+    """Мягкое удаление с проверкой can_delete через AccessService + аудит."""
     try:
-        order = await crud_sales_order.mark_deleted(
+        order = await sales_order_service.delete(
             db,
             order_id=order_id,
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
-            user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(
@@ -274,8 +315,13 @@ async def delete_sales_order(
     )
 
 
+# ==================================================================
+# БЛОКИРОВКИ РЕДАКТИРОВАНИЯ (Правило №40, часть 7.1)
+# ==================================================================
 @router.post(
-    "/{order_id}/lock", response_model=ApiResponse[SalesOrderResponseSchema]
+    "/{order_id}/lock",
+    operation_id="acquireSalesOrderLockSalesOrdersOrderIdLockPost",
+    response_model=ApiResponse[SalesOrderResponseSchema],
 )
 async def acquire_sales_order_lock(
     order_id: uuid.UUID,
@@ -290,7 +336,7 @@ async def acquire_sales_order_lock(
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(
@@ -319,7 +365,9 @@ async def acquire_sales_order_lock(
 
 
 @router.delete(
-    "/{order_id}/lock", response_model=ApiResponse[SalesOrderResponseSchema]
+    "/{order_id}/lock",
+    operation_id="releaseSalesOrderLockSalesOrdersOrderIdLockDelete",
+    response_model=ApiResponse[SalesOrderResponseSchema],
 )
 async def release_sales_order_lock(
     order_id: uuid.UUID,
@@ -334,7 +382,7 @@ async def release_sales_order_lock(
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(

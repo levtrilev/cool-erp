@@ -14,7 +14,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any, cast as typing_cast
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update, case # ✅ Добавили case
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
@@ -90,14 +90,6 @@ class CRUDSalesOrder(
         order_id: uuid.UUID,
         lines: Sequence[SalesOrderLineUpdateSchema],
     ) -> None:
-        """
-        Синхронизация состава строк спецификации:
-        - строка с существующим id → обновление полей;
-        - строка без id (или с чужим id) → создание;
-        - строки, отсутствующие во входящем списке → удаление.
-
-        Поля присваиваются явно (без model_dump/setattr) для strict-типизации.
-        """
         stmt = select(SalesOrderLineModel).where(
             SalesOrderLineModel.order_id == order_id
         )
@@ -106,7 +98,9 @@ class CRUDSalesOrder(
         }
 
         kept_ids: set[uuid.UUID] = set()
+        new_lines_to_add: list[SalesOrderLineModel] = []
 
+        # 1. Обновляем существующие и готовим новые
         for line_data in lines:
             existing: SalesOrderLineModel | None = (
                 existing_lines.get(line_data.id)
@@ -123,20 +117,28 @@ class CRUDSalesOrder(
                 existing.vat_rate_percent = line_data.vat_rate_percent
                 kept_ids.add(existing.id)
             else:
-                new_line = SalesOrderLineModel(
-                    order_id=order_id,
-                    line_no=line_data.line_no,
-                    goods_id=line_data.goods_id,
-                    quantity=line_data.quantity,
-                    price_with_vat=line_data.price_with_vat,
-                    discount_percent=line_data.discount_percent,
-                    vat_rate_percent=line_data.vat_rate_percent,
+                new_lines_to_add.append(
+                    SalesOrderLineModel(
+                        order_id=order_id,
+                        line_no=line_data.line_no,
+                        goods_id=line_data.goods_id,
+                        quantity=line_data.quantity,
+                        price_with_vat=line_data.price_with_vat,
+                        discount_percent=line_data.discount_percent,
+                        vat_rate_percent=line_data.vat_rate_percent,
+                    )
                 )
-                db.add(new_line)
 
+        # 2. Удаляем лишние (СНАЧАЛА УДАЛЯЕМ)
         for line_id, line in existing_lines.items():
             if line_id not in kept_ids:
                 await db.delete(line)
+
+        await db.flush()  # Фиксируем удаление в БД, чтобы освободить line_no
+
+        # 3. Добавляем новые (ПОСЛЕ УДАЛЕНИЯ)
+        for new_line in new_lines_to_add:
+            db.add(new_line)
 
         await db.flush()
 
@@ -157,12 +159,21 @@ class CRUDSalesOrder(
         sort_by: SalesOrderSortField | None = None,
         sort_order: SortOrder = SortOrder.ASC,
         filter_doc_number: str | None = None,
-        filter_doc_date: date | None = None,
+        filter_doc_date: datetime | None = None,
         filter_customer_name: str | None = None,
         filter_supplier_name: str | None = None,
         filter_doc_status: str | None = None,
         filter_updated_at: date | None = None,
         filter_total_amount: Decimal | None = None,
+        # ✅ НОВЫЕ ПАРАМЕТРЫ
+        filter_customer_id: uuid.UUID | None = None,
+        filter_supplier_id: uuid.UUID | None = None,
+        filter_manager_id: uuid.UUID | None = None,
+        filter_delivery_due_date_from: datetime | None = None,
+        filter_delivery_due_date_to: datetime | None = None,
+        filter_delivery_due_date: datetime | None = None,
+        filter_doc_date_from: date  | None = None,
+        filter_doc_date_to: date  | None = None,  
     ) -> tuple[list[SalesOrderModel], int]:
         """
         Список заказов с контролем доступа, сортировкой и фильтрацией.
@@ -245,6 +256,15 @@ class CRUDSalesOrder(
             cond = model.doc_status == filter_doc_status
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
+            # ✅ Фильтр по диапазону дат документа
+        if filter_doc_date_from is not None:
+            cond = model.doc_date >= filter_doc_date_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        if filter_doc_date_to is not None:
+            cond = model.doc_date <= filter_doc_date_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
         if filter_updated_at is not None:
             # ✅ Диапазон вместо CAST по колонке (sargable, индексы работают)
             day_start = datetime.combine(
@@ -264,7 +284,39 @@ class CRUDSalesOrder(
             cond = model.total_amount == filter_total_amount
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
-            
+
+        # ✅ НОВЫЕ ФИЛЬТРЫ (по ID)
+        if filter_customer_id:
+            cond = model.customer_id == filter_customer_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        if filter_supplier_id:
+            cond = model.supplier_id == filter_supplier_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        if filter_manager_id:
+            cond = model.manager_id == filter_manager_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ✅ НОВЫЕ ФИЛЬТРЫ ДАТ (Дата исполнения)
+        if filter_delivery_due_date_from is not None:
+            cond = model.delivery_due_date >= filter_delivery_due_date_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_delivery_due_date_to is not None:
+            cond = model.delivery_due_date <= filter_delivery_due_date_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_delivery_due_date is not None:
+            day_start = datetime.combine(filter_delivery_due_date, time.min)
+            day_end = datetime.combine(filter_delivery_due_date, time.max)
+            cond = and_(model.delivery_due_date >= day_start, model.delivery_due_date <= day_end)
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
 
         # ── СОРТИРОВКА (whitelist через Enum) ───────────────────────
@@ -292,9 +344,17 @@ class CRUDSalesOrder(
                 else supplier_alias.name.desc()
             )
         elif sort_by == SalesOrderSortField.doc_status:
-            stmt = stmt.order_by(
-                model.doc_status.asc() if ascending else model.doc_status.desc()
+            # ✅ ПРАВИЛЬНАЯ СОРТИРОВКА СТАТУСОВ (Черновик -> ... -> Архив)
+            status_order = case(
+                (model.doc_status == "draft", 1),
+                (model.doc_status == "pending", 2),
+                (model.doc_status == "approved", 3),
+                (model.doc_status == "active", 4),
+                (model.doc_status == "archived", 5),
+                else_=6
             )
+            stmt = stmt.order_by(status_order.asc() if ascending else status_order.desc())
+            
         elif sort_by == SalesOrderSortField.total_amount:
             stmt = stmt.order_by(
                 model.total_amount.asc()
@@ -304,6 +364,11 @@ class CRUDSalesOrder(
         elif sort_by == SalesOrderSortField.updated_at:
             stmt = stmt.order_by(
                 model.updated_at.asc() if ascending else model.updated_at.desc()
+            )
+        # ✅ Сортировка по дате исполнения
+        elif sort_by == SalesOrderSortField.delivery_due_date:
+            stmt = stmt.order_by(
+                model.delivery_due_date.asc() if ascending else model.delivery_due_date.desc()
             )
         else:
             # Порядок по умолчанию: новые сверху
@@ -508,7 +573,8 @@ class CRUDSalesOrder(
             model.deleted_at.is_(None),
             or_(
                 model.editing_by_user_id.is_(None),  # свободно
-                model.editing_since < cutoff,        # истекло
+                model.editing_by_user_id == user_id, # ✅ ЭТОТ ЖЕ пользователь
+                model.editing_since < cutoff,        # истекло время
             ),
         ]
         if not is_superadmin:

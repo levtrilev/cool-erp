@@ -11,6 +11,8 @@ from app.modules import register_all_replication_handlers
 
 from app.core.events.replicator import replicator
 import app.core.user_preferences.models  # pyright: ignore[reportUnusedImport] # регистрация модели
+from fastapi import APIRouter
+
 
 # Импорт модулей с обработчиками для регистрации
 # import app.operations.replica.handlers  # noqa: F401
@@ -111,6 +113,9 @@ app.add_middleware(
         "http://localhost:3000",
         "http://127.0.0.1:8000",
         "http://localhost:8000",
+        "http://localhost:5174",   # твой Vite dev-сервер
+        "http://localhost",        # Docker (Nginx)
+        "http://127.0.0.1",        # на случай, если откроешь по IP
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -129,23 +134,26 @@ app.add_middleware(
 # ==========================================
 
 # , prefix="/api/v1") - добавить позднее, когда в путях добавятся префиксы
-app.include_router(user_preferences_router)
-app.include_router(tenant_router)
-app.include_router(auth_router)
-app.include_router(audit_router)
-app.include_router(user_router)
-app.include_router(section_router)
-app.include_router(role_router)
-app.include_router(permission_router)
-app.include_router(domain_router)
-app.include_router(doctype_router)
-app.include_router(notes_router)
-app.include_router(warehouses_router)
-app.include_router(goods_router)
-app.include_router(companies_router)
-app.include_router(regions_router)
-app.include_router(bp_regions_replica_router)
-app.include_router(sales_orders_router)
-app.include_router(currencies_router)
-app.include_router(sales_item_types_router)
+api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(user_preferences_router)
+api_router.include_router(tenant_router)
+api_router.include_router(auth_router)
+api_router.include_router(audit_router)
+api_router.include_router(user_router)
+api_router.include_router(section_router)
+api_router.include_router(role_router)
+api_router.include_router(permission_router)
+api_router.include_router(domain_router)
+api_router.include_router(doctype_router)
+api_router.include_router(notes_router)
+api_router.include_router(warehouses_router)
+api_router.include_router(goods_router)
+api_router.include_router(companies_router)
+api_router.include_router(regions_router)
+api_router.include_router(bp_regions_replica_router)
+api_router.include_router(sales_orders_router)
+api_router.include_router(currencies_router)
+api_router.include_router(sales_item_types_router)
+
+app.include_router(api_router)
 

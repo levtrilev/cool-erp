@@ -6,7 +6,11 @@ import type {
 } from "axios";
 
 export const AXIOS_INSTANCE = axios.create({
-  baseURL: "http://localhost:8000",
+  // В Docker (через Nginx) и в локальной разработке (через Vite Proxy) 
+  // используется относительный путь. Пустая строка означает, что запрос 
+  // уйдет на текущий домен (localhost:5173, туннель или домен в проде),
+  // а прокси (Vite или Nginx) уже перенаправит его на бэкенд (порт 8000).
+  baseURL: import.meta.env.VITE_API_URL || "", 
   headers: {
     "Content-Type": "application/json",
   },

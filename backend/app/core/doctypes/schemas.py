@@ -1,6 +1,11 @@
 import uuid
 from pydantic import BaseModel, ConfigDict
+from enum import Enum
 
+# ✅ Добавляем Enum для сортировки
+class SortOrder(str, Enum):
+    asc = "asc"
+    desc = "desc"
 
 class DoctypeBaseSchema(BaseModel):
     domain_id: uuid.UUID
@@ -49,3 +54,6 @@ class DoctypeQueryParams(BaseModel):
     # ✅ параметры для фильтровать doctypes
     available_for_tenant_id: uuid.UUID | None = None
     domain_id: uuid.UUID | None = None
+    is_active: bool | None = None
+    sort_by: str | None = None
+    sort_order: SortOrder | None = None

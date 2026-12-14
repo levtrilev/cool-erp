@@ -21,7 +21,7 @@ router = APIRouter(prefix="/tenants", tags=["Tenants"])
 # ==========================================
 # ПОЛУЧЕНИЕ СПИСКА ОРГАНИЗАЦИЙ
 # ==========================================
-@router.get("/", response_model=PaginatedResponse[TenantResponseSchema])
+@router.get("/", operation_id="readTenantsTenantsGet", response_model=PaginatedResponse[TenantResponseSchema])
 async def read_tenants(
     skip: int = 0,
     limit: int = 100,
@@ -51,7 +51,7 @@ async def read_tenants(
 # ==========================================
 # ПОЛУЧЕНИЕ ОДНОЙ ОРГАНИЗАЦИИ
 # ==========================================
-@router.get("/{tenant_id}", response_model=TenantResponseSchema)
+@router.get("/{tenant_id}", operation_id="readTenantTenantsTenantIdGet", response_model=TenantResponseSchema)
 async def read_tenant(tenant_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     """Получение одной организации по UUID"""
     db_tenant = await crud_tenant.get(db, id=tenant_id)
@@ -63,7 +63,7 @@ async def read_tenant(tenant_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
 # ==========================================
 # СОЗДАНИЕ ОРГАНИЗАЦИИ
 # ==========================================
-@router.post("/", status_code=status.HTTP_201_CREATED, response_model=TenantResponseSchema)
+@router.post("/", operation_id="createTenantTenantsPost", status_code=status.HTTP_201_CREATED, response_model=TenantResponseSchema)
 async def create_tenant(
     tenant_in: TenantCreateSchema,
     db: AsyncSession = Depends(get_db),
@@ -98,7 +98,7 @@ async def create_tenant(
 # ==========================================
 # ОБНОВЛЕНИЕ ОРГАНИЗАЦИИ
 # ==========================================
-@router.put("/{tenant_id}", response_model=TenantResponseSchema)
+@router.put("/{tenant_id}", operation_id="updateTenantTenantsTenantIdPut", response_model=TenantResponseSchema)
 async def update_tenant(
     tenant_id: uuid.UUID,
     tenant_changes: TenantUpdateSchema,
@@ -141,7 +141,7 @@ async def update_tenant(
 # ==========================================
 # УДАЛЕНИЕ ОРГАНИЗАЦИИ
 # ==========================================
-@router.delete("/{tenant_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{tenant_id}", operation_id="deleteTenantTenantsTenantIdDelete", status_code=status.HTTP_200_OK)
 async def delete_tenant(tenant_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     """Удаление организации (только если в ней нет пользователей)"""
     deleted_tenant = await crud_tenant.delete(db, id=tenant_id)

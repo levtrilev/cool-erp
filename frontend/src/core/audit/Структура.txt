@@ -1,0 +1,15 @@
+src/core/audit/
+├── AuditPage.tsx               (только переключение табов, lazy-рендер)
+├── AuditHeader.tsx             (заголовок, табы, Обновить/Экспорт, счётчик фильтров)
+├── AuditChangesCell.tsx        (диффы: Было/Стало, +/-, ID)
+├── AuditAccessTab.tsx          (логи входа: фильтры, таблица/карточки, пагинация)
+├── AuditDataTab.tsx            (логи изменений: фильтры, таблица/карточки, пагинация)
+├── schemas.ts                  (AuditAccessItem, AuditDataItem, QueryFilters, AUDIT_PAGE_SIZE_DEFAULT)
+├── audit.constants.ts          (лейблы + OPTIONS для фильтров + COLUMNS)
+├── audit.utils.ts              (getEntityTypeName, getAccessActionLabel, ..., isUUID)
+│
+└── components/
+    ├── AuditAccessTable.tsx    (десктоп — логи входа)
+    ├── AuditAccessCards.tsx    (мобилка — логи входа)
+    ├── AuditDataTable.tsx      (десктоп — изменения данных)
+    └── AuditDataCards.tsx      (мобилка — изменения данных)

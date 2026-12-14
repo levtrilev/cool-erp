@@ -59,6 +59,18 @@ export function useTablePreferences<TState extends object>(
     latestRef.current = state;
   }, [state]);
 
+  // ✅ ИЗМЕНЕНО: держим изменчивые пропсы в ref, чтобы setState/resetPreferences
+  // были стабильны даже если toStored/defaultState передадут инлайн.
+  const toStoredRef = useRef(toStored);
+  const defaultStateRef = useRef(defaultState);
+  useEffect(() => {
+    toStoredRef.current = toStored;
+  }, [toStored]);
+  useEffect(() => {
+    defaultStateRef.current = defaultState;
+  }, [defaultState]);
+
+  // ✅ ИЗМЕНЕНО: зависимости [patch, tableKey] — toStored больше не участвует.
   const setState = useCallback<Dispatch<SetStateAction<TState>>>(
     (action) => {
       const next: TState =
@@ -66,15 +78,16 @@ export function useTablePreferences<TState extends object>(
           ? (action as (prev: TState) => TState)(latestRef.current)
           : action;
       latestRef.current = next;
-      patch({ tables: { [tableKey]: toStored(next) } });
+      patch({ tables: { [tableKey]: toStoredRef.current(next) } });
     },
-    [patch, tableKey, toStored],
+    [patch, tableKey],
   );
 
+  // ✅ ИЗМЕНЕНО: зависимости [patch, tableKey] — defaultState больше не участвует.
   const resetPreferences = useCallback((): void => {
-    latestRef.current = defaultState;
+    latestRef.current = defaultStateRef.current;
     patch({ tables: { [tableKey]: null } });
-  }, [patch, tableKey, defaultState]);
+  }, [patch, tableKey]);
 
   return { state, setState, isRestored, resetPreferences };
 }

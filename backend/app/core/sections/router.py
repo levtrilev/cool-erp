@@ -3,7 +3,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
-
+from app.core.sections.service import section_service
 from app.core.audit import service as audit_service
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse
@@ -18,6 +18,8 @@ from app.core.sections.schemas import (
     SectionCreateSchema,
     SectionResponseSchema,
     SectionUpdateSchema,
+    SectionSortField, 
+    SortOrder,        
 )
 
 logger = logging.getLogger(__name__)
@@ -25,7 +27,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sections", tags=["Sections"])
 
 
-@router.get("/", response_model=ApiResponse[PaginatedResponse[SectionResponseSchema]])
+@router.get("/", operation_id="getSectionsSectionsGet", response_model=ApiResponse[PaginatedResponse[SectionResponseSchema]])
 async def get_sections(
     current_session: CurrentUser,
     db: DBSession,
@@ -33,6 +35,10 @@ async def get_sections(
     limit: int = Query(100, gt=0, le=1000),   # ✅ защита от ZeroDivisionError
     search: str | None = None,
     target_tenant_id: uuid.UUID | None = None,
+    filter_section_type: str | None = Query(None, description="Фильтр по типу раздела"), 
+    filter_tenant_id: uuid.UUID | None = Query(None, description="Фильтр по ID организации"), 
+    sort_by: SectionSortField | None = Query(None, description="Поле сортировки"), 
+    sort_order: SortOrder = Query(SortOrder.asc, description="Направление сортировки"), 
 ) -> ApiResponse[PaginatedResponse[SectionResponseSchema]]:
     """Список разделов, видимых пользователю."""
     items, total = await crud_section.list_for_user(
@@ -43,6 +49,10 @@ async def get_sections(
         skip=skip,
         limit=limit,
         search=search,
+        filter_section_type=filter_section_type, 
+        filter_tenant_id=filter_tenant_id,       
+        sort_by=sort_by,                         
+        sort_order=sort_order,                   
     )
 
     paginated = PaginatedResponse[SectionResponseSchema](
@@ -55,7 +65,7 @@ async def get_sections(
     return ApiResponse(success=True, message="Разделы получены", data=paginated)
 
 
-@router.post("/", response_model=ApiResponse[SectionResponseSchema], status_code=201)
+@router.post("/", operation_id="createSectionSectionsPost", response_model=ApiResponse[SectionResponseSchema], status_code=201)
 async def create_section(
     obj_in: SectionCreateSchema,
     current_session: CurrentUser,
@@ -104,7 +114,7 @@ async def create_section(
     )
 
 
-@router.get("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.get("/{section_id}", operation_id="getSectionSectionsSectionIdGet", response_model=ApiResponse[SectionResponseSchema])
 async def get_section(
     section_id: uuid.UUID,
     current_session: CurrentUser,
@@ -128,7 +138,7 @@ async def get_section(
     )
 
 
-@router.put("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.put("/{section_id}", operation_id="updateSectionSectionsSectionIdPut", response_model=ApiResponse[SectionResponseSchema])
 async def update_section(
     section_id: uuid.UUID,
     obj_in: SectionUpdateSchema,
@@ -200,7 +210,7 @@ async def update_section(
     )
 
 
-@router.delete("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.delete("/{section_id}", operation_id="deleteSectionSectionsSectionIdDelete", response_model=ApiResponse[SectionResponseSchema])
 async def delete_section(
     section_id: uuid.UUID,
     current_session: CurrentUser,
@@ -208,26 +218,12 @@ async def delete_section(
 ) -> ApiResponse[SectionResponseSchema]:
     """Удаление произвольного раздела."""
     try:
-        section = await crud_section.delete_custom(
+        # ✅ Всё делает сервис (загрузка, удаление, аудит)
+        section = await section_service.delete(
             db,
             section_id=section_id,
-            tenant_id=current_session.tenant_id,
-            user_id=current_session.id,
-            is_admin=bool(current_session.is_admin),
-            is_superadmin=bool(current_session.is_superadmin),
+            current_session=current_session,
         )
-
-        # ✅ Аудит удаления — в той же транзакции, через сервис
-        await audit_service.log_data_delete(
-            db,
-            tenant_id=section.tenant_id or current_session.tenant_id,
-            user_id=current_session.id,
-            entity_type="section",
-            entity_id=section.id,
-            entity_name=section.name,
-        )
-
-
         await db.commit()
     except SectionNotFoundError as exc:
         await db.rollback()

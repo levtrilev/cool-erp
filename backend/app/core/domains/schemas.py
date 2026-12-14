@@ -1,6 +1,18 @@
 import uuid
 from pydantic import BaseModel, ConfigDict
+from enum import Enum
 
+class DomainSortField(str, Enum):
+    # ✅ Используем заглавные буквы, чтобы не конфликтовать со встроенным name
+    NAME = "name"
+    PREFIX = "prefix"
+    IS_ACTIVE = "is_active"
+    DESCRIPTION = "description"
+    DOCTYPES_COUNT = "doctypes_count"
+
+class DomainSortOrder(str, Enum):
+    ASC = "asc"
+    DESC = "desc"
 
 class DomainBaseSchema(BaseModel):
     name: str

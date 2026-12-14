@@ -1,64 +1,62 @@
 import uuid
-
-# from typing import cast
-
+from typing import Any  
 from fastapi import APIRouter, HTTPException
 
-# ✅ Правило №32: Аннотированные типы для безопасности
+from app.core.audit import service as audit_service  # ✅ Аудит
 from app.core.auth.dependencies import SuperAdminUser, CurrentUser, DBSession
 from app.core.domains.crud import crud_domain
 from app.core.domains.schemas import (
     DomainCreateSchema,
     DomainUpdateSchema,
     DomainResponseSchema,
+    DomainSortField, 
+    DomainSortOrder, 
 )
+from app.core.domains.service import domain_service  # ✅ Сервис удаления
 from app.core.schemas import ApiResponse, PaginatedResponse
 
 router = APIRouter(prefix="/domains", tags=["Domains"])
 
 
-@router.get("/", response_model=ApiResponse[PaginatedResponse[DomainResponseSchema]])
+@router.get("/", operation_id="getDomainsDomainsGet", response_model=ApiResponse[PaginatedResponse[DomainResponseSchema]])
 async def get_domains(
-    current_session: CurrentUser,  # ✅ Правило №32: Аннотированный тип
+    current_session: CurrentUser,
     db: DBSession,
     skip: int = 0,
     limit: int = 10,
     search: str | None = None,
+    sort_by: DomainSortField | None = None,
+    sort_order: DomainSortOrder = DomainSortOrder.ASC,
+    filter_is_active: bool | None = None,
 ):
-    """
-    Получение списка доменов.
-    Доступно всем авторизованным пользователям (для справочников).
-    """
-    # ✅ Правило №31: Используем базовый метод get_multi_paginated
-    items, total = await crud_domain.get_multi_paginated(
+    """Получение списка доменов с фильтрацией и сортировкой."""
+    items, total = await crud_domain.get_multi_paginated_filtered(  
         db,
-        tenant_id=current_session.tenant_id,  # Не используется для domains, но передаём для совместимости
         skip=skip,
         limit=limit,
         search=search,
-        search_field="name",  # ✅ Поиск по name
-        user_is_superadmin=current_session.is_superadmin,
+        search_field="name",
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_is_active=filter_is_active,
     )
-    # ✅ 1. Явное создание экземпляра (ОБЯЗАТЕЛЬНО со скобками!)
     paginated_data = PaginatedResponse(
         items=[DomainResponseSchema.model_validate(item) for item in items],
         total=total,
-        page=skip + 1,
+        page=(skip // limit) + 1 if limit > 0 else 1,
         size=limit,
     )
-    return (
-        ApiResponse(
-            success=True,
-            message="Домены получены",
-            data=paginated_data,
-        )
+    return ApiResponse(
+        success=True,
+        message="Домены получены",
+        data=paginated_data,
     )
 
 
-@router.post("/", response_model=ApiResponse[DomainResponseSchema], status_code=201)
+@router.post("/", operation_id="createDomainDomainsPost", response_model=ApiResponse[DomainResponseSchema], status_code=201)
 async def create_domain(
     obj_in: DomainCreateSchema,
-    current_session: SuperAdminUser,  # ✅ Правило №32: Только суперадмин
+    current_session: SuperAdminUser,
     db: DBSession,
 ):
     """Создание домена. Только для суперадмина."""
@@ -67,6 +65,21 @@ async def create_domain(
         obj_in=obj_in,
         user_is_superadmin=True,
     )
+
+    # ✅ АУДИТ создания
+    await audit_service.log_data_create(
+        db,
+        tenant_id=current_session.tenant_id,
+        user_id=current_session.id,
+        entity_type="domain",
+        entity_id=obj.id,
+        entity_name=obj.name,
+        changes=obj_in.model_dump(mode="json"),
+    )
+
+    await db.commit()
+    await db.refresh(obj)
+
     return ApiResponse(
         success=True,
         message="Домен создан",
@@ -74,7 +87,7 @@ async def create_domain(
     )
 
 
-@router.put("/{domain_id}", response_model=ApiResponse[DomainResponseSchema])
+@router.put("/{domain_id}", operation_id="updateDomainDomainsDomainIdPut", response_model=ApiResponse[DomainResponseSchema])
 async def update_domain(
     domain_id: uuid.UUID,
     obj_in: DomainUpdateSchema,
@@ -82,18 +95,38 @@ async def update_domain(
     db: DBSession,
 ):
     """Обновление домена. Только для суперадмина."""
-    # ✅ Правило №31: СНАЧАЛА загружаем объект через базовый метод get
     db_obj = await crud_domain.get(db, id=domain_id)
     if not db_obj:
         raise HTTPException(status_code=404, detail="Домен не найден")
 
-    # ✅ ЗАТЕМ передаём его в update
+    # ✅ Собираем old_values ДО обновления
+    old_values: dict[str, Any] = {}
+    dump = obj_in.model_dump(exclude_unset=True)
+    for field in dump:
+        old_values[field] = getattr(db_obj, field, None)
+
     updated_obj = await crud_domain.update(
         db,
         db_obj=db_obj,
         obj_in=obj_in,
         user_is_superadmin=True,
     )
+
+    # ✅ АУДИТ обновления
+    await audit_service.log_data_update(
+        db,
+        tenant_id=current_session.tenant_id,
+        user_id=current_session.id,
+        entity_type="domain",
+        entity_id=updated_obj.id,
+        entity_name=updated_obj.name,
+        old_values=old_values,
+        new_values=dump,
+    )
+
+    await db.commit()
+    await db.refresh(updated_obj)
+
     return ApiResponse(
         success=True,
         message="Домен обновлён",
@@ -101,17 +134,24 @@ async def update_domain(
     )
 
 
-@router.delete("/{domain_id}", response_model=ApiResponse[DomainResponseSchema])
+@router.delete("/{domain_id}", operation_id="deleteDomainDomainsDomainIdDelete", response_model=ApiResponse[DomainResponseSchema])
 async def delete_domain(
     domain_id: uuid.UUID,
     current_session: SuperAdminUser,
     db: DBSession,
 ):
     """Удаление домена. Только для суперадмина."""
-    # ✅ Правило №31: Используем переопределённый метод remove (с защитой)
-    deleted_obj = await crud_domain.remove(db, id=domain_id)
-    if not deleted_obj:
-        raise HTTPException(status_code=404, detail="Домен не найден")
+    try:
+        # ✅ Всё делает сервис (загрузка, удаление, аудит)
+        deleted_obj = await domain_service.delete(
+            db,
+            domain_id=domain_id,
+            current_session=current_session,
+        )
+        await db.commit()
+    except ValueError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return ApiResponse(
         success=True,

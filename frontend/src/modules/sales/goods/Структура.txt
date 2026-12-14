@@ -1,0 +1,12 @@
+src/modules/sales/goods/
+├── GoodsPage.tsx               (Главный файл: логика запроса, стейты, вызов таблицы и карточек)
+├── GoodsHeader.tsx             (Тонкая обертка над DocumentHeader со своими фильтрами)
+├── schemas.ts                  (Zod-схема, типы формы и дефолтные значения)
+├── EditGoodModal.tsx           (Тонкая обертка над DocumentFormShell)
+├── GoodsCustomFields.tsx       (Кастомные поля формы: Название, Описание, Тип номенклатуры, Ед. изм.)
+├── goods.constants.ts          (Константы: COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── goods.utils.ts              (Утилиты: toStoredGoods, fromStoredGoods, locateRecord, типы)
+│
+└── components/                 (Папка с UI-компонентами)
+    ├── GoodsTable.tsx          (Тонкая обертка над DocumentTable)
+    └── GoodsCards.tsx          (Карточки — видны ТОЛЬКО на мобилке)

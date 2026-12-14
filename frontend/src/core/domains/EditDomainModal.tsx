@@ -1,65 +1,36 @@
-import { useEffect, useState } from "react";
-import { useForm, Controller } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+// frontend/src/core/domains/EditDomainModal.tsx
+import { useState } from "react";
+import { Controller } from "react-hook-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, CheckCircle2, PauseCircle, Check, X } from "lucide-react";
+import { CheckCircle2, PauseCircle, Loader2, Check, X } from "lucide-react";
+import { useMediaQuery } from "usehooks-ts";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { useToast } from "@/components/ui/use-toast";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
-import {
-  useCreateDomainDomainsPost,
-  useUpdateDomainDomainsDomainIdPut,
-} from "@/api/generated/domains/domains";
-// import type { DomainResponseSchema } from "@/api/generated/domains/domains";
+import { useCreateDomainDomainsPost, useUpdateDomainDomainsDomainIdPut } from "@/api/generated/domains/domains";
 import { useGetDoctypesDoctypesGet } from "@/api/generated/doctypes/doctypes";
-// import type { DoctypeResponseSchema } from "@/api/generated/doctypes/doctypes";
 import { EditDoctypeModal } from "@/core/doctypes/EditDoctypeModal";
+import { DoctypeResponseSchema, DomainResponseSchema } from "@/api/generated/coolERP.schemas";
+
+import { DocumentFormShell, type DocumentDialogSize } from "@/lib/document-form/DocumentFormShell";
+import { useDocumentSave } from "@/lib/document-form/useDocumentSave";
+
 import {
-  DoctypeResponseSchema,
-  DomainResponseSchema,
-} from "@/api/generated/coolERP.schemas";
+  domainFormSchema,
+  DOMAIN_CREATE_DEFAULTS,
+  type DomainFormData,
+} from "./schemas";
 
-// ✅ Правило №41: Zod-схема валидации
-const domainFormSchema = z.object({
-  name: z.string().min(1, "Название обязательно").max(128),
-  description: z.string().optional(),
-  prefix: z
-    .string()
-    .max(16, "Префикс не длиннее 16 символов")
-    .regex(/^[a-z0-9_]*$/, "Только латиница в нижнем регистре, цифры и _")
-    .optional()
-    .or(z.literal("")),
-  is_active: z.boolean().optional(),
-});
-type DomainFormData = z.infer<typeof domainFormSchema>;
-
-// ✅ Правило №20: константа дефолтов вне компонента
-const CREATE_DEFAULTS: DomainFormData = {
-  name: "",
-  description: "",
-  prefix: "",
-  is_active: true,
+const DOMAIN_DIALOG_SIZE: DocumentDialogSize = {
+  width: 720,
+  minWidth: 0,
+  minHeight: 0,
+  maxWidth: "92vw",
+  maxHeight: "90vh",
 };
 
 interface EditDomainModalProps {
@@ -67,6 +38,7 @@ interface EditDomainModalProps {
   onOpenChange: (open: boolean) => void;
   initialData: DomainResponseSchema | null;
   onSaved: (id: string, name?: string) => Promise<void>;
+  copyFromDomain?: DomainResponseSchema | null;
 }
 
 export const EditDomainModal = ({
@@ -74,53 +46,73 @@ export const EditDomainModal = ({
   onOpenChange,
   initialData,
   onSaved,
+  copyFromDomain = null,
 }: EditDomainModalProps) => {
-  const { toast } = useToast();
   const queryClient = useQueryClient();
-
-  const {
-    control,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<DomainFormData>({
-    resolver: zodResolver(domainFormSchema),
-    defaultValues: CREATE_DEFAULTS,
-  });
-
   const createMutation = useCreateDomainDomainsPost();
   const updateMutation = useUpdateDomainDomainsDomainIdPut();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  // ✅ Правило №37: синхронизация формы при открытии
-  useEffect(() => {
-    if (open) {
-      if (initialData) {
-        reset({
-          name: initialData.name,
-          description: initialData.description ?? "",
-          prefix: initialData.prefix ?? "",
-          is_active: initialData.is_active,
-        });
-      } else {
-        reset(CREATE_DEFAULTS);
-      }
-    }
-  }, [open, initialData, reset]);
+  const isCopy = copyFromDomain !== null && initialData === null;
+  const sourceDomain = copyFromDomain ?? initialData ?? null;
+
+  const docForm = useDocumentSave<
+    DomainFormData,
+    DomainResponseSchema,
+    Parameters<typeof createMutation.mutateAsync>[0]["data"],
+    Parameters<typeof updateMutation.mutateAsync>[0]["data"]
+  >({
+    entityLabel: "домен",
+    formSchema: domainFormSchema,          // ✅ без as any
+    createDefaults: DOMAIN_CREATE_DEFAULTS, // ✅ без as any
+    initialData,
+    copySource: copyFromDomain,
+    readOnly: false,
+    open,
+    onOpenChange,
+    onSaved,
+    queryKey: ["domains"],
+    formId: "domain-form",
+    createStatusEnum: {},
+    buildCopyTitle: (source) => `${source.name} (копия)`,
+    buildEditDefaults: (source, isCopyMode, defaults) => ({
+      ...defaults,
+      name: isCopyMode ? `${source.name} (копия)` : source.name,
+      description: source.description ?? "",
+      prefix: isCopyMode ? "" : (source.prefix ?? ""),
+      is_active: source.is_active,
+    }),
+    buildCreatePayload: (formData) => ({
+      name: formData.name,
+      description: formData.description || null,
+      prefix: formData.prefix || null,
+      is_active: formData.is_active ?? true,
+    }),
+    buildUpdatePayload: (formData) => ({
+      name: formData.name,
+      description: formData.description || null,
+      prefix: formData.prefix || null,
+      is_active: formData.is_active ?? true,
+    }),
+    callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
+    callUpdate: (id, payload) => updateMutation.mutateAsync({ domainId: id, data: payload }),
+    getEntityId: (entity) => entity.id,
+    getEntityName: (entity) => entity.name,
+    getEntityVersion: () => 0,
+  });
 
   // ================================================================
-  // ВКЛАДКА «ТИПЫ ДОКУМЕНТОВ»: серверная загрузка по domain_id
+  // ВКЛАДКА «ТИПЫ ДОКУМЕНТОВ»
   // ================================================================
   const { data: doctypesData, isLoading: isDoctypesLoading } =
     useGetDoctypesDoctypesGet(
-      { domain_id: initialData?.id, skip: 0, limit: 1000 },
-      { query: { enabled: open && !!initialData?.id } },
+      { domain_id: sourceDomain?.id, skip: 0, limit: 1000 },
+      { query: { enabled: open && !!sourceDomain?.id } },
     );
 
   const doctypes: DoctypeResponseSchema[] = doctypesData?.data?.items ?? [];
 
-  // Состояние вложенной модалки редактирования типа документа
-  const [editingDoctype, setEditingDoctype] =
-    useState<DoctypeResponseSchema | null>(null);
+  const [editingDoctype, setEditingDoctype] = useState<DoctypeResponseSchema | null>(null);
   const [isDoctypeModalOpen, setIsDoctypeModalOpen] = useState(false);
 
   const openDoctypeEdit = (item: DoctypeResponseSchema) => {
@@ -128,323 +120,260 @@ export const EditDomainModal = ({
     setIsDoctypeModalOpen(true);
   };
 
-  // ✅ После сохранения типа документа: инвалидация + подсветка не нужны,
-  // достаточно обновить список вкладки
   const handleDoctypeSaved = async () => {
     await queryClient.invalidateQueries({ queryKey: ["doctypes"] });
   };
 
-  // ================================================================
-  // СОХРАНЕНИЕ ДОМЕНА (Правило №24: invalidate → close → reset → onSaved)
-  // ================================================================
-  const onSubmit = async (formData: DomainFormData) => {
-    try {
-      const payload = {
-        name: formData.name,
-        description: formData.description || null,
-        prefix: formData.prefix || null,
-        is_active: formData.is_active ?? true,
-      };
-
-      let savedId: string;
-      let savedName: string;
-
-      if (initialData) {
-        const res = await updateMutation.mutateAsync({
-          domainId: initialData.id,
-          data: payload,
-        });
-        savedId = res.data ? res.data.id : "";
-        savedName = res.data ? res.data.name : "";
-      } else {
-        const res = await createMutation.mutateAsync({ data: payload });
-        savedId = res.data ? res.data.id : "";
-        savedName = res.data ? res.data.name : "";
-      }
-
-      // 1. Инвалидация ДО закрытия
-      await queryClient.invalidateQueries({ queryKey: ["domains"] });
-      // 2. Закрытие
-      onOpenChange(false);
-      // 3. Сброс формы
-      reset(CREATE_DEFAULTS);
-      // 4. Callback родителя
-      await onSaved(savedId, savedName);
-    } catch (error: unknown) {
-      // ✅ Правило №36: безопасная обработка ошибок
-      const err = error as { response?: { data?: { detail?: string } } };
-      toast({
-        variant: "destructive",
-        title: "Ошибка сохранения",
-        description:
-          err?.response?.data?.detail || "Не удалось сохранить домен",
-      });
-    }
-  };
-
-  const handleOpenChange = (newOpen: boolean) => {
-    if (!newOpen) {
-      reset(CREATE_DEFAULTS); // ✅ Правило №20
-    }
-    onOpenChange(newOpen);
-  };
-
   return (
     <>
-      <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent
-          // className="max-w-3xl max-h-[90vh] overflow-y-auto"
-          className="max-h-[90vh] items-start pt-8"
-          style={{
-            width: "900px",
-            maxWidth: "900px",
-            minHeight: "600px",
-            height: "auto",
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {initialData
-                ? `Редактирование домена: ${initialData.name}`
-                : "Создание домена"}
-            </DialogTitle>
-          </DialogHeader>
+      <DocumentFormShell
+        docForm={docForm}
+        open={open}
+        dialogSize={DOMAIN_DIALOG_SIZE}
+        titleCreate={isCopy ? `Копирование домена: ${sourceDomain?.name}` : "Новый домен"}
+        titleEdit={`Редактировать домен: ${initialData?.name ?? ""}`}
+        titleView="Просмотр домена (только чтение)"
+        visibility={{ hideDocStatus: true, hideTags: true, hideDocNumber: true, hideDocDate: true }}
+      >
+        <Tabs defaultValue="main" className="w-full">
+          <TabsList className="grid w-full grid-cols-2 h-auto gap-1 p-1">
+            <TabsTrigger
+              value="main"
+              className="relative text-xs sm:text-sm px-1 sm:px-3 py-2 h-full whitespace-normal leading-tight"
+            >
+              Основное
+            </TabsTrigger>
+            <TabsTrigger
+              value="doctypes"
+              disabled={!sourceDomain}
+              className="relative text-xs sm:text-sm px-1 sm:px-3 py-2 h-full whitespace-normal leading-tight"
+            >
+              Типы документов ({sourceDomain ? doctypes.length : 0})
+            </TabsTrigger>
+          </TabsList>
 
-          <Tabs defaultValue="main">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="main">Основное</TabsTrigger>
-              <TabsTrigger value="doctypes" disabled={!initialData}>
-                Типы документов ({initialData ? doctypes.length : 0})
-              </TabsTrigger>
-            </TabsList>
+          {/* ВКЛАДКА 1: ОСНОВНОЕ */}
+          <TabsContent value="main" className="space-y-4 mt-4 min-h-[330px]">
+            <div className="space-y-2">
+              <Label htmlFor="domain-name">
+                Название <span className="text-destructive">*</span>
+              </Label>
+              <Controller
+                name="name"
+                control={docForm.control}
+                render={({ field }) => (
+                  <Input id="domain-name" {...field} placeholder="Например: Бизнес-партнёры" />
+                )}
+              />
+              {docForm.errors.name && (
+                <p className="text-xs text-destructive">{docForm.errors.name.message}</p>
+              )}
+            </div>
 
-            {/* ═══════════════ ВКЛАДКА 1: ОСНОВНОЕ ═══════════════ */}
-            <TabsContent value="main" className="space-y-4 pt-4">
-              <form
-                onSubmit={handleSubmit(onSubmit)}
-                className="space-y-4"
-                id="domain-form"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="domain-name">
-                    Название <span className="text-destructive">*</span>
-                  </Label>
-                  <Controller
-                    name="name"
-                    control={control}
-                    render={({ field }) => (
-                      <Input
-                        id="domain-name"
-                        {...field}
-                        placeholder="Например: Бизнес-партнёры"
-                      />
-                    )}
+            <div className="space-y-2">
+              <Label htmlFor="domain-prefix">Префикс</Label>
+              <Controller
+                name="prefix"
+                control={docForm.control}
+                render={({ field }) => (
+                  <Input
+                    id="domain-prefix"
+                    {...field}
+                    value={field.value ?? ""}
+                    placeholder="Например: bp"
                   />
-                  {errors.name && (
-                    <p className="text-xs text-destructive">
-                      {errors.name.message}
-                    </p>
-                  )}
-                </div>
+                )}
+              />
+              {docForm.errors.prefix && (
+                <p className="text-xs text-destructive">{docForm.errors.prefix.message}</p>
+              )}
+            </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="domain-prefix">Префикс</Label>
-                  <Controller
-                    name="prefix"
-                    control={control}
-                    render={({ field }) => (
-                      <Input
-                        id="domain-prefix"
-                        {...field}
-                        value={field.value ?? ""}
-                        placeholder="Например: bp"
-                      />
-                    )}
+            <div className="space-y-2">
+              <Label htmlFor="domain-description">Описание</Label>
+              <Controller
+                name="description"
+                control={docForm.control}
+                render={({ field }) => (
+                  <Input
+                    id="domain-description"
+                    {...field}
+                    value={field.value ?? ""}
+                    placeholder="Описание домена"
                   />
-                  {errors.prefix && (
-                    <p className="text-xs text-destructive">
-                      {errors.prefix.message}
-                    </p>
-                  )}
-                </div>
+                )}
+              />
+            </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="domain-description">Описание</Label>
-                  <Controller
-                    name="description"
-                    control={control}
-                    render={({ field }) => (
-                      <Input
-                        id="domain-description"
-                        {...field}
-                        value={field.value ?? ""}
-                        placeholder="Описание домена"
-                      />
-                    )}
-                  />
-                  {errors.description && (
-                    <p className="text-xs text-destructive">
-                      {errors.description.message}
-                    </p>
-                  )}
-                </div>
+            <div className="flex items-center gap-3">
+              <Controller
+                name="is_active"
+                control={docForm.control}
+                render={({ field }) => (
+                  <>
+                    <Switch
+                      id="domain-is-active"
+                      checked={field.value ?? true}
+                      onCheckedChange={field.onChange}
+                    />
+                    <Label
+                      htmlFor="domain-is-active"
+                      className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value
+                          ? "text-green-600 dark:text-green-400"
+                          : "text-red-500 dark:text-red-400"
+                        }`}
+                    >
+                      {field.value ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4" /> Активен
+                        </>
+                      ) : (
+                        <>
+                          <PauseCircle className="h-4 w-4" /> Приостановлен
+                        </>
+                      )}
+                    </Label>
+                  </>
+                )}
+              />
+            </div>
+          </TabsContent>
 
-                {/* ✅ Правило №34: Switch с визуальной обратной связью */}
-                <div className="flex items-center gap-3">
-                  <Controller
-                    name="is_active"
-                    control={control}
-                    render={({ field }) => (
-                      <>
-                        <Switch
-                          id="domain-is-active"
-                          checked={field.value ?? true}
-                          onCheckedChange={field.onChange}
-                        />
-                        <Label
-                          htmlFor="domain-is-active"
-                          className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${
-                            field.value
-                              ? "text-green-600 dark:text-green-400"
-                              : "text-red-500 dark:text-red-400"
-                          }`}
-                        >
-                          {field.value ? (
-                            <>
-                              <CheckCircle2 className="h-4 w-4" />
-                              Активен
-                            </>
-                          ) : (
-                            <>
-                              <PauseCircle className="h-4 w-4" />
-                              Приостановлен
-                            </>
-                          )}
-                        </Label>
-                      </>
-                    )}
-                  />
-                </div>
-              </form>
-            </TabsContent>
-
-            {/* ═══════════════ ВКЛАДКА 2: ТИПЫ ДОКУМЕНТОВ ═══════════════ */}
-            <TabsContent value="doctypes" className="pt-4">
-              {isDoctypesLoading ? (
-                // ✅ Правило №38: спиннер вместо пустой таблицы
-                <div className="flex items-center justify-center h-40">
-                  <Loader2 className="h-6 w-6 animate-spin" />
-                </div>
-              ) : (
+          {/* ВКЛАДКА 2: ТИПЫ ДОКУМЕНТОВ */}
+          <TabsContent value="doctypes" className="pt-4 min-h-[330px]">
+            {isDoctypesLoading ? (
+              <div className="flex items-center justify-center h-40">
+                <Loader2 className="h-6 w-6 animate-spin" />
+              </div>
+            ) : doctypes.length === 0 ? (
+              <div className="py-8 text-center text-muted-foreground">
+                В домене нет типов документов
+              </div>
+            ) : isMobile ? (
+              /* МОБИЛЬНАЯ ВЕРСИЯ: Карточки */
+              <div className="space-y-3">
+                {doctypes.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-card border rounded-lg p-3 flex flex-col gap-2 shadow-sm"
+                  >
+                    <div className="flex justify-between items-start border-b pb-2">
+                      <button
+                        type="button"
+                        onClick={() => openDoctypeEdit(item)}
+                        className="text-left text-link hover:underline font-medium truncate"
+                      >
+                        {item.doctype_name}
+                      </button>
+                      <span className="text-xs text-muted-foreground font-mono">
+                        {item.doctype}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        Активен:{" "}
+                        {item.is_active ? (
+                          <Check className="h-4 w-4 text-green-600" />
+                        ) : (
+                          <X className="h-4 w-4 text-red-500" />
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        Разреш. теги:{" "}
+                        {item.apply_or_tags ? (
+                          <Check className="h-4 w-4 text-green-600" />
+                        ) : (
+                          <X className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        Обяз. теги:{" "}
+                        {item.apply_and_tags ? (
+                          <Check className="h-4 w-4 text-green-600" />
+                        ) : (
+                          <X className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        Организаций:{" "}
+                        <span className="font-medium text-foreground">
+                          {item.tenant_ids?.length ?? 0}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              /* ДЕСКТОПНАЯ ВЕРСИЯ: Таблица */
+              <div className="overflow-x-auto">
                 <Table className="table-fixed w-full">
                   <TableHeader className="sticky top-0 bg-background z-10 shadow-sm">
                     <TableRow className="h-10 hover:bg-transparent">
-                      <TableHead style={{ width: 160 }}>Код</TableHead>
-                      <TableHead style={{ width: 200 }}>Название</TableHead>
-                      <TableHead style={{ width: 90 }}>Активен</TableHead>
-                      <TableHead style={{ width: 110 }}>Разреш. теги</TableHead>
-                      <TableHead style={{ width: 110 }}>Обяз. теги</TableHead>
-                      <TableHead style={{ width: 120 }}>Организации</TableHead>
+                      <TableHead>Код</TableHead>
+                      <TableHead>Название</TableHead>
+                      <TableHead className="text-center">Активен</TableHead>
+                      <TableHead className="text-center">Разреш. теги</TableHead>
+                      <TableHead className="text-center">Обяз. теги</TableHead>
+                      <TableHead className="text-center">Организации</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {doctypes.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={6}
-                          className="py-6 text-center text-muted-foreground"
-                        >
-                          В домене нет типов документов
+                    {doctypes.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell className="py-1 align-top overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => openDoctypeEdit(item)}
+                            className="text-left text-blue-600 hover:text-blue-800 hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 rounded-sm transition-colors"
+                            title={item.doctype}
+                          >
+                            {item.doctype}
+                          </button>
+                        </TableCell>
+                        <TableCell className="py-1 align-top overflow-hidden">
+                          <div title={item.doctype_name} className="block w-full truncate">
+                            {item.doctype_name}
+                          </div>
+                        </TableCell>
+                        <TableCell className="py-1 align-top text-center">
+                          {item.is_active ? (
+                            <Check className="h-4 w-4 text-green-600 mx-auto" />
+                          ) : (
+                            <X className="h-4 w-4 text-red-500 mx-auto" />
+                          )}
+                        </TableCell>
+                        <TableCell className="py-1 align-top text-center">
+                          {item.apply_or_tags ? (
+                            <Check className="h-4 w-4 text-green-600 mx-auto" />
+                          ) : (
+                            <X className="h-4 w-4 text-muted-foreground mx-auto" />
+                          )}
+                        </TableCell>
+                        <TableCell className="py-1 align-top text-center">
+                          {item.apply_and_tags ? (
+                            <Check className="h-4 w-4 text-green-600 mx-auto" />
+                          ) : (
+                            <X className="h-4 w-4 text-muted-foreground mx-auto" />
+                          )}
+                        </TableCell>
+                        <TableCell className="py-1 align-top text-center">
+                          {item.tenant_ids?.length ?? 0}
                         </TableCell>
                       </TableRow>
-                    ) : (
-                      doctypes.map((item) => (
-                        <TableRow key={item.id}>
-                          {/* ✅ Код — ссылка, открывает EditDoctypeModal */}
-                          <TableCell className="py-1 align-top overflow-hidden">
-                            <button
-                              type="button"
-                              onClick={() => openDoctypeEdit(item)}
-                              className="text-left text-blue-600 hover:text-blue-800 hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 rounded-sm transition-colors"
-                              title={item.doctype}
-                            >
-                              {item.doctype}
-                            </button>
-                          </TableCell>
-                          <TableCell className="py-1 align-top overflow-hidden">
-                            <div
-                              title={item.doctype_name}
-                              className="block w-full truncate"
-                            >
-                              {item.doctype_name}
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-1 align-top">
-                            {item.is_active ? (
-                              <Check className="h-4 w-4 text-green-600" />
-                            ) : (
-                              <X className="h-4 w-4 text-red-500" />
-                            )}
-                          </TableCell>
-                          <TableCell className="py-1 align-top">
-                            {item.apply_or_tags ? (
-                              <Check className="h-4 w-4 text-green-600" />
-                            ) : (
-                              <X className="h-4 w-4 text-muted-foreground" />
-                            )}
-                          </TableCell>
-                          <TableCell className="py-1 align-top">
-                            {item.apply_and_tags ? (
-                              <Check className="h-4 w-4 text-green-600" />
-                            ) : (
-                              <X className="h-4 w-4 text-muted-foreground" />
-                            )}
-                          </TableCell>
-                          <TableCell className="py-1 align-top">
-                            {item.tenant_ids?.length ?? 0}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
+                    ))}
                   </TableBody>
                 </Table>
-              )}
-              <p className="text-xs text-muted-foreground mt-2">
-                Добавление и удаление типов документов выполняется на странице
-                «Типы документов». Здесь — только просмотр и редактирование.
-              </p>
-            </TabsContent>
-          </Tabs>
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground mt-2">
+              Добавление и удаление типов документов выполняется на странице
+              «Типы документов». Здесь — только просмотр и редактирование.
+            </p>
+          </TabsContent>
+        </Tabs>
+      </DocumentFormShell>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleOpenChange(false)}
-            >
-              Отмена
-            </Button>
-            <Button
-              type="submit"
-              form="domain-form"
-              disabled={
-                isSubmitting ||
-                createMutation.isPending ||
-                updateMutation.isPending
-              }
-            >
-              {(isSubmitting ||
-                createMutation.isPending ||
-                updateMutation.isPending) && (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              )}
-              {initialData ? "Сохранить" : "Создать"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ✅ Вложенная модалка типа документа — рендерится рядом, не внутри Dialog */}
       <EditDoctypeModal
         open={isDoctypeModalOpen}
         onOpenChange={setIsDoctypeModalOpen}

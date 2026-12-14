@@ -1,0 +1,117 @@
+frontend/src/
+│
+├── api/                       (Сгенерированные клиенты Orval и схемы)
+│   ├── custom-instance.ts     (Настройка Axios для Orval)
+│   ├── queryClient.ts         (✅ Вынесенный QueryClient (рекомендуется))
+│   └── generated/             (Автогенерируемый код: хуки, типы, fetch-функции)
+│       ├── coolERP.schemas.ts
+│       ├── authentication/
+│       ├── inventory-warehouses/
+│       ├── notes/
+│       ├── users/
+│       └── ...
+│
+├── components/                (Глобальные переиспользуемые компоненты)
+│   │
+│   ├── layout/                (Каркас приложения)
+│   │   ├── AppLayout.tsx      (Шапка, сайдбар, футер, проверка авторизации)
+│   │   ├── Sidebar.tsx        (Левое меню)
+│   │   └── TopNav.tsx         (Верхнее меню)
+│   │
+│   ├── theme/                 (Управление темами)
+│   │   ├── ThemeToggle.tsx    (Кнопка переключения тем)
+│   │   └── theme-context.ts   (Каталог доступных палитр)
+│   │
+│   ├── hooks/                 (UI-хуки для таблиц)
+│   │   ├── useResizableColumns.ts (Ресайз колонок)
+│   │   └── useTableSortFilter.ts  (Клиентская сортировка)
+│   │
+│   └── ui/                    (Базовые компоненты дизайн-системы (shadcn/ui))
+│       ├── alert.tsx, alert-dialog.tsx, badge.tsx, button.tsx, calendar.tsx, 
+│       ├── card.tsx, checkbox.tsx, command.tsx, dialog.tsx, drawer.tsx, 
+│       ├── dropdown-menu.tsx, form.tsx, input.tsx, label.tsx, popover.tsx, 
+│       ├── select.tsx, sheet.tsx, table.tsx, tabs.tsx, textarea.tsx, toast.tsx, 
+│       └── toaster.tsx, use-toast.ts ...
+│       ⚠️ (удалить: select_bak_260907.tsx, tabs copy.tsx)
+│
+├── core/                      (Ядро: доменные модули (документы, админка))
+│   │
+│   ├── notes/                 (Модуль «Заметки» — эталон для копирования)
+│   │   ├── components/
+│   │   │   ├── NotesTable.tsx (Таблица)
+│   │   │   └── NotesCards.tsx (Карточки для мобилки)
+│   │   ├── EditNoteModalLite.tsx (Модалка)
+│   │   ├── NoteCustomFields.tsx  (Поля формы)
+│   │   ├── NotesHeader.tsx       (Шапка с фильтрами)
+│   │   ├── NotesPage.tsx         (Главная логика)
+│   │   ├── notes.constants.ts    (Колонки, конфигурация)
+│   │   ├── notes.utils.ts        (Утилиты сериализации)
+│   │   └── schemas.ts            (Zod-схемы)
+│   │
+│   ├── auth/                  (Логин, Регистрация, ProtectedRoute)
+│   ├── users/                 (Профиль, Управление пользователями)
+│   ├── tenants/               (Управление организациями)
+│   ├── sections/              (Разделы)
+│   ├── tags/                  (Теги)
+│   ├── roles/                 (Роли)
+│   ├── audit/                 (Аудит)
+│   ├── pages/                 (Дашборд, Админка, Супер-админка)
+│   └── PublicHomePage.tsx     (Публичная главная)
+│
+├── lib/                       (Фундаментальная логика, движки)
+│   │
+│   ├── document-form/         (Движок для форм документов)
+│   │   ├── DocumentFormShell.tsx (Каркас модалки)
+│   │   ├── useDocumentSave.ts    (Хук сохранения)
+│   │   ├── documentFormTypes.ts  (Типы)
+│   │   ├── documentFormHelpers.ts (Утилиты)
+│   │   └── handleDocumentLockError.ts (Обработчик 403/423)
+│   │
+│   ├── form-blocks/           (UI-кирпичики для форм)
+│   │   ├── FieldBlock.tsx, FieldsGrid.tsx, FormTabs.tsx, FormSection.tsx
+│   │   └── ReadOnlyField.tsx, ReadOnlyGroup.tsx, TableSection.tsx
+│   │
+│   ├── reusable/              (Переиспользуемые сложные UI)
+│   │   ├── DocumentHeader.tsx (Шапка)
+│   │   ├── DocumentTable.tsx  (Таблица)
+│   │   ├── ColumnHeaderMenu.tsx (Меню фильтров)
+│   │   ├── Pagination.tsx     (Пагинация)
+│   │   ├── ReferenceSelect.tsx (Селект из справочника)
+│   │   └── ...
+│   │
+│   ├── ui-preferences/        (Настройки UI: темы, таблицы)
+│   │   ├── UiPreferencesProvider.tsx (Синхронизация с БД)
+│   │   ├── useTablePreferences.ts    (Сохранение страниц/сортировки)
+│   │   ├── useThemePreference.ts     (Хук тем)
+│   │   ├── browserAppearance.ts      (DOM и Cookie)
+│   │   └── ...
+│   │
+│   ├── menuConfig.ts          (Конфигурация бокового меню)
+│   ├── queryClient.ts         (✅ NEW: Вынесенный QueryClient)
+│   └── utils.ts               (Главный `cn` и другие хелперы)
+│
+├── modules/                   (Крупные бизнес-модули)
+│   │
+│   ├── inventory/
+│   │   └── warehouses/        (Модуль «Склады», аналогичен Notes)
+│   │       ├── components/
+│   │       ├── WarehousesPage.tsx
+│   │       ├── WarehousesHeader.tsx
+│   │       ├── EditWarehouseModal.tsx
+│   │       ├── WarehouseCustomFields.tsx
+│   │       ├── warehouses.constants.ts
+│   │       ├── warehouses.utils.ts
+│   │       └── schemas.ts
+│   │
+│   ├── sales/
+│   │   ├── goods/             (Товары)
+│   │   ├── item_types/        (Типы номенклатуры)
+│   │   ├── orders/            (Заказы)
+│   │   └── regions/           (Регионы)
+│   │
+│   └── business_partners/
+│       └── CompaniesPage.tsx  (Компании)
+│
+├── App.tsx                    (Роутинг, обертка приложения)
+├── index.css                  (Tailwind, темы, глобальные стили)
+└── main.tsx                   (Точка входа React)

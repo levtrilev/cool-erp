@@ -1,0 +1,12 @@
+frontend/src/core/tenants/
+├── AdminTenantsPage.tsx       (Главный файл, логика, стейты, вызовы)
+├── TenantsHeader.tsx          (Шапка: поиск + фильтр по статусу)
+├── schemas.ts                 (Zod-схема, типы, дефолты, TENANT_STATUS_LABELS)
+├── EditTenantModal.tsx        (Универсальная модалка через DocumentFormShell)
+├── TenantCustomFields.tsx     (Поля формы: name, description, active)
+├── tenants.constants.ts       (COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── tenants.utils.ts           (toStored, fromStored, locateRecord, типы)
+│
+└── components/
+    ├── TenantsTable.tsx       (Десктопная таблица через DocumentTable)
+    └── TenantsCards.tsx       (Мобильные карточки)

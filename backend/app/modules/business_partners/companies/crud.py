@@ -1,15 +1,18 @@
 """CRUD для компаний с блокировками (Правило №40) и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any # pyright: ignore[reportUnusedImport]
+from typing import Any, cast as typing_cast
+
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
-from typing import cast as typing_cast
 
+from app.core.access.schemas import AccessResult, UserProtocol
 from app.core.access.service import AccessService, DocumentProtocol
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
+from app.core.schemas import SortOrder
 from app.modules.business_partners.companies.exceptions import (
     CompanyEditingLockedError,
     CompanyNotFoundError,
@@ -19,13 +22,11 @@ from app.modules.business_partners.companies.exceptions import (
 from app.modules.business_partners.companies.models import BpCompanyModel
 from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
+    BpCompanySortField,
     BpCompanyUpdateSchema,
 )
-from app.core.access.schemas import AccessResult, UserProtocol
-
-# ✅ Избегаем циклического импорта — UserModel нужен только для типизации
-# if TYPE_CHECKING:
-#     from app.core.users.models import UserModel
+from app.core.sections.models import SectionModel
+from app.modules.business_partners.regions_replica.models import BpSalesRegionsReplicaModel
 
 
 class CRUDCompany(
@@ -71,6 +72,14 @@ class CRUDCompany(
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
+        sort_by: BpCompanySortField | None = None,
+        sort_order: SortOrder = SortOrder.ASC,
+        filter_section_id: uuid.UUID | None = None,
+        filter_region_id: uuid.UUID | None = None,
+        filter_is_customer: bool | None = None,
+        filter_is_supplier: bool | None = None,
+        filter_updated_from: datetime  | None = None,
+        filter_updated_to: datetime  | None = None,
     ) -> tuple[list[BpCompanyModel], int]:
         """
         Список компаний с контролем доступа через AccessService.
@@ -96,6 +105,25 @@ class CRUDCompany(
             .where(base_where, access_filter)
         )
 
+        # ✅ JOIN с sections (если фильтр или сортировка по разделу)
+        need_sections_join = (
+            filter_section_id is not None
+            or sort_by == BpCompanySortField.SECTION_NAME
+        )
+        if need_sections_join:
+            stmt = stmt.outerjoin(SectionModel, model.section_id == SectionModel.id)
+            count_stmt = count_stmt.outerjoin(SectionModel, model.section_id == SectionModel.id)
+
+        # ✅ JOIN с репликой регионов (если фильтр или сортировка по региону)
+        region_alias = aliased(BpSalesRegionsReplicaModel)
+        need_regions_join = (
+            filter_region_id is not None
+            or sort_by == BpCompanySortField.REGION_NAME
+        )
+        if need_regions_join:
+            stmt = stmt.outerjoin(region_alias, model.region_id == region_alias.region_id)
+            count_stmt = count_stmt.outerjoin(region_alias, model.region_id == region_alias.region_id)
+
         # Поиск по тексту (применяется поверх фильтра доступа)
         if search:
             pattern: str = f"%{search}%"
@@ -107,8 +135,62 @@ class CRUDCompany(
             stmt = stmt.where(search_cond)
             count_stmt = count_stmt.where(search_cond)
 
+        # ✅ Фильтры по колонкам и шапке
+        if filter_section_id is not None:
+            cond = SectionModel.id == filter_section_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_region_id is not None:
+            cond = region_alias.region_id == filter_region_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_is_customer is not None:
+            cond = model.is_customer == filter_is_customer
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_is_supplier is not None:
+            cond = model.is_supplier == filter_is_supplier
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ✅ Приходит уже в UTC с фронтенда — сравниваем напрямую
+        if filter_updated_from is not None:
+            cond = model.updated_at >= filter_updated_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_updated_to is not None:
+            cond = model.updated_at <= filter_updated_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
-        stmt = stmt.order_by(model.name.asc()).offset(skip).limit(limit)
+
+        # ✅ Сортировка
+        ascending = sort_order == SortOrder.ASC
+        if sort_by == BpCompanySortField.NAME:
+            stmt = stmt.order_by(model.name.asc() if ascending else model.name.desc())
+        elif sort_by == BpCompanySortField.INN:
+            stmt = stmt.order_by(model.inn.asc().nullslast() if ascending else model.inn.desc().nullslast())
+        elif sort_by == BpCompanySortField.SECTION_NAME:
+            stmt = stmt.order_by(SectionModel.name.asc() if ascending else SectionModel.name.desc())
+        elif sort_by == BpCompanySortField.REGION_NAME:
+            stmt = stmt.order_by(region_alias.name.asc().nullslast() if ascending else region_alias.name.desc().nullslast())
+        elif sort_by == BpCompanySortField.IS_CUSTOMER:
+            stmt = stmt.order_by(model.is_customer.asc().nullslast() if ascending else model.is_customer.desc().nullslast())
+        elif sort_by == BpCompanySortField.IS_SUPPLIER:
+            stmt = stmt.order_by(model.is_supplier.asc().nullslast() if ascending else model.is_supplier.desc().nullslast())
+        elif sort_by == BpCompanySortField.PHONE:
+            stmt = stmt.order_by(model.phone.asc().nullslast() if ascending else model.phone.desc().nullslast())
+        elif sort_by == BpCompanySortField.UPDATED_AT:
+            stmt = stmt.order_by(model.updated_at.asc().nullslast() if ascending else model.updated_at.desc().nullslast())
+        else:
+            stmt = stmt.order_by(model.name.asc()) # Дефолтная сортировка
+
+        stmt = stmt.offset(skip).limit(limit)
         items: list[BpCompanyModel] = list(
             (await db.execute(stmt)).scalars().all()
         )
@@ -200,6 +282,7 @@ class CRUDCompany(
             or_(
                 model.editing_by_user_id.is_(None),   # свободно
                 model.editing_since < cutoff,          # истекло
+                model.editing_by_user_id == user_id,   # ✅ ТЫ САМ ДЕРЖИШЬ БЛОКИРОВКУ
             ),
         ]
         if not is_superadmin:

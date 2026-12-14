@@ -1,7 +1,7 @@
 """Pydantic-схемы для компаний (Правило №21)."""
 import uuid
 from datetime import date, datetime
-
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -113,3 +113,14 @@ class BpCompanyResponseSchema(BaseModel):
     updated_by_user_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
     deleted_by_user_id: uuid.UUID | None = None
+
+class BpCompanySortField(str, Enum):
+    """Whitelist колонок для сортировки."""
+    NAME = "name"
+    INN = "inn"
+    SECTION_NAME = "section_name"
+    REGION_NAME = "region_name"
+    IS_CUSTOMER = "is_customer"
+    IS_SUPPLIER = "is_supplier"
+    PHONE = "phone"
+    UPDATED_AT = "updated_at"

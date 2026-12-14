@@ -91,3 +91,8 @@ class SalesGoodsSortField(str, Enum):
     item_name = "name"
     item_type_name = "item_type_name"
     updated_at = "updated_at"
+    doc_status = "doc_status"
+    author_name = "author_name"     
+    description = "description" 
+    doc_number = "doc_number"       
+    doc_date = "doc_date"          

@@ -1,0 +1,13 @@
+E:\ClaudeCode\projects\cool-erp\frontend\src\lib\document-form\
+├── DocumentFormShell.tsx        (Главный UI-каркас модалки: рендерит форму, поля документа, шапку, футер, драг, ресайз)
+├── useDocumentSave.ts           (Хук: управляет react-hook-form, Zod, мутациями, сборкой payload и сохранением)
+├── useDocumentModal.ts          (Хук: управляет открытием/закрытием модалки, захватом и снятием блокировки, режимом readOnly)
+├── useReleaseLockOnUnload.ts    (Хук: снимает блокировку при закрытии вкладки или F5 через beforeunload)
+├── documentFormTypes.ts         (Типы: DocumentBaseFormValues, DocumentFormState, UseDocumentSaveConfig, DocumentFieldVisibility)
+├── documentFormHelpers.ts       (Утилиты: parseTags, joinTags, mapEnumByValue, DOC_STATUS_LABELS, tagsArraySchema)
+│
+└── handleDocumentError.ts       (Централизованная обработка ошибок документа: 403, 423, 409 и другие)
+
+# ❌ ФАЙЛЫ НА УДАЛЕНИЕ (бэкапы, не используются в проекте):
+# ├── DocumentFormShell copy.tsx
+# └── DocumentFormShell copy 2.tsx

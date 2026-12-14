@@ -1,8 +1,8 @@
-// frontend/src/core/RegisterModal.tsx
+// frontend/src/core/users/RegisterModal.tsx
+
 import { useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import {
   Dialog,
   DialogContent,
@@ -14,25 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle, Shield, Users } from "lucide-react"; // , CheckCircle
+import { AlertCircle, Shield, Users } from "lucide-react";
 
-// ⚠️ Проверьте точное имя хука после npm run gen!
 import { usePublicRegisterUsersPublicRegisterPost } from "@/api/generated/users/users";
-
-const registerSchema = z
-  .object({
-    tenant_name: z.string().min(2, "Название организации должно содержать минимум 2 символа"),
-    name: z.string().min(2, "Имя должно содержать минимум 2 символа"),
-    email: z.string().email("Некорректный email"),
-    password: z.string().min(8, "Пароль должен содержать минимум 8 символов"),
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Пароли не совпадают",
-    path: ["confirmPassword"],
-  });
-
-type RegisterFormData = z.infer<typeof registerSchema>;
+import { registerSchema, type RegisterFormData } from "./schemas";
 
 interface RegisterModalProps {
   open: boolean;
@@ -43,8 +28,7 @@ interface RegisterModalProps {
 export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterModalProps) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false); // Флаг для отображения иконки
-//   const [tenantName, setTenantName] = useState(""); // Название организации для сообщения
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const registerMutation = usePublicRegisterUsersPublicRegisterPost();
 
@@ -73,11 +57,8 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
       },
       {
         onSuccess: (response) => {
-          // ✅ Сохраняем данные для отображения
           setIsAdmin(response.is_admin);
-        //   setTenantName(response.tenant_name);
-          
-          // ✅ Формируем сообщение
+
           if (response.is_new_tenant) {
             setSuccessMessage(
               `Добавлена новая организация "${response.tenant_name}". Вы зарегистрированы как АДМИНИСТРАТОР.`
@@ -88,7 +69,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
             );
           }
           reset();
-          // ✅ НЕ закрываем диалог — пользователь сам нажмёт кнопку
         },
         onError: (error: unknown) => {
           let message = "Ошибка регистрации";
@@ -117,10 +97,8 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
           </DialogDescription>
         </DialogHeader>
 
-        {/* ✅ УСЛОВНЫЙ РЕНДЕРИНГ: если есть успех — показываем только сообщение */}
         {successMessage ? (
           <div className="space-y-6 py-4">
-            {/* Большая иконка в зависимости от роли */}
             <div className="flex justify-center">
               {isAdmin ? (
                 <div className="rounded-full bg-purple-100 p-4">
@@ -133,7 +111,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               )}
             </div>
 
-            {/* Сообщение */}
             <div className="text-center space-y-2">
               <p className="text-lg font-semibold text-foreground">
                 {successMessage}
@@ -143,7 +120,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               </p>
             </div>
 
-            {/* Кнопка перехода к входу */}
             <Button
               type="button"
               onClick={() => {
@@ -157,7 +133,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
             </Button>
           </div>
         ) : (
-          /* ✅ Обычная форма регистрации */
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {errorMessage && (
               <Alert variant="destructive">
@@ -166,7 +141,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               </Alert>
             )}
 
-            {/* Поле: Название организации */}
             <div className="space-y-2">
               <Label htmlFor="register-tenant">Название организации</Label>
               <Controller
@@ -185,7 +159,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               )}
             </div>
 
-            {/* Поле: Имя */}
             <div className="space-y-2">
               <Label htmlFor="register-name">Имя</Label>
               <Input id="register-name" {...register("name")} />
@@ -194,7 +167,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               )}
             </div>
 
-            {/* Поле: Email */}
             <div className="space-y-2">
               <Label htmlFor="register-email">Email</Label>
               <Input id="register-email" type="email" {...register("email")} />
@@ -203,7 +175,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               )}
             </div>
 
-            {/* Поле: Пароль */}
             <div className="space-y-2">
               <Label htmlFor="register-password">Пароль</Label>
               <Input id="register-password" type="password" {...register("password")} />
@@ -212,7 +183,6 @@ export const RegisterModal = ({ open, onOpenChange, onSwitchToLogin }: RegisterM
               )}
             </div>
 
-            {/* Поле: Подтверждение пароля */}
             <div className="space-y-2">
               <Label htmlFor="register-confirm">Подтвердите пароль</Label>
               <Input id="register-confirm" type="password" {...register("confirmPassword")} />

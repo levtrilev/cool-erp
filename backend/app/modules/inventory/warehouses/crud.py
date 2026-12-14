@@ -2,11 +2,14 @@
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, cast as typing_cast # pyright: ignore[reportUnusedImport]
+from typing import Any, cast as typing_cast
+
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.schemas import SortOrder
 from app.core.access.service import AccessService, DocumentProtocol
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
@@ -14,12 +17,11 @@ from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
     InvWarehouseUpdateSchema,
+    WarehouseSortField,
 )
 from app.core.access.schemas import AccessResult, UserProtocol
-
-# ✅ Избегаем циклического импорта — UserModel нужен только для типизации
-# if TYPE_CHECKING:
-#     from app.core.users.models import UserModel
+from app.core.sections.models import SectionModel
+from app.core.users.models import UserModel
 
 
 class WarehouseNotFoundError(Exception):
@@ -32,6 +34,7 @@ class WarehouseVersionConflictError(Exception):
 
 class WarehouseEditingLockedError(Exception):
     """Склад редактируется другим пользователем (423)."""
+
 
 class WarehousePermissionError(Exception):
     """Недостаточно прав для редактирования этого Склада (403)."""
@@ -55,20 +58,24 @@ class CRUDInvWarehouse(
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
+        sort_by: WarehouseSortField | None = None,
+        sort_order: SortOrder = SortOrder.ASC,
+        filter_section_id: uuid.UUID | None = None,
+        filter_updated_from: datetime  | None = None,
+        filter_updated_to: datetime  | None = None,
+        filter_author_id: uuid.UUID | None = None,
+        filter_name: str | None = None,
+        filter_description: str | None = None,
+        filter_section_name: str | None = None,
+        filter_author_name: str | None = None,
     ) -> tuple[list[InvWarehouseModel], int]:
-        """
-        Список складов с контролем доступа через AccessService.
-        Фильтр включает ВСЕ 5 слоёв ТЗ RBAC/ABAC §3.
-        """
+        """Список складов с контролем доступа, фильтрами и сортировкой."""
         model = self.model
         base_where = model.deleted_at.is_(None)
 
-        # ✅ КРИТИЧНО: SQL-фильтр видимости через AccessService
         access_service = AccessService(db)
         access_filter = await access_service.build_access_filter(user, model)
         if access_filter is None:
-            # Пользователю не видна ни одна запись (нет ролей / нет разделов /
-            # не прошёл тег-фильтр) — возвращаем пустой список.
             return [], 0
 
         stmt = select(model).where(base_where, access_filter)
@@ -78,13 +85,111 @@ class CRUDInvWarehouse(
             .where(base_where, access_filter)
         )
 
+        # ✅ JOIN с sections (если фильтр/сортировка по разделу)
+        need_sections_join = (
+            filter_section_id is not None
+            or sort_by == WarehouseSortField.SECTION_NAME
+            or filter_section_name is not None
+        )
+        if need_sections_join:
+            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+            count_stmt = count_stmt.join(
+                SectionModel, model.section_id == SectionModel.id
+            )
+
+        # ✅ JOIN с users (если фильтр/сортировка по автору)
+        # ✅ Создаём user_alias заранее, чтобы не было "possibly unbound"
+        user_alias = aliased(UserModel)
+        need_users_join = (
+            sort_by == WarehouseSortField.AUTHOR_NAME
+            or filter_author_name is not None
+        )
+        if need_users_join:
+            stmt = stmt.join(user_alias, model.author_id == user_alias.id)
+            count_stmt = count_stmt.join(user_alias, model.author_id == user_alias.id)
+
+        if filter_author_id is not None:
+            cond = model.author_id == filter_author_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
         if search:
             pattern = f"%{search}%"
-            stmt = stmt.where(model.name.ilike(pattern))
-            count_stmt = count_stmt.where(model.name.ilike(pattern))
+            search_cond = or_(
+                model.name.ilike(pattern),
+                model.description.ilike(pattern),
+            )
+            stmt = stmt.where(search_cond)
+            count_stmt = count_stmt.where(search_cond)
+
+        # ✅ Фильтры по ID и датам
+        if filter_section_id is not None:
+            cond = SectionModel.id == filter_section_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_updated_from is not None:
+            cond = func.date(model.updated_at) >= filter_updated_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_updated_to is not None:
+            cond = func.date(model.updated_at) <= filter_updated_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        # ✅ Фильтры по колонкам (строка)
+        if filter_name:
+            cond = model.name.ilike(f"%{filter_name}%")
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_description:
+            cond = model.description.ilike(f"%{filter_description}%")
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_section_name:
+            cond = SectionModel.name.ilike(f"%{filter_section_name}%")
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_author_name:
+            # ВАЖНО: если у тебя имя автора хранится в поле email, замени .name на .email
+            cond = user_alias.name.ilike(f"%{filter_author_name}%")
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
 
         total = (await db.execute(count_stmt)).scalar() or 0
-        stmt = stmt.order_by(model.name).offset(skip).limit(limit)
+
+        # ✅ Сортировка
+        ascending = sort_order == SortOrder.ASC
+        if sort_by == WarehouseSortField.NAME:
+            stmt = stmt.order_by(
+                model.name.asc() if ascending else model.name.desc()
+            )
+        elif sort_by == WarehouseSortField.DESCRIPTION:
+            if ascending:
+                stmt = stmt.order_by(model.description.asc().nullslast())
+            else:
+                stmt = stmt.order_by(model.description.desc().nullslast())
+        elif sort_by == WarehouseSortField.SECTION_NAME:
+            stmt = stmt.order_by(
+                SectionModel.name.asc() if ascending else SectionModel.name.desc()
+            )
+        elif sort_by == WarehouseSortField.AUTHOR_NAME:
+            stmt = stmt.order_by(
+                user_alias.name.asc() if ascending else user_alias.name.desc()
+            )
+        elif sort_by == WarehouseSortField.UPDATED_AT:
+            if ascending:
+                stmt = stmt.order_by(model.updated_at.asc().nullslast())
+            else:
+                stmt = stmt.order_by(model.updated_at.desc().nullslast())
+        else:
+            stmt = stmt.order_by(model.name)
+
+        stmt = stmt.offset(skip).limit(limit)
         items = list((await db.execute(stmt)).scalars().all())
         return items, total
 
@@ -100,10 +205,7 @@ class CRUDInvWarehouse(
         tenant_id: uuid.UUID,
         is_superadmin: bool = False,
     ) -> InvWarehouseModel | None:
-        """
-        Получение склада с контролем доступа.
-        Возвращает None, если запись не видна пользователю (ТЗ §2.3).
-        """
+        """Получение склада с контролем доступа."""
         model = self.model
         stmt = select(model).where(
             model.id == warehouse_id,
@@ -116,11 +218,7 @@ class CRUDInvWarehouse(
         if warehouse is None:
             return None
 
-        # ✅ Проверка доступа через AccessService (все 5 слоёв)
         access_service = AccessService(db)
-        # ✅ Правило №45: статический анализатор не сопоставляет
-        # дескрипторы Mapped[... модели] с аннотациями значений протокола.
-        # В рантайме совместимость гарантирована миксинами.
         warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
         access = await access_service.resolve_access(user, warehouse_doc)
         if not access.visible:
@@ -128,7 +226,7 @@ class CRUDInvWarehouse(
         return warehouse
 
     # ==================================================================
-    # БЛОКИРОВКИ (Правило №40, часть 3) + контроль доступа
+    # БЛОКИРОВКИ
     # ==================================================================
     async def acquire_editing_lock(
         self,
@@ -140,11 +238,9 @@ class CRUDInvWarehouse(
         user_id: uuid.UUID,
         is_superadmin: bool = False,
     ) -> InvWarehouseModel:
-        """Атомарный захват блокировки с учётом таймаута и контроля доступа."""
+        """Атомарный захват блокировки."""
         model = self.model
 
-        # 1. ✅ СНАЧАЛА проверяем доступ — если пользователь не видит склад,
-        # он не должен иметь возможности даже попытаться его заблокировать.
         warehouse = await self.get_for_user(
             db,
             warehouse_id=warehouse_id,
@@ -155,24 +251,24 @@ class CRUDInvWarehouse(
         if warehouse is None:
             raise WarehouseNotFoundError("Склад не найден")
 
-        # 2. ✅ КРИТИЧНО: Проверяем уровень доступа для блокировки (требуется >= 2)
         access_service = AccessService(db)
         warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
         access: AccessResult = await access_service.resolve_access(user, warehouse_doc)
-
         if access.level < 2:
-            raise WarehousePermissionError("Недостаточно прав для редактирования этого склада'")
+            raise WarehousePermissionError(
+                "Недостаточно прав для редактирования этого склада"
+            )
 
         now = datetime.now(timezone.utc)
         cutoff = now - timedelta(minutes=EDITING_LOCK_TIMEOUT_MINUTES)
 
-        # ✅ Правило №40, часть 3.2: РОВНО ДВА условия для захвата
         conditions: list[ColumnElement[bool]] = [
             model.id == warehouse_id,
             model.deleted_at.is_(None),
             or_(
-                model.editing_by_user_id.is_(None),   # ✅ свободно
-                model.editing_since < cutoff,          # ✅ истекло
+                model.editing_by_user_id.is_(None),
+                model.editing_since < cutoff,
+                model.editing_by_user_id == user_id,   # ✅ ТЫ САМ ДЕРЖИШЬ БЛОКИРОВКУ
             ),
         ]
         if not is_superadmin:
@@ -221,7 +317,7 @@ class CRUDInvWarehouse(
         user_id: uuid.UUID,
         is_superadmin: bool = False,
     ) -> InvWarehouseModel:
-        """Освобождение блокировки владельцем или суперадмином."""
+        """Освобождение блокировки."""
         warehouse = await self.get_for_user(
             db,
             warehouse_id=warehouse_id,
@@ -248,7 +344,7 @@ class CRUDInvWarehouse(
         return warehouse
 
     # ==================================================================
-    # СОХРАНЕНИЕ С ВЕРСИЕЙ (Правило №40, часть 5) + контроль доступа
+    # СОХРАНЕНИЕ С ВЕРСИЕЙ
     # ==================================================================
     async def save_with_version(
         self,
@@ -261,7 +357,7 @@ class CRUDInvWarehouse(
         user_id: uuid.UUID,
         is_superadmin: bool = False,
     ) -> InvWarehouseModel:
-        """Сохранение с проверкой обеих блокировок и контроля доступа."""
+        """Сохранение с проверкой версии и блокировки."""
         model = self.model
 
         warehouse = await self.get_for_user(
@@ -274,14 +370,12 @@ class CRUDInvWarehouse(
         if warehouse is None:
             raise WarehouseNotFoundError("Склад не найден")
 
-        # ✅ Проверка уровня доступа: изменение требует минимум level >= 2
         access_service = AccessService(db)
         warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
         access = await access_service.resolve_access(user, warehouse_doc)
         if access.level < 2:
             raise WarehouseNotFoundError("Склад не найден")
 
-        # ✅ Правило №40, часть 5.2: ЖЁСТКАЯ проверка пессимистической блокировки
         if (
             warehouse.editing_by_user_id is not None
             and warehouse.editing_by_user_id != user_id
@@ -328,7 +422,7 @@ class CRUDInvWarehouse(
         return warehouse
 
     # ==================================================================
-    # МЯГКОЕ УДАЛЕНИЕ (Правило №40, часть 6) + контроль доступа
+    # МЯГКОЕ УДАЛЕНИЕ
     # ==================================================================
     async def mark_deleted(
         self,
@@ -340,7 +434,7 @@ class CRUDInvWarehouse(
         user_id: uuid.UUID,
         is_superadmin: bool = False,
     ) -> InvWarehouseModel:
-        """Мягкое удаление с проверкой блокировки и контроля доступа."""
+        """Мягкое удаление."""
         warehouse = await self.get_for_user(
             db,
             warehouse_id=warehouse_id,
@@ -351,14 +445,12 @@ class CRUDInvWarehouse(
         if warehouse is None:
             raise WarehouseNotFoundError("Склад не найден")
 
-        # ✅ Проверка права на удаление: can_delete (ТЗ §5.2.4)
         access_service = AccessService(db)
         warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
         access = await access_service.resolve_access(user, warehouse_doc)
         if not access.can_delete:
             raise WarehouseNotFoundError("Склад не найден")
 
-        # ✅ Правило №40, часть 6.1: проверка блокировки перед удалением
         if (
             warehouse.editing_by_user_id is not None
             and warehouse.editing_by_user_id != user_id

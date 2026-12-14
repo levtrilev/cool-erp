@@ -1,10 +1,12 @@
 # backend/app/modules/sales/regions/router.py
 """FastAPI роутер для регионов с блокировками (Правило №40, часть 7).
+
 ✅ Архитектурные решения:
 - Проверка доступа делегирована в AccessService (через CRUD)
 - Список: AccessService.build_access_filter (кросс-организационная видимость)
 - Один документ: AccessService.resolve_access (полная проверка)
 - Редактирование/удаление: проверка уровня доступа и can_delete
+
 ✅ Контракт статусов (правило №39, эталон sales-orders/notes):
 - 403 — недостаточно прав на редактирование (ТЗ §5.4: режим «только чтение»)
 - 423 — документ захвачен другим пользователем (пессимистическая блокировка)
@@ -13,9 +15,11 @@
 from typing import cast
 import uuid
 from fastapi import APIRouter, HTTPException, status
+
+
 from app.core.access.schemas import ACCESS_LEVEL_AUTHOR, UserProtocol
 from app.core.auth.dependencies import DBSession, CurrentUser
-from app.core.schemas import ApiResponse, PaginatedResponse
+from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder # ✅ ДОБАВИЛИ SortOrder
 from app.modules.sales.regions.crud import (
     crud_region,
     RegionEditingLockedError,
@@ -26,6 +30,7 @@ from app.modules.sales.regions.schemas import (
     SalesRegionCreateSchema,
     SalesRegionResponseSchema,
     SalesRegionUpdateSchema,
+    SalesRegionSortField, # ✅ ДОБАВИЛИ SalesRegionSortField
 )
 from app.modules.sales.regions.service import region_service
 
@@ -41,6 +46,7 @@ router = APIRouter(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[SalesRegionResponseSchema]],
+    operation_id="listRegionsSalesRegionsGet",
 )
 async def list_regions(
     db: DBSession,
@@ -48,6 +54,9 @@ async def list_regions(
     skip: int = 0,
     limit: int = 100,
     search: str | None = None,
+    # ✅ ДОБАВИЛИ ПАРАМЕТРЫ СОРТИРОВКИ
+    sort_by: SalesRegionSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
 ) -> ApiResponse[PaginatedResponse[SalesRegionResponseSchema]]:
     """
     Список регионов с фильтрацией через AccessService.
@@ -63,6 +72,8 @@ async def list_regions(
         skip=skip,
         limit=limit,
         search=search,
+        sort_by=sort_by,       # ✅ ПЕРЕДАЕМ
+        sort_order=sort_order, # ✅ ПЕРЕДАЕМ
     )
     return ApiResponse(
         success=True,
@@ -82,6 +93,7 @@ async def list_regions(
 @router.post(
     "/",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="createRegionSalesRegionsPost",
 )
 async def create_region(
     data: SalesRegionCreateSchema,
@@ -124,6 +136,7 @@ async def create_region(
 @router.get(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="getRegionSalesRegionsRegionIdGet",
 )
 async def get_region(
     region_id: uuid.UUID,
@@ -157,6 +170,7 @@ async def get_region(
 @router.put(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="updateRegionSalesRegionsRegionIdPut",
 )
 async def update_region(
     region_id: uuid.UUID,
@@ -231,54 +245,10 @@ async def update_region(
 # ==================================================================
 # УДАЛЕНИЕ
 # ==================================================================
-# @router.delete(
-#     "/{region_id}",
-#     response_model=ApiResponse[SalesRegionResponseSchema],
-# )
-# async def delete_region(
-#     region_id: uuid.UUID,
-#     db: DBSession,
-#     session: CurrentUser,
-# ) -> ApiResponse[SalesRegionResponseSchema]:
-#     """
-#     Мягкое удаление с проверкой блокировки (423) и права на удаление.
-#     ✅ ТЗ §5.2: can_delete = false → удаление запрещено
-#     ✅ ТЗ §4.3.3: в разделе «Общий» can_delete всегда false для не-суперадмина
-#     """
-#     # Проверяем право на удаление через AccessService
-#     access_result = await crud_region.check_edit_access(
-#         db,
-#         region_id=region_id,
-#         user=cast(UserProtocol, session),
-#     )
-#     if access_result is None:
-#         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Регион не найден")
-#     if not access_result.can_delete:
-#         raise HTTPException(
-#             status_code=status.HTTP_423_LOCKED,
-#             detail="Нет прав на удаление региона",
-#         )
-#     try:
-#         region = await region_service.delete(
-#             db,
-#             region_id=region_id,
-#             user=cast(UserProtocol, session),
-#         )
-#     except RegionNotFoundError as exc:
-#         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-#     except RegionEditingLockedError as exc:
-#         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
-#     await db.commit()
-#     return ApiResponse(
-#         success=True,
-#         message="Регион удалён",
-#         data=SalesRegionResponseSchema.model_validate(region),
-#     )
-
-
 @router.delete(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="deleteRegionSalesRegionsRegionIdDelete",
 )
 async def delete_region(
     region_id: uuid.UUID,
@@ -338,6 +308,7 @@ async def delete_region(
 @router.post(
     "/{region_id}/lock",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="acquireRegionLockSalesRegionsRegionIdLockPost",
 )
 async def acquire_region_lock(
     region_id: uuid.UUID,
@@ -393,6 +364,7 @@ async def acquire_region_lock(
 @router.delete(
     "/{region_id}/lock",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="releaseRegionLockSalesRegionsRegionIdLockDelete",
 )
 async def release_region_lock(
     region_id: uuid.UUID,

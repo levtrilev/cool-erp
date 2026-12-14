@@ -65,6 +65,28 @@ export const UiPreferencesProvider = ({
   const revisionRef = useRef<number>(0);
   const initialAppearanceAppliedRef = useRef<boolean>(false);
 
+  // ✅ ИЗМЕНЕНО: держим изменчивые значения в ref, чтобы колбэки были стабильны.
+  // Без этого patch пересоздаётся на каждый ответ сервера → setState в
+  // useTablePreferences → setPage/setSearch в страницах → дебаунс-эффект
+  // перезапускается и сбрасывает страницу на 1.
+  const serverPreferencesRef = useRef<UiPreferences>(serverPreferences);
+  const mutateAsyncRef = useRef(mutateAsync);
+  const refetchRef = useRef(refetch);
+  const toastRef = useRef(toast);
+
+  useEffect(() => {
+    serverPreferencesRef.current = serverPreferences;
+  }, [serverPreferences]);
+  useEffect(() => {
+    mutateAsyncRef.current = mutateAsync;
+  }, [mutateAsync]);
+  useEffect(() => {
+    refetchRef.current = refetch;
+  }, [refetch]);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
   const cancelTimer = useCallback((): void => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -72,6 +94,7 @@ export const UiPreferencesProvider = ({
     }
   }, []);
 
+  // ✅ ИЗМЕНЕНО: зависимости только [cancelTimer] — все изменчивые значения из ref.
   const flush = useCallback(async (): Promise<void> => {
     cancelTimer();
     const pending = pendingPatchRef.current;
@@ -86,9 +109,9 @@ export const UiPreferencesProvider = ({
     const revision: number = revisionRef.current;
 
     try {
-      await mutateAsync({ data: pending });
+      await mutateAsyncRef.current({ data: pending });
       // ✅ refetch принадлежит тому же Orval-хуку — ключ знать не нужно.
-      await refetch();
+      await refetchRef.current();
       // Снимаем оптимистичный слой, только если за время запроса
       // пользователь не внёс новых изменений.
       if (revisionRef.current === revision) {
@@ -96,7 +119,7 @@ export const UiPreferencesProvider = ({
       }
     } catch (error: unknown) {
       const err = error as { response?: { data?: { detail?: string } } };
-      toast({
+      toastRef.current({
         variant: "destructive",
         title: "Не удалось сохранить настройки интерфейса",
         description:
@@ -104,22 +127,26 @@ export const UiPreferencesProvider = ({
           "Настройки будут восстановлены с сервера",
       });
       setOverlay(null);
-      await refetch();
+      await refetchRef.current();
     }
-  }, [cancelTimer, mutateAsync, refetch, toast]);
+  }, [cancelTimer]);
 
+  // ✅ ИЗМЕНЕНО: пустые зависимости, serverPreferences берём из ref.
   const applyPatch = useCallback(
     (nextPatch: UiPreferencesPatchSchema): void => {
       revisionRef.current += 1;
       setOverlay((current) =>
-        mergeNormalizedPreferences(current ?? serverPreferences, nextPatch),
+        mergeNormalizedPreferences(
+          current ?? serverPreferencesRef.current,
+          nextPatch,
+        ),
       );
       pendingPatchRef.current = mergeUiPreferencesPatch(
         pendingPatchRef.current,
         nextPatch,
       );
     },
-    [serverPreferences],
+    [],
   );
 
   const patch = useCallback(

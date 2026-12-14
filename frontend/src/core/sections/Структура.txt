@@ -1,0 +1,12 @@
+frontend/src/core/sections/
+├── AdminSectionsPage.tsx       ✅ Главный файл (логика, стейты, запросы)
+├── SectionsHeader.tsx          ✅ Шапка (поиск, фильтры, кнопки)
+├── schemas.ts                  ✅ Zod-схема, дефолты, лейблы
+├── EditSectionModal.tsx        ✅ Универсальная модалка (DocumentFormShell)
+├── SectionCustomFields.tsx     ✅ Поля формы (name, description, tenant_id)
+├── sections.constants.ts       ✅ COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN
+├── sections.utils.ts           ✅ toStored, fromStored, locateRecord, типы
+│
+└── components/
+    ├── SectionsTable.tsx       ✅ Десктопная таблица (DocumentTable)
+    └── SectionsCards.tsx       ✅ Мобильные карточки

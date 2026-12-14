@@ -1,0 +1,15 @@
+frontend/src/modules/business_partners/companies/
+│
+├── CompaniesPage.tsx            (Главный файл: запрос, стейты, пагинация)
+├── CompaniesHeader.tsx          (Шапка с фильтрами)
+├── EditCompanyModal.tsx         (Тонкая обертка: мутации, индикаторы изменений)
+│
+├── CompanyCustomFields.tsx      (Вкладки и поля формы)
+├── schemas.ts                   (Zod-схема и дефолты)
+│
+├── companies.constants.ts       (COLUMNS, SORT_FILTER_COLUMNS)
+├── companies.utils.ts           (toStoredCompanies, fromStoredCompanies, locateRecord)
+│
+└── components/
+    ├── CompaniesTable.tsx       (Тонкая обертка над DocumentTable)
+    └── CompaniesCards.tsx       (Карточки для мобилки)

@@ -1,8 +1,10 @@
 """CRUD для заметок с блокировками (Правило №40) и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any # pyright: ignore[reportUnusedImport]
-from sqlalchemy import func, or_, select, update
+from datetime import date, datetime, time, timedelta, timezone
+from typing import TYPE_CHECKING, Any  # pyright: ignore[reportUnusedImport]
+
+
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from typing import cast as typing_cast
@@ -12,6 +14,7 @@ from app.core.schemas import SortOrder
 from app.core.access.service import AccessService, DocumentProtocol
 from app.core.access.schemas import AccessResult, UserProtocol
 from app.core.crud.base import CRUDBase
+
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.notes.exceptions import (
     NoteEditingLockedError,
@@ -21,15 +24,15 @@ from app.core.notes.exceptions import (
     SectionNotInTenantError,
 )
 from app.core.notes.models import NotesModel
-from app.core.notes.schemas import NoteCreateSchema, NoteUpdateSchema
+from app.core.notes.schemas import (
+    NoteCreateSchema,
+    NoteSortField,
+    NoteUpdateSchema,
+)
 from app.core.sections.models import SectionModel, SectionType
 
-from datetime import date, datetime, time, timedelta, timezone
-from sqlalchemy import and_
-from app.core.notes.schemas import NoteSortField
 
-# if TYPE_CHECKING:
-#     from app.core.users.models import UserModel
+from app.core.users.models import UserModel
 
 
 class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
@@ -77,11 +80,16 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         filter_doc_status: str | None = None,
         filter_section_name: str | None = None,
         filter_updated_at: date | None = None,
+        # ✅ НОВЫЕ ФИЛЬТРЫ (Вариант A)
+        filter_author_id: uuid.UUID | None = None,
+        filter_section_id: uuid.UUID | None = None,
+        filter_updated_from: datetime  | None = None,
+        filter_updated_to: datetime  | None = None,
     ) -> tuple[list[NotesModel], int]:
         """
         Список заметок с контролем доступа, сортировкой и фильтрацией.
         Фильтр доступа включает ВСЕ 5 слоёв ТЗ RBAC/ABAC §3.
-        Сортировка и фильтры колонок выполняются на уровне SQL
+        Сортировка и фильтры выполняются на уровне SQL
         (Бэкенд Правило №26: фильтрация в SQL, не в памяти).
         """
         model = self.model
@@ -100,14 +108,23 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             .where(base_where, access_filter)
         )
 
-        # JOIN с sections нужен только при фильтре/сортировке по имени раздела
-        if filter_section_name is not None:
+        # ✅ JOIN с sections нужен при фильтре по имени/ID раздела
+        # или при сортировке по имени раздела.
+        need_sections_join = (
+            filter_section_name is not None
+            or filter_section_id is not None
+            or sort_by == NoteSortField.SECTION_NAME
+        )
+        if need_sections_join:
             stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
             count_stmt = count_stmt.join(
                 SectionModel, model.section_id == SectionModel.id
             )
-        elif sort_by == NoteSortField.SECTION_NAME:
-            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+
+      # ✅ ВСТАВИТЬ ВОТ СЮДА: JOIN с users для сортировки по автору
+        if sort_by == NoteSortField.AUTHOR_NAME:
+            stmt = stmt.join(UserModel, model.author_id == UserModel.id)
+            count_stmt = count_stmt.join(UserModel, model.author_id == UserModel.id)
 
         # Глобальный поиск (поверх фильтра доступа)
         if search:
@@ -153,6 +170,28 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
 
+        # ✅ НОВЫЕ ФИЛЬТРЫ ШАПКИ (Вариант A)
+        if filter_author_id is not None:
+            cond = model.author_id == filter_author_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_section_id is not None:
+            cond = SectionModel.id == filter_section_id
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_updated_from is not None:
+            # ✅ Приходит уже в UTC с фронтенда — сравниваем напрямую
+            cond = model.updated_at >= filter_updated_from
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
+        if filter_updated_to is not None:
+            cond = model.updated_at <= filter_updated_to
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
 
         # ── СОРТИРОВКА (whitelist через Enum) ───────────────────────
@@ -161,14 +200,18 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             stmt = stmt.order_by(
                 model.title.asc() if ascending else model.title.desc()
             )
+
         elif sort_by == NoteSortField.DOC_NUMBER:
             stmt = stmt.order_by(
                 model.doc_number.asc() if ascending else model.doc_number.desc()
             )
         elif sort_by == NoteSortField.DOC_DATE:
-            stmt = stmt.order_by(
-                model.doc_date.asc() if ascending else model.doc_date.desc()
-            )
+             if ascending:
+                  # ✅ При сортировке по возрастанию пустые даты уходят в конец
+                  stmt = stmt.order_by(model.doc_date.asc().nullslast())
+             else:
+                  stmt = stmt.order_by(model.doc_date.desc().nullslast()) 
+
         elif sort_by == NoteSortField.DOC_STATUS:
             stmt = stmt.order_by(
                 model.doc_status.asc() if ascending else model.doc_status.desc()
@@ -180,6 +223,10 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         elif sort_by == NoteSortField.UPDATED_AT:
             stmt = stmt.order_by(
                 model.updated_at.asc() if ascending else model.updated_at.desc()
+            )
+        elif sort_by == NoteSortField.AUTHOR_NAME:
+            stmt = stmt.order_by(
+                UserModel.name.asc() if ascending else UserModel.name.desc()
             )
         else:
             # Порядок по умолчанию: новые сверху
@@ -334,6 +381,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             or_(
                 model.editing_by_user_id.is_(None),   # свободно
                 model.editing_since < cutoff,          # истекло
+                model.editing_by_user_id == user_id,   # ✅ ТЫ САМ ДЕРЖИШЬ БЛОКИРОВКУ
             ),
         ]
         if not is_superadmin:

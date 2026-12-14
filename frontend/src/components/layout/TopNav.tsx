@@ -21,7 +21,7 @@ export const TopNav = ({ className }: TopNavProps) => {
         setOpenDropdown(null);
       }
     };
-    
+
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
@@ -98,11 +98,8 @@ export const TopNav = ({ className }: TopNavProps) => {
   };
 
   return (
-    <nav className={cn("bg-card border-b border-border px-4 py-2", className)} ref={dropdownRef}>
-      <div className="flex items-center gap-2">
-        <h1 className="text-lg font-bold text-foreground mr-6">Cool ERP</h1>
-        {MENU_CONFIG.map((item) => renderMenuItem(item))}
-      </div>
+    <nav className={cn("flex items-center gap-1", className)} ref={dropdownRef}>
+      {MENU_CONFIG.map((item) => renderMenuItem(item))}
     </nav>
   );
 };

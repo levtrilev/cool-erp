@@ -171,3 +171,4 @@ class SalesOrderSortField(str, Enum):
     doc_status = "doc_status"
     total_amount = "total_amount"
     updated_at = "updated_at"
+    delivery_due_date = "delivery_due_date" 

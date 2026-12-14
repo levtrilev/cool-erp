@@ -1,7 +1,8 @@
+// frontend/src/core/users/CreateUserModal.tsx
+
 import { useEffect } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import {
   Dialog,
   DialogContent,
@@ -16,30 +17,23 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
 
-// ✅ Импортируем Orval-хуки
 import { useRegisterUsersRegisterPost } from "@/api/generated/users/users";
 import { readTenantsTenantsGet } from "@/api/generated/tenants/tenants";
-
-// Схема валидации
-const createUserSchema = z.object({
-  name: z.string().min(2, "Имя должно содержать минимум 2 символа"),
-  email: z.string().email("Некорректный email"),
-  password: z.string().min(8, "Пароль должен содержать минимум 8 символов"),
-  tenant_id: z.string().min(1, "Выберите организацию").uuid("Некорректный ID организации"),
-});
-
-type CreateUserFormData = z.infer<typeof createUserSchema>;
+import type { UserResponseSchema } from "@/api/generated/coolERP.schemas"; // ✅ Добавлен импорт
+import { createUserSchema, type CreateUserFormData } from "./schemas";
 
 interface CreateUserModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onUserCreated: (id: string) => Promise<unknown>;
+  onUserCreated: (id: string, name?: string) => Promise<unknown>;
+  copyFromUser?: UserResponseSchema | null; // ✅ Добавлен пропс
 }
 
 export const CreateUserModal = ({
   open,
   onOpenChange,
   onUserCreated,
+  copyFromUser = null,
 }: CreateUserModalProps) => {
   const { toast } = useToast();
   const createUserMutation = useRegisterUsersRegisterPost();
@@ -47,7 +41,7 @@ export const CreateUserModal = ({
   const {
     register,
     handleSubmit,
-    control, // ✅ Добавляем control для Controller
+    control,
     formState: { errors },
     reset,
   } = useForm<CreateUserFormData>({
@@ -56,16 +50,25 @@ export const CreateUserModal = ({
       name: "",
       email: "",
       password: "",
-      tenant_id: "", // ✅ Строка по умолчанию
+      tenant_id: "",
     },
   });
 
-  // ✅ Сбрасываем форму при закрытии модалки
   useEffect(() => {
-    if (!open) {
-      reset();
+    if (open) {
+      if (copyFromUser) {
+        // ✅ Заполняем данными при копировании
+        reset({
+          name: `${copyFromUser.name} (копия)`,
+          email: "", // Email уникален, его нужно ввести заново
+          password: "", // Пароль всегда пустой
+          tenant_id: copyFromUser.tenant_id || "",
+        });
+      } else {
+        reset();
+      }
     }
-  }, [open, reset]);
+  }, [open, copyFromUser, reset]);
 
   const onSubmit = async (data: CreateUserFormData) => {
     createUserMutation.mutate(
@@ -81,10 +84,10 @@ export const CreateUserModal = ({
       },
       {
         onSuccess: async (response: unknown) => {
-          // ✅ Безопасное извлечение ID из ответа
-          const newId = response && typeof response === "object" && "id" in response 
-            ? (response as { id: string }).id 
-            : undefined;
+          // ✅ Правильно извлекаем ID из ApiResponse
+          // Так как Orval возвращает `ApiResponse<UserResponseSchema>`
+          const apiResponse = response as { data?: { id?: string } } | undefined;
+          const newId = apiResponse?.data?.id;
 
           if (!newId) {
             toast({
@@ -95,20 +98,17 @@ export const CreateUserModal = ({
             return;
           }
 
-          // ✅ Передаём ID наверх
-          await onUserCreated(newId);
+          await onUserCreated(newId, data.name);
 
-          // Сбрасываем форму и закрываем модалку
           reset();
           onOpenChange(false);
         },
         onError: (error: unknown) => {
           let message = "Ошибка создания пользователя";
-          
+
           if (error && typeof error === "object" && "response" in error) {
             const response = (error as { response?: { data?: { detail?: unknown } } }).response;
-            
-            // ✅ Парсим специфичный формат ошибок FastAPI (422 Unprocessable Entity)
+
             if (response?.data?.detail) {
               const details = response.data.detail;
               if (Array.isArray(details) && details.length > 0) {
@@ -133,11 +133,12 @@ export const CreateUserModal = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      {/* ✅ Добавлены классы для мобильной адаптивности */}
+      <DialogContent className="max-h-[90vh] overflow-y-auto p-4 sm:p-6 w-[95vw] sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Создание пользователя</DialogTitle>
+          <DialogTitle>{copyFromUser ? "Копирование пользователя" : "Создание пользователя"}</DialogTitle>
           <DialogDescription>
-            Зарегистрируйте нового пользователя в системе
+            {copyFromUser ? "Измените данные при необходимости" : "Зарегистрируйте нового пользователя в системе"}
           </DialogDescription>
         </DialogHeader>
 
@@ -174,8 +175,7 @@ export const CreateUserModal = ({
 
           <div className="space-y-2">
             <Label>Организация</Label>
-            
-            {/* ✅ Controller связывает ReferenceSelect с формой напрямую */}
+
             <Controller
               name="tenant_id"
               control={control}
@@ -183,7 +183,6 @@ export const CreateUserModal = ({
                 <ReferenceSelect
                   fetchFn={async (params) => {
                     const response = await readTenantsTenantsGet(params);
-                    // ✅ Адаптируем ответ под формат ReferenceSelect
                     return {
                       items: response?.data?.items ?? [],
                       total: response?.data?.total ?? 0,
@@ -193,12 +192,13 @@ export const CreateUserModal = ({
                   value={field.value || ""}
                   onValueChange={field.onChange}
                   placeholder="Выберите организацию"
-                  heading="Выберите организацию" // ✅ Опционально: заголовок окна
+                  selectedLabel={copyFromUser?.tenant_name ?? undefined} // ✅ Подставляем имя при копировании
+                  heading="Выберите организацию"
                   columns={[{ column: "description", label: "Описание" }]}
                 />
               )}
             />
-            
+
             {errors.tenant_id && (
               <p className="text-sm text-destructive">
                 {errors.tenant_id.message}

@@ -1,0 +1,12 @@
+src/core/notes/
+├── NotesPage.tsx               (Главный файл: логика запроса, стейты, вызов таблицы и карточек)
+├── NotesHeader.tsx             (Тонкая обертка над DocumentHeader со своими фильтрами)
+├── schemas.ts                  (Zod-схема, типы формы и дефолтные значения)
+├── EditNoteModalLite.tsx       (Тонкая обертка над DocumentFormShell)
+├── NoteCustomFields.tsx        (Кастомные поля формы: Название, Содержимое)
+├── notes.constants.ts          (Константы: COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── notes.utils.ts              (Утилиты: toStoredNotes, fromStoredNotes, locateRecord, типы)
+│
+└── components/                 (Папка с UI-компонентами)
+    ├── NotesTable.tsx          (Тонкая обертка над DocumentTable)
+    └── NotesCards.tsx          (Карточки — видны ТОЛЬКО на мобилке)

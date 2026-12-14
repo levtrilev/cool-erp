@@ -3,7 +3,7 @@ import uuid
 from typing import Any, Optional
 
 import bcrypt
-from sqlalchemy import func, select
+from sqlalchemy import func, select, asc, desc, case, and_  
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crud.base import CRUDBase
@@ -35,9 +35,12 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
-        search_field: str = "email",    
+        search_field: str = "email",
         user_is_superadmin: bool = False,
         target_tenant_id: uuid.UUID | None = None,
+        sort_by: str | None = None,         # ✅ Новый параметр
+        sort_order: str | None = None,      # ✅ Новый параметр ("asc" | "desc")
+        filter_role: str | None = None,
     ) -> tuple[list[UserModel], int]:
         """
         Пагинированный список пользователей (Правило №26).
@@ -78,8 +81,52 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
 
         count_result = await db.execute(count_stmt)
         total = count_result.scalar_one()
+        # ✅ Фильтрация по роли
+        if filter_role:
+            if filter_role == "superadmin":
+                role_cond = self.model.is_superadmin.is_(True)
+            elif filter_role == "admin":
+                # Только админы (но не суперадмины)
+                role_cond = and_(
+                    self.model.is_admin.is_(True),
+                    self.model.is_superadmin.is_(False)
+                )
+            elif filter_role == "user":
+                # Только обычные пользователи
+                role_cond = and_(
+                    self.model.is_admin.is_(False),
+                    self.model.is_superadmin.is_(False)
+                )
+            else:
+                role_cond = None
 
-        stmt = stmt.order_by(TenantModel.name, self.model.name)
+            if role_cond is not None:
+                stmt = stmt.where(role_cond)
+                count_stmt = count_stmt.where(role_cond)
+
+        # ✅ ЛОГИКА СОРТИРОВКИ
+        sort_map = {
+            "name": self.model.name,
+            "email": self.model.email,
+            "tenant_name": TenantModel.name,
+        # ✅ Для сортировки по роли используем case
+            "role": case(
+                (self.model.is_superadmin == True, 1),
+                (self.model.is_admin == True, 2),
+                else_=3
+            ),
+        }
+
+        if not sort_by or sort_by not in sort_map:
+            # Дефолтная сортировка
+            stmt = stmt.order_by(TenantModel.name, self.model.name)
+        else:
+            column = sort_map[sort_by]
+            if sort_order == "desc":
+                stmt = stmt.order_by(desc(column))
+            else:
+                stmt = stmt.order_by(asc(column))
+
         stmt = stmt.offset(skip).limit(limit)
 
         result = await db.execute(stmt)
@@ -161,7 +208,7 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
             setattr(db_user, field, value)
 
         db.add(db_user)
-        await db.flush()  
+        await db.flush()
 
         return db_user, trigger_logout
 
@@ -171,7 +218,7 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
         ⚠️ ТРАНЗАКЦИЯ: только flush(), НЕ commit().
         Транзакцией и аудитом владеет роутер (`delete_user` в router.py):
             crud_user.remove() → flush
-            audit_service.log_data_delete() → db.add
+            audit_service.log_data_delete_snapshot() → db.add
             db.commit()
             clear_user_sessions()   # ✅ ПОСЛЕ commit
 

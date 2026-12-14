@@ -117,3 +117,6 @@ class SalesItemTypeSortField(str, Enum):
     vat_rate = "vat_rate"
     doc_number = "doc_number"
     updated_at = "updated_at"
+    section_name = "section_name"  
+    author_name = "author_name"   
+    doc_status = "doc_status"

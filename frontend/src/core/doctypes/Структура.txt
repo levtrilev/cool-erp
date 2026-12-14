@@ -1,0 +1,12 @@
+src/core/doctypes/
+├── DoctypesPage.tsx              (главный файл: логика, стейты, таблица/карточки, readOnly)
+├── DoctypesHeader.tsx            (шапка: поиск, домен, статус)
+├── EditDoctypeModal.tsx          (ручная модалка: create/edit/copy, readOnly, Alert тегов)
+├── DoctypesCustomFields.tsx      (кастомные поля формы: код, имя, домен, теги ABAC)
+├── schemas.ts                    (Zod-схема, DoctypeFormData, CREATE_DEFAULTS)
+├── doctypes.constants.ts         (COLUMNS, SORT_FILTER_COLUMNS, buildInitialColumnStates, PAGE_SIZE_OPTIONS, MAX_VISIBLE_PAGES, SORT_FIELD_BY_COLUMN)
+├── doctypes.utils.ts             (DoctypeResponseWithNames, DoctypesQueryFilters, toStoredDoctypes, fromStoredDoctypes, locateRecord,
+│                                  DOCTYPES_TABLE_DEFAULT_STATE)
+└── components/
+    ├── DoctypesTable.tsx         (таблица списка — десктоп)
+    └── DoctypesCards.tsx         (карточки списка — мобилка)

@@ -1,13 +1,12 @@
 """backend/app/core/notes/router.py"""
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime  
 from typing import cast as typing_cast
 
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.access.schemas import UserProtocol
-from app.core.audit import service as audit_service
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.notes.crud import crud_note
 from app.core.notes.exceptions import (
@@ -24,6 +23,7 @@ from app.core.notes.schemas import (
     NoteUpdateSchema,
     NoteSortField,
 )
+from app.core.notes.service import note_service
 from app.core.schemas import SortOrder, ApiResponse, PaginatedResponse
 
 logger = logging.getLogger(__name__)
@@ -34,12 +34,13 @@ router = APIRouter(prefix="/notes", tags=["Notes"])
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[NoteResponseSchema]],
+    operation_id="getNotesNotesGet",
 )
 async def get_notes(
     current_session: CurrentUser,
     db: DBSession,
     skip: int = Query(0, ge=0),
-    limit: int = Query(15, gt=0, le=1000),   # ✅ защита от ZeroDivisionError
+    limit: int = Query(15, gt=0, le=1000),
     search: str | None = None,
     sort_by: NoteSortField | None = None,
     sort_order: SortOrder = SortOrder.ASC,
@@ -49,6 +50,10 @@ async def get_notes(
     filter_doc_status: str | None = None,
     filter_section_name: str | None = None,
     filter_updated_at: date | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime  | None = None,
+    filter_updated_to: datetime  | None = None,
 ) -> ApiResponse[PaginatedResponse[NoteResponseSchema]]:
     """Список заметок с контролем доступа, сортировкой и фильтрацией."""
     items, total = await crud_note.get_multi(
@@ -67,6 +72,10 @@ async def get_notes(
         filter_doc_status=filter_doc_status,
         filter_section_name=filter_section_name,
         filter_updated_at=filter_updated_at,
+        filter_author_id=filter_author_id,
+        filter_section_id=filter_section_id,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     paginated = PaginatedResponse[NoteResponseSchema](
         items=[NoteResponseSchema.model_validate(item) for item in items],
@@ -81,7 +90,7 @@ async def get_notes(
     )
 
 
-@router.get("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
+@router.get("/{note_id}", operation_id="getNoteNotesNoteIdGet", response_model=ApiResponse[NoteResponseSchema])
 async def get_note(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -104,7 +113,7 @@ async def get_note(
     )
 
 
-@router.post("/", response_model=ApiResponse[NoteResponseSchema], status_code=status.HTTP_201_CREATED)
+@router.post("/", operation_id="createNoteNotesPost", response_model=ApiResponse[NoteResponseSchema], status_code=status.HTTP_201_CREATED)
 async def create_note(
     obj_in: NoteCreateSchema,
     current_session: CurrentUser,
@@ -112,26 +121,14 @@ async def create_note(
 ) -> ApiResponse[NoteResponseSchema]:
     """Создание заметки."""
     try:
-        note = await crud_note.create_for_user(
+        note = await note_service.create(
             db,
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
+            user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
-
-        # ✅ Аудит создания — в той же транзакции, через сервис
-        await audit_service.log_data_create(
-            db,
-            tenant_id=note.tenant_id,
-            user_id=current_session.id,
-            entity_type="note",
-            entity_id=note.id,
-            entity_name=note.title,
-            changes=obj_in.model_dump(mode="json"),
-        )
- 
-
         await db.commit()
         await db.refresh(note)
     except SectionNotInTenantError as exc:
@@ -155,7 +152,7 @@ async def create_note(
     )
 
 
-@router.put("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
+@router.put("/{note_id}", operation_id="updateNoteNotesNoteIdPut", response_model=ApiResponse[NoteResponseSchema])
 async def update_note(
     note_id: uuid.UUID,
     obj_in: NoteUpdateSchema,
@@ -163,39 +160,16 @@ async def update_note(
     db: DBSession,
 ) -> ApiResponse[NoteResponseSchema]:
     """Сохранение с проверкой доступа, версии и блокировки."""
-    # ✅ old_values собираем ДО crud.save_with_version — иначе diff будет old == new
-    note_before = await crud_note.get(db, id=note_id)
-    old_values: dict[str, uuid.UUID | str | None] = {}
-    if note_before is not None:
-        dump = obj_in.model_dump(exclude_unset=True)
-        for field in NoteUpdateSchema.model_fields:
-            if field in dump:
-                old_values[field] = getattr(note_before, field, None)
-
     try:
-        note = await crud_note.save_with_version(
+        note = await note_service.update(
             db,
             note_id=note_id,
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
             user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
-
-        # ✅ Аудит обновления — в той же транзакции, через сервис
-        await audit_service.log_data_update(
-            db,
-            tenant_id=note.tenant_id,
-            user_id=current_session.id,
-            entity_type="note",
-            entity_id=note.id,
-            entity_name=note.title,
-            old_values=old_values,
-            new_values=obj_in.model_dump(exclude_unset=True),
-        )
-
-
         await db.commit()
         await db.refresh(note)
     except NoteNotFoundError as exc:
@@ -231,7 +205,7 @@ async def update_note(
     )
 
 
-@router.delete("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
+@router.delete("/{note_id}", operation_id="deleteNoteNotesNoteIdDelete", response_model=ApiResponse[NoteResponseSchema])
 async def delete_note(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -239,26 +213,14 @@ async def delete_note(
 ) -> ApiResponse[NoteResponseSchema]:
     """Мягкое удаление с проверкой can_delete через AccessService."""
     try:
-        note = await crud_note.mark_deleted(
+        note = await note_service.delete(
             db,
             note_id=note_id,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
             user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
-
-        # ✅ Аудит удаления — в той же транзакции, через сервис
-        await audit_service.log_data_delete(
-            db,
-            tenant_id=note.tenant_id,
-            user_id=current_session.id,
-            entity_type="note",
-            entity_id=note.id,
-            entity_name=note.title,
-        )
-
-
         await db.commit()
     except NoteNotFoundError as exc:
         await db.rollback()
@@ -284,7 +246,7 @@ async def delete_note(
     )
 
 
-@router.post("/{note_id}/lock", response_model=ApiResponse[NoteResponseSchema])
+@router.post("/{note_id}/lock", operation_id="acquireNoteLockNotesNoteIdLockPost", response_model=ApiResponse[NoteResponseSchema])
 async def acquire_note_lock(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -292,16 +254,14 @@ async def acquire_note_lock(
 ) -> ApiResponse[NoteResponseSchema]:
     """Захват пессимистической блокировки."""
     try:
-        note = await crud_note.acquire_editing_lock(
+        note = await note_service.acquire_lock(
             db,
             note_id=note_id,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
             user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
-
-
         await db.commit()
         await db.refresh(note)
     except NoteNotFoundError as exc:
@@ -331,7 +291,7 @@ async def acquire_note_lock(
     )
 
 
-@router.delete("/{note_id}/lock", response_model=ApiResponse[NoteResponseSchema])
+@router.delete("/{note_id}/lock", operation_id="releaseNoteLockNotesNoteIdLockDelete", response_model=ApiResponse[NoteResponseSchema])
 async def release_note_lock(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -339,16 +299,14 @@ async def release_note_lock(
 ) -> ApiResponse[NoteResponseSchema]:
     """Освобождение пессимистической блокировки."""
     try:
-        note = await crud_note.release_editing_lock(
+        note = await note_service.release_lock(
             db,
             note_id=note_id,
             user=typing_cast(UserProtocol, current_session),
-            tenant_id=current_session.tenant_id,
             user_id=current_session.id,
+            current_tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
         )
-
-
         await db.commit()
         await db.refresh(note)
     except NoteNotFoundError as exc:

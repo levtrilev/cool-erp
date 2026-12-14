@@ -2,22 +2,24 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, or_, func
+from sqlalchemy.sql.elements import ColumnElement  # ✅ для типизации filters
 from app.core.tenants.models import TenantModel
 from app.core.users.models import UserModel
+from app.core.tenants.schemas import TenantSortField, SortOrder
 from typing import Optional
 import uuid
 from app.core.sections.crud import crud_section
-# from app.core.sections.models import SectionType
+
 
 class CRUDTenant:
     """CRUD операции для работы с организациями (Tenants)"""
 
     async def create(
-        self, 
-        db: AsyncSession, 
-        name: str, 
+        self,
+        db: AsyncSession,
+        name: str,
         description: Optional[str] = None,
-        active: bool = True
+        active: bool = True,
     ) -> TenantModel:
         """Создание новой организации"""
         new_tenant = TenantModel(name=name, active=active)
@@ -29,15 +31,11 @@ class CRUDTenant:
         await db.refresh(new_tenant)
 
         # ✅ Автоматическое создание раздела «Общий для организации»
-        # ТЗ §4.1: Общий для организации — создаётся автоматически
-        # при создании Организации. Удаление запрещено.
         await crud_section.create_tenant_default(
             db,
             tenant_id=new_tenant.id,
             tenant_name=new_tenant.name,
         )
-
-        # ✅ commit выполняется в роутере, не здесь
 
         return new_tenant
 
@@ -51,106 +49,76 @@ class CRUDTenant:
         result = await db.execute(select(TenantModel).where(TenantModel.name == name))
         return result.scalar_one_or_none()
 
-    async def get_multi(
-        self, 
-        db: AsyncSession,
-        user_tenant_id: uuid.UUID, 
-        skip: int = 0, 
-        limit: int = 100,
-        user_is_superadmin: bool = False, 
-        search: Optional[str] = None,
-        active_only: bool = False
-    ) -> list[TenantModel]:
-        """Получение списка организаций с пагинацией, поиском и фильтром по активности"""
-        # (если пользователь является суперадмином, то он видит все tenants)
-        if user_is_superadmin:
-            query = select(TenantModel)
-        else:
-            query = select(TenantModel).where(TenantModel.id == user_tenant_id)
-        
-        # Фильтр по активности
-        if active_only:
-            query = query.where(TenantModel.active == True)
-        
-        # Поиск по имени и описанию
-        if search:
-            search_pattern = f"%{search}%"
-            query = query.where(
-                or_(
-                    TenantModel.name.ilike(search_pattern),
-                    TenantModel.description.ilike(search_pattern)
-                )
-            )
-            
-        query = query.offset(skip).limit(limit)
-        result = await db.execute(query)
-        
-        # ✅ ЯВНАЯ ТИПИЗАЦИЯ для Pylance/Pyright
-        items: list[TenantModel] = list(result.scalars().all())
-        return items
-
     async def get_multi_paginated(
-        self, 
+        self,
         db: AsyncSession,
-        user_tenant_id: uuid.UUID, 
-        skip: int = 0, 
+        user_tenant_id: uuid.UUID,
+        skip: int = 0,
         limit: int = 100,
-        user_is_superadmin: bool = False, 
+        user_is_superadmin: bool = False,
         search: Optional[str] = None,
-        active_only: bool = False
+        is_active: Optional[bool] = None,
+        sort_by: Optional[TenantSortField] = None,
+        sort_order: SortOrder = SortOrder.asc,
     ) -> tuple[list[TenantModel], int]:
         """
-        Получение списка организаций с пагинацией, поиском, фильтром по активности и общим количеством.
-        Возвращает кортеж: (список_объектов, общее_количество)
+        Получение списка организаций с пагинацией, поиском, фильтром и сортировкой.
         """
-                # (если пользователь является суперадмином, то он видит все tenants)
         if user_is_superadmin:
             query = select(TenantModel)
             count_query = select(func.count(TenantModel.id))
         else:
             query = select(TenantModel).where(TenantModel.id == user_tenant_id)
-            count_query = select(func.count(TenantModel.id)).where(TenantModel.id == user_tenant_id)
+            count_query = select(func.count(TenantModel.id)).where(
+                TenantModel.id == user_tenant_id
+            )
 
-        # Базовые фильтры
-        filters = []
-        
-        if active_only:
-            filters.append(TenantModel.active == True) # pyright: ignore[reportUnknownMemberType]
-        
+        # ✅ Типизируем список SQLAlchemy-выражений — Pylance понимает append и where(*...)
+        filters: list[ColumnElement[bool]] = []
+
+        if is_active is not None:
+            filters.append(TenantModel.active == is_active)
+
         if search:
             search_pattern = f"%{search}%"
-            filters.append( # pyright: ignore[reportUnknownMemberType]
+            filters.append(
                 or_(
                     TenantModel.name.ilike(search_pattern),
-                    TenantModel.description.ilike(search_pattern)
+                    TenantModel.description.ilike(search_pattern),
                 )
             )
-        
-        # Применяем фильтры
+
         if filters:
-            query = query.where(*filters) # pyright: ignore[reportUnknownArgumentType]
-            count_query = count_query.where(*filters) # pyright: ignore[reportUnknownArgumentType]
-            
-        # Получаем общее количество
+            query = query.where(*filters)
+            count_query = count_query.where(*filters)
+
+        # ✅ Сортировка
+        if sort_by:
+            column = getattr(TenantModel, sort_by.value)
+            query = query.order_by(
+                column.desc() if sort_order == SortOrder.desc else column.asc()
+            )
+        else:
+            query = query.order_by(TenantModel.name.asc())
+
+        # Общее количество
         total_result = await db.execute(count_query)
         total = total_result.scalar_one()
-        
-        # Получаем сами записи
+
+        # Сами записи
         query = query.offset(skip).limit(limit)
         result = await db.execute(query)
-        
-        # ✅ ЯВНАЯ ТИПИЗАЦИЯ для Pylance/Pyright
+
         items: list[TenantModel] = list(result.scalars().all())
-        
         return items, total
 
     async def update(
-        self, 
-        db: AsyncSession, 
-        db_obj: TenantModel, 
-        name: Optional[str] = None, 
+        self,
+        db: AsyncSession,
+        db_obj: TenantModel,
+        name: Optional[str] = None,
         description: Optional[str] = None,
-        active: Optional[bool] = None
+        active: Optional[bool] = None,
     ) -> TenantModel:
         """Обновление данных организации"""
         if name is not None:
@@ -164,32 +132,22 @@ class CRUDTenant:
         return db_obj
 
     async def delete(self, db: AsyncSession, id: uuid.UUID) -> Optional[TenantModel]:
-        """
-        Удаление организации.
-        Проверяет, нет ли связанных пользователей. Если есть - возвращает None и не удаляет.
-        """
-        # Сначала проверяем, есть ли пользователи в этой организации
+        """Удаление организации с проверкой наличия пользователей."""
         result = await db.execute(
             select(UserModel).where(UserModel.tenant_id == id).limit(1)
         )
         has_users = result.scalar_one_or_none()
-        
+
         if has_users:
-            # Если есть пользователи, не удаляем
             return None
-        
-        # Если пользователей нет, удаляем организацию
-        result = await db.execute(
-            select(TenantModel).where(TenantModel.id == id)
-        )
-        
-        # ✅ ЯВНАЯ ТИПИЗАЦИЯ для Pylance/Pyright
+
+        result = await db.execute(select(TenantModel).where(TenantModel.id == id))
         db_obj: Optional[TenantModel] = result.scalar_one_or_none()
-        
+
         if db_obj:
             await db.execute(delete(TenantModel).where(TenantModel.id == id))
             await db.flush()
-        
+
         return db_obj
 
 

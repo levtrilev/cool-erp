@@ -1,3 +1,4 @@
+// frontend/src/modules/sales/orders/SalesOrderMainTab.tsx
 import { Controller, type Control, type FieldErrors } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
@@ -7,7 +8,8 @@ import { getCurrenciesCurrenciesGet } from "@/api/generated/currencies/currencie
 import { FieldsGrid } from "@/lib/form-blocks/FieldsGrid";
 import { FieldBlock } from "@/lib/form-blocks/FieldBlock";
 import { TableSection } from "@/lib/form-blocks/TableSection";
-import { OrderLinesTable } from "./OrderLinesTable";
+import { OrderLinesTable } from "./components/OrderLinesTable";
+import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
 import type { SalesOrderFormData, OrderLineFormData } from "./schemas";
 import type { SalesOrderResponseSchema } from "@/api/generated/coolERP.schemas";
 
@@ -19,6 +21,7 @@ interface SalesOrderMainTabProps {
   orderLinesDraft: OrderLineFormData[];
   setOrderLinesDraft: (lines: OrderLineFormData[]) => void;
   totalAmount: number;
+  isMobile?: boolean;
 }
 
 /** Вкладка «Заказ»: основные данные + спецификация. */
@@ -30,6 +33,7 @@ export const SalesOrderMainTab = ({
   orderLinesDraft,
   setOrderLinesDraft,
   totalAmount,
+  isMobile,          // ✅ добавлено
 }: SalesOrderMainTabProps) => {
   return (
     <div className="space-y-6">
@@ -142,7 +146,12 @@ export const SalesOrderMainTab = ({
             name="delivery_due_date"
             control={control}
             render={({ field }) => (
-              <Input id="delivery_due_date" type="date" {...field} value={field.value ?? ""} disabled={readOnly} />
+              <SingleDatePicker
+                value={field.value ?? undefined}
+                onChange={field.onChange}
+                placeholder="Выберите дату"
+                disabled={readOnly}
+              />
             )}
           />
         </FieldBlock>
@@ -202,7 +211,12 @@ export const SalesOrderMainTab = ({
       </FieldsGrid>
 
       <TableSection title="Спецификация заказа" description="Строки заказа с товарами и ценами">
-        <OrderLinesTable lines={orderLinesDraft} onChange={setOrderLinesDraft} readOnly={readOnly} />
+        <OrderLinesTable
+          lines={orderLinesDraft}
+          onChange={setOrderLinesDraft}
+          readOnly={readOnly}
+          isMobile={isMobile}
+        />
       </TableSection>
     </div>
   );
