@@ -8,7 +8,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@/components/ui/popover"; // ✅ Возвращаем Popover
+} from "@/components/ui/popover";
 import { useToast } from "@/components/ui/use-toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { EditUserModal } from "@/core/users/EditUserModal";
@@ -24,7 +24,7 @@ import {
 import { DocumentHeader } from "@/lib/reusable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/FilterField";
 import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
-import type { ColumnDef, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import type { ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
 import { Pagination } from "@/lib/reusable/Pagination";
 import { TagsCards } from "./components/TagsCards";
 
@@ -121,12 +121,6 @@ export const TagsPage = () => {
     [toast],
   );
 
-  const columnDefs: ColumnDef[] = [
-    { id: "tag", label: "Тег", type: "string" },
-    { id: "users", label: "Пользователи", type: "string" },
-    { id: "count", label: "Кол-во", type: "string" },
-  ];
-
   const widths = { tag: 250, users: 450, count: 80 };
 
   const columnStates: ColumnStates = {
@@ -135,9 +129,12 @@ export const TagsPage = () => {
     count: { sort: null, filter: null },
   };
 
+  // ✅ Один конфиг: метаданные (label/type) + renderCell — без columnDefs
   const columns: DocumentTableColumn<TagRow>[] = [
     {
       id: "tag",
+      label: "Тег",
+      type: "string",
       className: "overflow-hidden",
       renderCell: (item) => (
         <Badge variant="outline" className="font-mono text-sm py-1 px-2">
@@ -147,13 +144,15 @@ export const TagsPage = () => {
     },
     {
       id: "users",
+      label: "Пользователи",
+      type: "string",
       className: "overflow-hidden",
       renderCell: (item) => {
         if (item.users.length === 0) {
           return <span className="text-sm text-muted-foreground">Нет пользователей</span>;
         }
         const visible = item.users.slice(0, 3);
-        const hiddenUsers = item.users.slice(3); // ✅ Оставшиеся пользователи
+        const hiddenUsers = item.users.slice(3);
 
         return (
           <div className="flex flex-wrap gap-1.5 items-center">
@@ -170,7 +169,6 @@ export const TagsPage = () => {
               </button>
             ))}
 
-            {/* ✅ Вернули Popover: теперь можно кликнуть и открыть список */}
             {hiddenUsers.length > 0 && (
               <Popover>
                 <PopoverTrigger asChild>
@@ -207,6 +205,8 @@ export const TagsPage = () => {
     },
     {
       id: "count",
+      label: "Кол-во",
+      type: "string",
       className: "text-center w-20",
       renderCell: (item) => (
         <span className="text-sm text-muted-foreground tabular-nums">
@@ -273,7 +273,6 @@ export const TagsPage = () => {
             <DocumentTable<TagRow>
               items={paginatedTags}
               columns={columns}
-              columnDefs={columnDefs}
               widths={widths}
               columnStates={columnStates}
               handleMouseDown={() => { }}

@@ -8,8 +8,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FieldsGrid } from "@/lib/form-blocks/FieldsGrid";
-import { FieldBlock } from "@/lib/form-blocks/FieldBlock";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FieldsGrid, FieldBlock } from "@/lib/form-blocks";
 import type { SalesOrderFormData } from "./schemas";
 import { DELIVERY_METHOD_LABELS, DELIVERY_METHODS } from "./schemas";
 

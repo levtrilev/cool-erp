@@ -1,149 +1,196 @@
 // frontend/src/modules/sales/orders/components/OrdersTable.tsx
-import { Lock, Copy, Trash2 } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { Copy, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-    Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SalesOrderResponseSchema } from "@/api/generated/coolERP.schemas";
-import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
-import { SORT_FILTER_COLUMNS } from "../orders.constants";
+import {
+    DocumentTable,
+    type DocumentTableColumn,
+} from "@/lib/reusable/DocumentTable";
+import {
+    DocumentNameCell,
+    NullableTextCell,
+    DateCell,
+} from "@/lib/reusable/cells";
+import {
+    SORT_FILTER_COLUMNS,
+    type ColumnId,
+    type TableColumnId,
+} from "../orders.constants";
 import { DOC_STATUS_LABELS } from "../schemas";
-import type { SalesOrderResponseWithNames } from "../orders.utils";
-import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
-import type { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import {
+    getOrderGroupDate,
+    type SalesOrderResponseWithNames,
+} from "../orders.utils";
+import type {
+    ColumnState,
+    ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 
 interface OrdersTableProps {
     items: SalesOrderResponseSchema[];
     isFetching: boolean;
-    isLoading: boolean;
-    widths: ReturnType<typeof useResizableColumns>["widths"];
-    handleMouseDown: ReturnType<typeof useResizableColumns>["handleMouseDown"];
-    columnStates: ColumnStates;
-    handleColumnChange: (id: string, patch: Partial<ColumnState>) => void;
+    // ✅ isLoading убран (гайд п.30.5, п.3 остаточных): Page показывает DocumentSkeleton
+    widths: Record<TableColumnId, number>;
+    handleMouseDown: (
+        columnId: TableColumnId,
+        e: React.MouseEvent,
+    ) => void;
+    columnStates: ColumnStates<ColumnId>;
+    handleColumnChange: (
+        id: ColumnId,
+        patch: Partial<ColumnState>,
+    ) => void;
     highlightedId: string | null;
     onEdit: (item: SalesOrderResponseSchema) => void;
     onCopy: (item: SalesOrderResponseSchema) => void;
     onDelete: (id: string) => void;
-    sortColumnId: string | null;
+    sortColumnId: ColumnId | null;
+    /** ✅ Прокидывается в DocumentTable.emptyState (п.2 остаточных) */
+    emptyState?: React.ReactNode;
 }
 
+/** ✅ Визуальные классы колонок — при производном columns (гайд п.30.7, P3-1). */
+const COLUMN_CLASSNAMES: Partial<Record<ColumnId, string>> = {
+    doc_number: "overflow-hidden",
+    doc_date: "text-xs text-muted-foreground",
+    delivery_due_date: "text-xs font-medium text-amber-600 dark:text-amber-500",
+    customer_name: "overflow-hidden text-muted-foreground",
+    supplier_name: "overflow-hidden text-muted-foreground",
+    doc_status: "",
+    total_amount: "text-right tabular-nums font-medium",
+    updated_at: "text-xs text-muted-foreground",
+};
+
 export const OrdersTable = ({
-    items, isFetching, isLoading, widths, handleMouseDown,
-    columnStates, handleColumnChange, highlightedId, onEdit, onCopy, onDelete, sortColumnId,
+    items,
+    isFetching,
+    widths,
+    handleMouseDown,
+    columnStates,
+    handleColumnChange,
+    highlightedId,
+    onEdit,
+    onCopy,
+    onDelete,
+    sortColumnId,
+    emptyState,
 }: OrdersTableProps) => {
-    const formatDate = (iso: string | null | undefined) => {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleString("ru-RU", { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    };
-    const formatDocDate = (iso: string | null | undefined) => {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleDateString("ru-RU");
-    };
-
-    const withTooltip = (content: React.ReactNode, tooltipText: string | null | undefined) => {
-        if (!tooltipText || tooltipText === "—") return content;
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>{content}</TooltipTrigger>
-                <TooltipContent><p className="max-w-[300px] break-words">{tooltipText}</p></TooltipContent>
-            </Tooltip>
-        );
-    };
-
-    const columns: DocumentTableColumn<SalesOrderResponseSchema>[] = [
-        {
-            id: "doc_number",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <button type="button" onClick={() => onEdit(item)} className="text-left text-link hover:underline font-medium truncate block w-full">
-                    {item.is_editing_locked && <Lock className="inline h-3 w-3 mr-1 text-amber-500" />}
-                    {item.doc_number ?? "Без номера"}
-                </button>,
-                item.doc_number ?? "Без номера",
+    // ✅ RENDER_BY_ID — useMemo (React Compiler не подключён — гайд п.30.1)
+    const RENDER_BY_ID = useMemo<
+        Record<ColumnId, (item: SalesOrderResponseSchema) => React.ReactNode>
+    >(
+        () => ({
+            doc_number: (item) => (
+                <DocumentNameCell
+                    value={item.doc_number}
+                    isLocked={item.is_editing_locked}
+                    onEdit={() => onEdit(item)}
+                />
             ),
-        },
-        { id: "doc_date", className: "text-xs text-muted-foreground", renderCell: (item) => formatDocDate(item.doc_date) },
-        {
-            id: "delivery_due_date",
-            className: "text-xs font-medium text-amber-600 dark:text-amber-500",
-            renderCell: (item) => item.delivery_due_date ? formatDocDate(item.delivery_due_date) : "—",
-        },
-        {
-            id: "customer_name",
-            className: "overflow-hidden text-muted-foreground",
-            // ✅ без as any — тип-расширение
-            renderCell: (item) => {
+            doc_date: (item) => <DateCell iso={item.doc_date} />,
+            delivery_due_date: (item) => <DateCell iso={item.delivery_due_date} />,
+            customer_name: (item) => {
                 const withNames = item as SalesOrderResponseWithNames;
-                return withTooltip(<div className="truncate">{withNames.customer_name || "—"}</div>, withNames.customer_name);
+                return <NullableTextCell value={withNames.customer_name} />;
             },
-        },
-        {
-            id: "supplier_name",
-            className: "overflow-hidden text-muted-foreground",
-            renderCell: (item) => {
+            supplier_name: (item) => {
                 const withNames = item as SalesOrderResponseWithNames;
-                return withTooltip(<div className="truncate">{withNames.supplier_name || "—"}</div>, withNames.supplier_name);
+                return <NullableTextCell value={withNames.supplier_name} />;
             },
-        },
-        {
-            id: "doc_status",
-            renderCell: (item) => (
-                <Badge variant="secondary">{DOC_STATUS_LABELS[item.doc_status] ?? item.doc_status}</Badge>
+            doc_status: (item) => (
+                <Badge variant="secondary">
+                    {DOC_STATUS_LABELS[item.doc_status] ?? item.doc_status}
+                </Badge>
             ),
-        },
-        {
-            id: "total_amount",
-            className: "text-right tabular-nums font-medium",
-            renderCell: (item) => Number(item.total_amount).toFixed(2),
-        },
-        { id: "updated_at", className: "text-xs text-muted-foreground", renderCell: (item) => formatDate(item.updated_at) },
-    ];
+            total_amount: (item) => Number(item.total_amount).toFixed(2),
+            updated_at: (item) => <DateCell iso={item.updated_at} withTime />,
+        }),
+        [onEdit],
+    );
 
-    const getGroupDate = (item: SalesOrderResponseSchema) => {
-        if (sortColumnId === "updated_at") {
-            return item.updated_at ? new Date(item.updated_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "Без даты";
-        }
-        if (sortColumnId === "doc_date") {
-            return item.doc_date ? new Date(item.doc_date).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "Без даты";
-        }
-        if (sortColumnId === "delivery_due_date") {
-            return item.delivery_due_date ? new Date(item.delivery_due_date).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "Без даты";
-        }
-        return null;
-    };
+    // ✅ columns — производный, useMemo (гайд п.30.1, п.30.7)
+    const columns = useMemo<
+        DocumentTableColumn<SalesOrderResponseSchema, ColumnId>[]
+    >(
+        () =>
+            SORT_FILTER_COLUMNS.map((def) => ({
+                ...def,
+                className: COLUMN_CLASSNAMES[def.id],
+                renderCell: RENDER_BY_ID[def.id],
+            })),
+        [RENDER_BY_ID],
+    );
+
+    // ✅ actions — useCallback (гайд п.30.1)
+    const actions = useCallback(
+        (item: SalesOrderResponseSchema) => (
+            <>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => onCopy(item)}
+                        >
+                            <Copy className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Копировать</p>
+                    </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-destructive"
+                            onClick={() => onDelete(item.id)}
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Удалить</p>
+                    </TooltipContent>
+                </Tooltip>
+            </>
+        ),
+        [onCopy, onDelete],
+    );
+
+    // ✅ getGroupDate — useCallback, гейтинг внутри getOrderGroupDate (P2-3)
+    const getGroupDate = useCallback(
+        (item: SalesOrderResponseSchema) =>
+            getOrderGroupDate(item, sortColumnId),
+        [sortColumnId],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <DocumentTable
                 items={items}
                 columns={columns}
-                columnDefs={SORT_FILTER_COLUMNS}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedId}
                 isFetching={isFetching}
-                isLoading={isLoading}
+                // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentSkeleton
                 getGroupDate={getGroupDate}
+                actions={actions}
                 minWidthClass="min-w-[1350px]"
-                actions={(item) => (
-                    <>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onCopy(item)}><Copy className="h-4 w-4" /></Button>
-                            </TooltipTrigger>
-                            <TooltipContent><p>Копировать</p></TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="h-4 w-4" /></Button>
-                            </TooltipTrigger>
-                            <TooltipContent><p>Удалить</p></TooltipContent>
-                        </Tooltip>
-                    </>
-                )}
+                emptyState={emptyState}
             />
         </TooltipProvider>
     );

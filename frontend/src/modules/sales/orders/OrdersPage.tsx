@@ -3,11 +3,16 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
-import { startOfDay, endOfDay } from "date-fns";
-import { format } from "date-fns";
+import { startOfDay, endOfDay, format } from "date-fns";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
@@ -24,15 +29,26 @@ import {
   useAcquireSalesOrderLockSalesOrdersOrderIdLockPost,
   useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete,
 } from "@/api/generated/sales-orders/sales-orders";
-import { SalesOrderResponseSchema, SortOrder } from "@/api/generated/coolERP.schemas";
-import { type ColumnState, type ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import {
+  SalesOrderResponseSchema,
+  SortOrder,
+} from "@/api/generated/coolERP.schemas";
+import {
+  type ColumnState,
+  type ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 
 import { EditSalesOrderModal } from "./EditSalesOrderModal";
 import { OrdersHeader } from "./OrdersHeader";
 import { OrdersTable } from "./components/OrdersTable";
 import { OrdersCards } from "./components/OrdersCards";
-import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./orders.constants";
+import {
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+  type TableColumnId,
+} from "./orders.constants";
 import {
   type OrdersTableViewState,
   type OrdersQueryFilters,
@@ -58,7 +74,7 @@ export function OrdersPage() {
     fromStored: fromStoredOrders,
   });
 
-  const columnStates: ColumnStates = viewState.columnStates;
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
   const pageSize = viewState.pageSize;
@@ -67,11 +83,18 @@ export function OrdersPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [deleteOrderId, setDeleteOrderId] = useState<string | null>(null);
-  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
-  const [copyingOrder, setCopyingOrder] = useState<SalesOrderResponseSchema | null>(null);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(
+    null,
+  );
+  const [copyingOrder, setCopyingOrder] =
+    useState<SalesOrderResponseSchema | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
-  const { widths, handleMouseDown, resetWidths } = useResizableColumns(COLUMNS, "orders-table-widths");
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
+    COLUMNS,
+    "orders-table-widths",
+  );
 
   const setPage = useCallback(
     (next: number) => setViewState((prev) => ({ ...prev, page: next })),
@@ -90,7 +113,8 @@ export function OrdersPage() {
     defaultColumnStates: ORDERS_TABLE_DEFAULT_STATE.columnStates,
     search,
     onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
-    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
     onPageReset: () => setPage(1),
     onResetAll: () => setViewState(ORDERS_TABLE_DEFAULT_STATE),
     storageKey: "orders", // ✅ localStorage (filters-orders); отличается от tableKey — нормально
@@ -98,27 +122,40 @@ export function OrdersPage() {
 
   // ✅ Без any — типизированный сеттер (гайд п.3)
   const setColumnStates = useCallback(
-    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
       setViewState((prev) => ({
         ...prev,
-        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+        columnStates:
+          typeof action === "function" ? action(prev.columnStates) : action,
       }));
     },
     [setViewState],
   );
 
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
   const sortColumnId = useMemo(
-    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+    () =>
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
     [columnStates],
   );
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
   const handleColumnChange = useCallback(
-    (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev: ColumnStates) => {
-        const next: ColumnStates = { ...prev, [columnId]: { ...prev[columnId], ...patch } };
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
+          ...prev,
+          [columnId]: { ...prev[columnId], ...patch },
+        };
         if (patch.sort !== undefined && patch.sort !== null) {
-          for (const key of Object.keys(next)) {
+          for (const key of Object.keys(next) as ColumnId[]) {
             if (key !== columnId) next[key] = { ...next[key], sort: null };
           }
         }
@@ -134,10 +171,14 @@ export function OrdersPage() {
       search: search || undefined,
       // ✅ Точечный каст, без as any (гайд п.10)
       sort_by: sortColumnId
-        ? (SORT_FIELD_BY_COLUMN[sortColumnId] as OrdersQueryFilters["sort_by"])
+        ? (SORT_FIELD_BY_COLUMN[
+          sortColumnId
+        ] as OrdersQueryFilters["sort_by"])
         : undefined,
       sort_order: sortColumnId
-        ? (sortDirection === "desc" ? SortOrder.desc : SortOrder.asc)
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
         : undefined,
 
       // ✅ Существующие фильтры
@@ -165,14 +206,17 @@ export function OrdersPage() {
     [search, sortColumnId, sortDirection, headerFilters],
   );
 
-  const { data, isLoading, isFetching, refetch } = useGetSalesOrdersSalesOrdersGet(
-    { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
-    { query: { enabled: isRestored, placeholderData: keepPreviousData } },
-  );
+  const { data, isLoading, isFetching, refetch } =
+    useGetSalesOrdersSalesOrdersGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
 
   const deleteMutation = useDeleteSalesOrderSalesOrdersOrderIdDelete();
-  const acquireLockMutation = useAcquireSalesOrderLockSalesOrdersOrderIdLockPost();
-  const releaseLockMutation = useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete();
+  const acquireLockMutation =
+    useAcquireSalesOrderLockSalesOrdersOrderIdLockPost();
+  const releaseLockMutation =
+    useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete();
 
   const {
     isModalOpen,
@@ -184,8 +228,10 @@ export function OrdersPage() {
     handleModalClose,
   } = useDocumentModal<SalesOrderResponseSchema>({
     entityName: "Заказ",
-    acquireLockFn: (args) => acquireLockMutation.mutateAsync({ orderId: args.id }),
-    releaseLockFn: (args) => releaseLockMutation.mutateAsync({ orderId: args.id }),
+    acquireLockFn: (args) =>
+      acquireLockMutation.mutateAsync({ orderId: args.id }),
+    releaseLockFn: (args) =>
+      releaseLockMutation.mutateAsync({ orderId: args.id }),
   });
 
   useReleaseLockOnUnload({
@@ -263,23 +309,35 @@ export function OrdersPage() {
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
-          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+          description:
+            err?.response?.data?.detail ||
+            "Не удалось определить страницу записи",
         });
       }
     },
-    [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
   );
 
-  // ✅ handleDelete с обработкой 423 (гайд п.18)
-  const handleDelete = async () => {
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
     if (!deleteOrderId) return;
     try {
       await deleteMutation.mutateAsync({ orderId: deleteOrderId });
       await refetch();
-      setDeleteOrderId(null);
       toast({ title: "Заказ удалён" });
     } catch (error: unknown) {
-      const err = error as { response?: { status?: number; data?: { detail?: string } } };
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
       toast({
         variant: "destructive",
         title: "Ошибка удаления",
@@ -288,19 +346,45 @@ export function OrdersPage() {
             ? "Заказ заблокирован другим пользователем и не может быть удалён"
             : err?.response?.data?.detail || "Не удалось удалить заказ",
       });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteOrderId(null);
     }
-  };
+  }, [deleteOrderId, deleteMutation, refetch, toast]);
 
-  // ✅ Копирование (гайд п.17)
-  const handleCopy = (item: SalesOrderResponseSchema) => {
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: SalesOrderResponseSchema) => {
     setCopyingOrder(item);
     setIsCopyOpen(true);
-  };
+  }, []);
 
-  const handleCopyModalClose = (open: boolean) => {
+  const handleCopyModalClose = useCallback((open: boolean) => {
     setIsCopyOpen(open);
     if (!open) setCopyingOrder(null);
-  };
+  }, []);
+
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в OrdersTable.emptyState
+  //    и в мобильной ветке (OrdersCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Заказов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся заказы, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex flex-col h-full gap-4 overflow-hidden">
@@ -315,12 +399,10 @@ export function OrdersPage() {
           activeFiltersCount={totalActiveFilters}
           onResetFilters={resetAllFilters}
           onResetWidths={resetWidths}
-
           statusFilter={headerFilters.docStatus}
           onStatusFilterChange={(v) => setFilter("docStatus", v)}
           deliveryDateRange={headerFilters.deliveryDateRange}
           onDeliveryDateRangeChange={(r) => setFilter("deliveryDateRange", r)}
-
           customerIdFilter={headerFilters.customerId}
           onCustomerIdFilterChange={(v) => setFilter("customerId", v)}
           supplierIdFilter={headerFilters.supplierId}
@@ -338,56 +420,45 @@ export function OrdersPage() {
       <div className="flex-1 min-h-0">
         {!isRestored || isLoading ? (
           <DocumentSkeleton rows={5} />
-        ) : items.length ? (
+        ) : (
           <>
             <div className="hidden lg:block w-full h-full">
               <OrdersTable
                 items={items}
                 isFetching={isFetching}
-                isLoading={isLoading}
-                widths={widths}
-                handleMouseDown={handleMouseDown}
+                widths={widths as Record<TableColumnId, number>}
+                handleMouseDown={
+                  handleMouseDown as (
+                    columnId: TableColumnId,
+                    e: React.MouseEvent,
+                  ) => void
+                }
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedOrderId}
                 onEdit={openEdit}
-                onCopy={handleCopy}
+                onCopy={openCopy}
                 onDelete={setDeleteOrderId}
                 sortColumnId={sortColumnId}
+                emptyState={emptyState}
               />
             </div>
             <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
-              <OrdersCards
-                items={items}
-                onEdit={openEdit}
-                onCopy={handleCopy}
-                onDelete={setDeleteOrderId}
-                highlightedId={highlightedOrderId}
-                isFetching={isFetching}
-                isLoading={isLoading}
-                sortColumnId={sortColumnId}
-              />
+              {items.length ? (
+                <OrdersCards
+                  items={items}
+                  onEdit={openEdit}
+                  onCopy={openCopy}
+                  onDelete={setDeleteOrderId}
+                  highlightedId={highlightedOrderId}
+                  isFetching={isFetching}
+                  sortColumnId={sortColumnId}
+                />
+              ) : (
+                emptyState
+              )}
             </div>
           </>
-        ) : (
-          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
-            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
-            <p className="text-lg font-medium">
-              {totalActiveFilters > 0 || search
-                ? "По вашему запросу ничего не найдено"
-                : "Заказов пока нет"}
-            </p>
-            <p className="text-sm mb-4">
-              {totalActiveFilters > 0 || search
-                ? "Попробуйте изменить параметры поиска или фильтры"
-                : "Как только появятся заказы, они отобразятся здесь"}
-            </p>
-            {(totalActiveFilters > 0 || search) && (
-              <Button variant="outline" onClick={resetAllFilters}>
-                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
-              </Button>
-            )}
-          </div>
         )}
       </div>
 
@@ -399,7 +470,13 @@ export function OrdersPage() {
           isFetching={isFetching}
           jumpInput={jumpInput}
           onPageChange={setPage}
-          onPageSizeChange={(val) => setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }))}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
           onJumpInputChange={setJumpInput}
         />
       </div>
@@ -427,20 +504,31 @@ export function OrdersPage() {
         />
       )}
 
-      <AlertDialog open={!!deleteOrderId} onOpenChange={(open) => !open && setDeleteOrderId(null)}>
+      <AlertDialog
+        open={!!deleteOrderId}
+        onOpenChange={(open) => !open && setDeleteOrderId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить заказ?</AlertDialogTitle>
-            <AlertDialogDescription>Заказ будет помечен как удалённый.</AlertDialogDescription>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
+            <AlertDialogDescription>
+              Заказ будет помечен как удалённый (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleteMutation.isPending}
-              className="bg-destructive text-destructive-foreground"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleteMutation.isPending ? <Loader2 className="animate-spin mr-2 h-4 w-4" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              {deleteMutation.isPending ? (
+                <Loader2 className="animate-spin mr-2 h-4 w-4" />
+              ) : (
+                <Trash2 className="mr-2 h-4 w-4" />
+              )}
               Удалить
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -23,6 +23,18 @@ const DOC_STATUS_OPTIONS = Object.entries(DOC_STATUS_LABELS).map(
     ([value, label]) => ({ value, label }),
 );
 
+// ✅ Эталон классов для Input внутри FilterField (гайд п.4)
+const FILTER_INPUT_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none";
+
+// ✅ Эталон классов для SelectTrigger внутри FilterField (гайд п.4)
+const FILTER_SELECT_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate";
+
+// ✅ Эталон классов для ReferenceSelect.triggerClassName (гайд п.4)
+const FILTER_REFERENCE_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors";
+
 interface OrdersHeaderProps {
     searchInput: string;
     onSearchInputChange: (value: string) => void;
@@ -86,7 +98,7 @@ export const OrdersHeader = ({
                     value={searchInput}
                     onChange={(e) => onSearchInputChange(e.target.value)}
                     placeholder="Поиск по номеру..."
-                    className="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm text-muted-foreground w-full outline-none"
+                    className={FILTER_INPUT_CLASS}
                 />
             </FilterField>
 
@@ -98,7 +110,7 @@ export const OrdersHeader = ({
                 widthClass="lg:w-[220px]"
             >
                 <Select value={statusFilter || "all"} onValueChange={(val) => onStatusFilterChange(val === "all" ? undefined : val)}>
-                    <SelectTrigger className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate">
+                    <SelectTrigger className={FILTER_SELECT_TRIGGER_CLASS}>
                         <SelectValue placeholder="Все статусы" />
                     </SelectTrigger>
                     <SelectContent>
@@ -125,7 +137,7 @@ export const OrdersHeader = ({
                     onValueChange={(v) => onCustomerIdFilterChange(v || undefined)}
                     placeholder="Все заказчики"
                     heading="Заказчики"
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 
@@ -144,7 +156,7 @@ export const OrdersHeader = ({
                     onValueChange={(v) => onSupplierIdFilterChange(v || undefined)}
                     placeholder="Все поставщики"
                     heading="Поставщики"
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 
@@ -163,7 +175,7 @@ export const OrdersHeader = ({
                     onValueChange={(v) => onManagerIdFilterChange(v || undefined)}
                     placeholder="Все менеджеры"
                     heading="Менеджеры"
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 

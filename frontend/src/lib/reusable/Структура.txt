@@ -1,11 +1,18 @@
 src/lib/reusable/
-├── ColumnHeaderMenu.tsx            (Меню сортировки и фильтрации для заголовков таблиц)
+├── ColumnHeaderMenu.tsx            (Меню сортировки и фильтрации для заголовков таблиц; generic TId, ColumnDef<TId>, ColumnStates<TId>)
 ├── DocumentHeader.tsx              (Универсальный каркас заголовка страницы документа: кнопки, счетчики, слот для фильтров)
-├── DocumentTable.tsx               (Универсальная таблица: ресайз, sticky-заголовки, группировка, рендер ячеек через renderCell)
+├── DocumentTable.tsx               (Универсальная таблица: один конфиг columns, generic TId, ресайз, sticky-заголовки, группировка, renderCell, skeleton/empty-state, stopPropagation)
 ├── DocumentSkeleton.tsx            (Универсальный скелетон для таблиц и карточек во время загрузки)
 ├── FilterField.tsx                 (Обертка для полей фильтра: иконка, рамка, кнопка очистки)
 ├── Pagination.tsx                  (Универсальная пагинация для всех таблиц)
 ├── tableLocate.utils.ts            (Утилита для поиска записи по страницам после сохранения)
+├── withTooltip.tsx                 (✅ Обёртка Tooltip: проверяет !tooltipText || tooltipText === "—"; требует TooltipProvider выше по дереву)
+│
+├── cells/                          (✅ Примитивы ячеек таблицы — семантика вместо ручных withTooltip/formatDate)
+│   ├── index.ts                    (Barrel: DocumentNameCell, NullableTextCell, DateCell)
+│   ├── DocumentNameCell.tsx        (Название-ссылка документа: кнопка + Lock при isLocked, fallback «Без номера», withTooltip — Правило №39)
+│   ├── NullableTextCell.tsx        (Денормализованное имя/текст: value || "—" + withTooltip — Правило №42)
+│   └── DateCell.tsx                (Дата/дата-время: iso + withTime, «—» при пустом, Intl.DateTimeFormat module-level — гайд п.5)
 │
 ├── DesktopCalendarPopover.tsx      (Календарь для выбора ПЕРИОДА — десктоп)
 ├── MobileCalendarDialog.tsx        (Календарь для выбора ПЕРИОДА — мобилка)
@@ -15,7 +22,8 @@ src/lib/reusable/
 ├── MobileReferenceSelect.tsx       (Селект с поиском — мобилка)
 ├── ReferenceSelect.tsx             (Фасад: авто-переключение Desktop/Mobile селектов)
 ├── ReferenceMultiSelectChips.tsx   (Мультивыбор с отображением выбранных элементов в виде чипсов)
-└── TenantReferenceMultiSelect.tsx  (✅ НОВЫЙ: общий виджет выбора организаций (тенантов) — используется в core/doctypes и др.)
+└── TenantReferenceMultiSelect.tsx  (Общий виджет выбора организаций (тенантов) — используется в core/doctypes и др.)
+
 
 # ⚠️ СТАРЫЙ ФАЙЛ (проверить использование, при отсутствии импортов — удалить):
 # └── ReferenceMultiSelect.tsx        (Базовый мультивыбор из справочника: чекбоксы, поиск, пагинация)  [старый]

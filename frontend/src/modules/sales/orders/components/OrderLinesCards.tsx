@@ -15,11 +15,14 @@ interface OrderLinesCardsProps {
 
 type GoodsOption = { id: string; name: string };
 
+// ✅ Стабильная пустая ссылка вне компонента (гайд п.25)
+const EMPTY_LINES: OrderLineFormData[] = [];
+
 const nextLineNo = (lines: OrderLineFormData[]): number =>
     lines.reduce((max, line) => Math.max(max, line.line_no), 0) + 1;
 
 // ✅ Обязательно export const OrderLinesCards
-export const OrderLinesCards = ({ lines = [], onChange, readOnly }: OrderLinesCardsProps) => {
+export const OrderLinesCards = ({ lines = EMPTY_LINES, onChange, readOnly }: OrderLinesCardsProps) => {
     const [goodsLabels, setGoodsLabels] = useState<Readonly<Record<string, string>>>({});
     const lastAddedLineNoRef = useRef<number | null>(null);
 
