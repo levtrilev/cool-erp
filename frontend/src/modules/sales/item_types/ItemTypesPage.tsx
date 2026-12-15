@@ -13,7 +13,7 @@ import { Pagination } from "@/lib/reusable/Pagination";
 import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
 import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
-import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
 import { useMediaQuery } from "usehooks-ts";
 
@@ -334,7 +334,7 @@ export function ItemTypesPage() {
 
       <div className="flex-1 min-h-0">
         {!isRestored || isLoading ? (
-          <DocumentSkeleton rows={5} />
+          <DocumentListSkeleton rows={5} />
         ) : items.length ? (
           <>
             <div className="hidden lg:block w-full h-full">

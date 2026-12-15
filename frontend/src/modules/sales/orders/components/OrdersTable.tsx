@@ -37,7 +37,7 @@ import type {
 interface OrdersTableProps {
     items: SalesOrderResponseSchema[];
     isFetching: boolean;
-    // ✅ isLoading убран (гайд п.30.5, п.3 остаточных): Page показывает DocumentSkeleton
+    // ✅ isLoading убран (гайд п.30.5, п.3 остаточных): Page показывает DocumentListSkeleton
     widths: Record<TableColumnId, number>;
     handleMouseDown: (
         columnId: TableColumnId,
@@ -186,7 +186,7 @@ export const OrdersTable = ({
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedId}
                 isFetching={isFetching}
-                // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentSkeleton
+                // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentListSkeleton
                 getGroupDate={getGroupDate}
                 actions={actions}
                 minWidthClass="min-w-[1350px]"

@@ -2,7 +2,7 @@ src/lib/reusable/
 ├── ColumnHeaderMenu.tsx            (Меню сортировки и фильтрации для заголовков таблиц; generic TId, ColumnDef<TId>, ColumnStates<TId>)
 ├── DocumentHeader.tsx              (Универсальный каркас заголовка страницы документа: кнопки, счетчики, слот для фильтров)
 ├── DocumentTable.tsx               (Универсальная таблица: один конфиг columns, generic TId, ресайз, sticky-заголовки, группировка, renderCell, skeleton/empty-state, stopPropagation)
-├── DocumentSkeleton.tsx            (Универсальный скелетон для таблиц и карточек во время загрузки)
+├── DocumentListSkeleton.tsx        (Универсальный скелетон для таблиц и карточек во время загрузки)
 ├── FilterField.tsx                 (Обертка для полей фильтра: иконка, рамка, кнопка очистки)
 ├── Pagination.tsx                  (Универсальная пагинация для всех таблиц)
 ├── tableLocate.utils.ts            (Утилита для поиска записи по страницам после сохранения)

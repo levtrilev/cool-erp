@@ -18,7 +18,7 @@ import { Pagination } from "@/lib/reusable/Pagination";
 import { DocumentHeader } from "@/lib/reusable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/FilterField";
 import { ReferenceSelect, type ReferenceItem } from "@/lib/reusable/ReferenceSelect";
-import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
@@ -405,7 +405,7 @@ export const AdminUsersPage = () => {
 
       <div className="flex-1 min-h-0">
         {isLoading ? (
-          <DocumentSkeleton rows={5} />
+          <DocumentListSkeleton rows={5} />
         ) : isError || !data ? (
           <div className="flex flex-col items-center justify-center text-destructive py-12 text-center px-4 h-full">
             Не удалось загрузить список пользователей

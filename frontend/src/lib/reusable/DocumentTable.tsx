@@ -31,7 +31,7 @@ export interface DocumentTableProps<T, TId extends string = string> {
     highlightedId: string | null;
     isFetching: boolean;
     /**
-     * ✅ Опционально (гайд п.30.5): модули с Page-level DocumentSkeleton
+     * ✅ Опционально (гайд п.30.5): модули с Page-level DocumentListSkeleton
      * могут не передавать — DocumentTable использует `isLoading ?? false`.
      * Модули без Page-level скелетона (справочники) — передают.
      */
@@ -121,7 +121,7 @@ function DocumentTableImpl<T extends { id: string }, TId extends string = string
 
     return (
         <div className="w-full h-full overflow-x-auto">
-            <div className={`h-full overflow-y-auto ${maxHeightClass} ${DEFAULT_MIN_HEIGHT_CLASS} rounded-md border relative`}>
+            <div className={`h-full overflow-y-auto ${maxHeightClass} ${DEFAULT_MIN_HEIGHT_CLASS} rounded-md border relative flex flex-col`}>
                 <Table
                     className={`w-full table-fixed ${minWidthClass ?? ""}`}
                     style={{
@@ -142,21 +142,10 @@ function DocumentTableImpl<T extends { id: string }, TId extends string = string
                         </TableRow>
                     </TableHeader>
 
-                    <TableBody className={isFetching && !isLoading ? "opacity-60 transition-opacity" : ""}>
-                        {isLoading ? (
-                            <TableRow>
-                                <TableCell colSpan={totalColSpan} className="h-40 text-center">
-                                    <Loader2 className="mx-auto h-6 w-6 animate-spin" />
-                                </TableCell>
-                            </TableRow>
-                        ) : items.length === 0 ? (
-                            <TableRow>
-                                <TableCell colSpan={totalColSpan} className="h-24 text-center text-muted-foreground">
-                                    {emptyState ?? "Ничего не найдено"}
-                                </TableCell>
-                            </TableRow>
-                        ) : (
-                            items.map((item, index) => {
+                    {/* ✅ TableBody рендерится только при items.length > 0 (и не isLoading) */}
+                    {!isLoading && items.length > 0 && (
+                        <TableBody className={isFetching ? "opacity-60 transition-opacity" : ""}>
+                            {items.map((item, index) => {
                                 const currentGroupDate = groupKeys ? groupKeys[index] : null;
                                 const prevGroupDate = groupKeys && index > 0 ? groupKeys[index - 1] : null;
                                 const showDateHeader =
@@ -214,10 +203,21 @@ function DocumentTableImpl<T extends { id: string }, TId extends string = string
                                         </TableRow>
                                     </React.Fragment>
                                 );
-                            })
-                        )}
-                    </TableBody>
+                            })}
+                        </TableBody>
+                    )}
                 </Table>
+
+                {/* ✅ Empty-state / Loader — вне TableBody, по центру области под шапкой */}
+                {isLoading ? (
+                    <div className="flex-1 flex items-center justify-center">
+                        <Loader2 className="h-6 w-6 animate-spin" />
+                    </div>
+                ) : items.length === 0 ? (
+                    <div className="flex-1 flex items-center justify-center px-4">
+                        {emptyState ?? "Ничего не найдено"}
+                    </div>
+                ) : null}
             </div>
         </div>
     );

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useMediaQuery } from "usehooks-ts";
 import { Pagination } from "@/lib/reusable/Pagination";
-import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 import type { ColumnState } from "@/lib/reusable/ColumnHeaderMenu";
@@ -261,9 +261,9 @@ export function AdminRolesPage() {
       </div>
 
       <div className="flex-1 min-h-0">
-        {/* ✅ DocumentSkeleton вместо Loader2 (гайд п.3) */}
+        {/* ✅ DocumentListSkeleton вместо Loader2 (гайд п.3) */}
         {!isRestored || isLoading ? (
-          <DocumentSkeleton rows={5} />
+          <DocumentListSkeleton rows={5} />
         ) : roles.length === 0 ? (
           <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
             <ListFilter className="h-12 w-12 mb-4 opacity-20" />
