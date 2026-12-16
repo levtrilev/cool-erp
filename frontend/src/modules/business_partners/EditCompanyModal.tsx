@@ -3,14 +3,20 @@ import { useEffect, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Check, AlertCircle } from "lucide-react";
+import { Loader2, Check, AlertCircle, Lock as LockIcon } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 
 import {
   useCreateCompanyBusinessPartnersCompaniesPost,
@@ -20,16 +26,21 @@ import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/aut
 import type { BpCompanyResponseSchema } from "@/api/generated/coolERP.schemas";
 
 import { CompanyCustomFields } from "./CompanyCustomFields";
-import { companyFormSchema, CREATE_DEFAULTS, type CompanyFormData } from "./schemas";
+import {
+  companyFormSchema,
+  CREATE_DEFAULTS,
+  type CompanyFormData,
+} from "./schemas";
+import type { CompanyResponseWithNames } from "./companies.utils";
 
 interface EditCompanyModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: BpCompanyResponseSchema | null;
-  onSaved: (id: string, name: string) => Promise<void>;
+  onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
-  copyFromData?: BpCompanyResponseSchema | null;
+  copyFromCompany?: BpCompanyResponseSchema | null;
 }
 
 export function EditCompanyModal({
@@ -39,7 +50,7 @@ export function EditCompanyModal({
   onSaved,
   readOnly = false,
   readOnlyReason,
-  copyFromData,
+  copyFromCompany,
 }: EditCompanyModalProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -47,17 +58,25 @@ export function EditCompanyModal({
   const currentTenantId = userData?.data?.tenant_id;
   const currentTenantName = userData?.data?.tenant_name;
 
-  const isEdit = !!initialData && !copyFromData;
-  const isCopy = !!copyFromData;
-  const sourceData = copyFromData ?? initialData ?? null;
+  const isEdit = !!initialData && !copyFromCompany;
+  const isCopy = !!copyFromCompany;
+  const sourceData = copyFromCompany ?? initialData ?? null;
+  const sourceWithNames = sourceData as CompanyResponseWithNames | null;
 
-  const { control, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<CompanyFormData>({
+  const {
+    control,
+    handleSubmit,
+    reset,
+    register,
+    formState: { errors, isSubmitting },
+  } = useForm<CompanyFormData>({
     resolver: zodResolver(companyFormSchema),
     defaultValues: CREATE_DEFAULTS,
   });
 
   const createMutation = useCreateCompanyBusinessPartnersCompaniesPost();
-  const updateMutation = useUpdateCompanyBusinessPartnersCompaniesCompanyIdPut();
+  const updateMutation =
+    useUpdateCompanyBusinessPartnersCompaniesCompanyIdPut();
 
   useEffect(() => {
     if (open) {
@@ -77,7 +96,9 @@ export function EditCompanyModal({
           contact: sourceData.contact || "",
           section_id: sourceData.section_id,
           doc_number: isCopy ? "" : sourceData.doc_number || "",
-          doc_date: sourceData.doc_date ? format(new Date(sourceData.doc_date), "yyyy-MM-dd") : "",
+          doc_date: sourceData.doc_date
+            ? format(parseISO(sourceData.doc_date), "yyyy-MM-dd")
+            : "",
         });
       } else {
         reset(CREATE_DEFAULTS);
@@ -93,46 +114,73 @@ export function EditCompanyModal({
   const watchedValues = useWatch({ control });
 
   const hasBasicsChanges = useMemo(() => {
-    if (!sourceData) return false;
+    if (!sourceData) return isEdit ? false : true;
     return (
       (watchedValues.name || "") !== (sourceData.name || "") ||
       (watchedValues.fullname || "") !== (sourceData.fullname || "") ||
       (watchedValues.inn || "") !== (sourceData.inn || "") ||
       (watchedValues.kpp || "") !== (sourceData.kpp || "") ||
       (watchedValues.region_id || "") !== (sourceData.region_id || "") ||
-      (watchedValues.is_customer ?? false) !== (sourceData.is_customer ?? false) ||
-      (watchedValues.is_supplier ?? false) !== (sourceData.is_supplier ?? false)
+      (watchedValues.is_customer ?? false) !==
+      (sourceData.is_customer ?? false) ||
+      (watchedValues.is_supplier ?? false) !==
+      (sourceData.is_supplier ?? false)
     );
-  }, [watchedValues, sourceData]);
+  }, [watchedValues, sourceData, isEdit]);
 
   const hasContactsChanges = useMemo(() => {
-    if (!sourceData) return false;
+    if (!sourceData) return isEdit ? false : true;
     return (
-      (watchedValues.address_legal || "") !== (sourceData.address_legal || "") ||
+      (watchedValues.address_legal || "") !==
+      (sourceData.address_legal || "") ||
       (watchedValues.address_fact || "") !== (sourceData.address_fact || "") ||
       (watchedValues.phone || "") !== (sourceData.phone || "") ||
       (watchedValues.email || "") !== (sourceData.email || "") ||
       (watchedValues.contact || "") !== (sourceData.contact || "")
     );
-  }, [watchedValues, sourceData]);
+  }, [watchedValues, sourceData, isEdit]);
 
   const hasDocumentChanges = useMemo(() => {
-    if (!sourceData) return false;
-    const initialDocDate = sourceData.doc_date ? format(new Date(sourceData.doc_date), "yyyy-MM-dd") : "";
+    if (!sourceData) return isEdit ? false : true;
+    const initialDocDate = sourceData.doc_date
+      ? format(parseISO(sourceData.doc_date), "yyyy-MM-dd")
+      : "";
     return (
       (watchedValues.section_id || "") !== (sourceData.section_id || "") ||
       (watchedValues.doc_number || "") !== (sourceData.doc_number || "") ||
       (watchedValues.doc_date || "") !== initialDocDate
     );
-  }, [watchedValues, sourceData]);
+  }, [watchedValues, sourceData, isEdit]);
 
-  const hasAnyChanges = hasBasicsChanges || hasContactsChanges || hasDocumentChanges;
+  const hasAnyChanges =
+    hasBasicsChanges || hasContactsChanges || hasDocumentChanges;
+
+  // ✅ Ошибка «нет организации» в формате, который понимает useDocumentSave
+  const throwNoTenantError = (): never => {
+    const error = new Error("Не определена текущая организация") as Error & {
+      response?: { data?: { detail?: string } };
+    };
+    error.response = {
+      data: { detail: "Не определена текущая организация" },
+    };
+    throw error;
+  };
 
   const onSubmit = async (data: CompanyFormData) => {
     if (readOnly) return;
+    // ✅ проверка tenant_id через throwNoTenantError (гайд п.27.2)
     if (!currentTenantId) {
-      toast({ variant: "destructive", title: "Ошибка", description: "Не определена текущая организация" });
-      return;
+      try {
+        throwNoTenantError();
+      } catch (error: unknown) {
+        const err = error as { response?: { data?: { detail?: string } } };
+        toast({
+          variant: "destructive",
+          title: "Ошибка",
+          description: err?.response?.data?.detail,
+        });
+        return;
+      }
     }
 
     try {
@@ -140,36 +188,75 @@ export function EditCompanyModal({
         await updateMutation.mutateAsync({
           companyId: initialData.id,
           data: {
-            name: data.name, fullname: data.fullname || null, inn: data.inn || null, kpp: data.kpp || null,
-            region_id: data.region_id || null, is_customer: data.is_customer ?? false, is_supplier: data.is_supplier ?? false,
-            address_legal: data.address_legal || null, address_fact: data.address_fact || null, phone: data.phone || null,
-            email: data.email || null, contact: data.contact || null, section_id: data.section_id,
-            doc_number: data.doc_number || null, doc_date: data.doc_date || null, version: initialData.version,
+            name: data.name,
+            fullname: data.fullname || null,
+            inn: data.inn || null,
+            kpp: data.kpp || null,
+            region_id: data.region_id || null,
+            is_customer: data.is_customer ?? false,
+            is_supplier: data.is_supplier ?? false,
+            address_legal: data.address_legal || null,
+            address_fact: data.address_fact || null,
+            phone: data.phone || null,
+            email: data.email || null,
+            contact: data.contact || null,
+            section_id: data.section_id,
+            doc_number: data.doc_number || null,
+            doc_date: data.doc_date || null,
+            version: initialData.version,
           },
         });
-        await queryClient.invalidateQueries({ queryKey: ["business-partners-companies"] });
-        onOpenChange(false); reset(CREATE_DEFAULTS); await onSaved(initialData.id, data.name);
+        await queryClient.invalidateQueries({
+          queryKey: ["business-partners-companies"],
+        });
+        onOpenChange(false);
+        reset(CREATE_DEFAULTS);
+        await onSaved(initialData.id, data.name);
       } else {
         const res = await createMutation.mutateAsync({
           data: {
-            name: data.name, fullname: data.fullname || null, inn: data.inn || null, kpp: data.kpp || null,
-            region_id: data.region_id || null, is_customer: data.is_customer ?? false, is_supplier: data.is_supplier ?? false,
-            address_legal: data.address_legal || null, address_fact: data.address_fact || null, phone: data.phone || null,
-            email: data.email || null, contact: data.contact || null, tenant_id: currentTenantId, section_id: data.section_id,
-            doc_number: data.doc_number || null, doc_date: data.doc_date || null,
+            name: data.name,
+            fullname: data.fullname || null,
+            inn: data.inn || null,
+            kpp: data.kpp || null,
+            region_id: data.region_id || null,
+            is_customer: data.is_customer ?? false,
+            is_supplier: data.is_supplier ?? false,
+            address_legal: data.address_legal || null,
+            address_fact: data.address_fact || null,
+            phone: data.phone || null,
+            email: data.email || null,
+            contact: data.contact || null,
+            tenant_id: currentTenantId,
+            section_id: data.section_id,
+            doc_number: data.doc_number || null,
+            doc_date: data.doc_date || null,
           },
         });
-        await queryClient.invalidateQueries({ queryKey: ["business-partners-companies"] });
-        onOpenChange(false); reset(CREATE_DEFAULTS); const newId = res.data?.id || ""; await onSaved(newId, data.name);
+        await queryClient.invalidateQueries({
+          queryKey: ["business-partners-companies"],
+        });
+        onOpenChange(false);
+        reset(CREATE_DEFAULTS);
+        const newId = res.data?.id || "";
+        await onSaved(newId, data.name);
       }
     } catch (error: unknown) {
       let message = "Не удалось сохранить компанию";
-      const err = error as { response?: { status?: number; data?: { detail?: string } } };
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
       const status = err?.response?.status;
-      if (status === 409) message = "Карточка изменена другим пользователем. Обновите данные.";
-      else if (status === 423) message = "Карточка редактируется другим пользователем.";
+      if (status === 409)
+        message = "Карточка изменена другим пользователем. Обновите данные.";
+      else if (status === 423)
+        message = "Карточка редактируется другим пользователем.";
       else if (err?.response?.data?.detail) message = err.response.data.detail;
-      toast({ variant: "destructive", title: "Ошибка сохранения", description: message });
+      toast({
+        variant: "destructive",
+        title: "Ошибка сохранения",
+        description: message,
+      });
     }
   };
 
@@ -178,23 +265,51 @@ export function EditCompanyModal({
       <DialogContent className="max-h-[90vh] overflow-y-auto p-4 sm:p-6 w-[95vw] sm:w-[800px] sm:max-w-[800px]">
         <DialogHeader>
           <DialogTitle>
-            {readOnly ? "Просмотр компании" : isEdit ? `Редактирование: ${sourceData?.name}` : isCopy ? `Копирование: ${sourceData?.name}` : "Новая компания"}
+            {readOnly
+              ? "Просмотр компании"
+              : isEdit
+                ? `Редактировать компанию: ${sourceData?.name ?? ""}`
+                : isCopy
+                  ? `Копирование компании: ${sourceData?.name ?? ""}`
+                  : "Новая компания"}
           </DialogTitle>
         </DialogHeader>
 
         {readOnly && (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>Только чтение</AlertTitle>
-            <AlertDescription>{readOnlyReason || "Компания редактируется другим пользователем."}</AlertDescription>
+          <Alert variant="destructive" className="flex items-center gap-3 py-2.5">
+            {readOnlyReason?.includes("редактируется другим пользователем") ? (
+              <LockIcon className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" />
+            )}
+            <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <AlertTitle className="font-semibold mb-0">
+                Только чтение:
+              </AlertTitle>
+              <AlertDescription className="text-muted-foreground inline">
+                {readOnlyReason ?? "Компания недоступна для редактирования."}
+              </AlertDescription>
+            </div>
           </Alert>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" id="company-form">
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="space-y-4"
+          id="company-form"
+        >
           <div className="space-y-2">
-            <Label>Наименование <span className="text-destructive">*</span></Label>
-            <Input {...control.register("name")} placeholder="Например: ООО «Ромашка»" disabled={readOnly} />
-            {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+            <Label>
+              Наименование <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              {...register("name")}
+              placeholder="Например: ООО «Ромашка»"
+              disabled={readOnly}
+            />
+            {errors.name && (
+              <p className="text-xs text-destructive">{errors.name.message}</p>
+            )}
           </div>
 
           <CompanyCustomFields
@@ -206,17 +321,36 @@ export function EditCompanyModal({
             hasDocumentChanges={hasDocumentChanges}
             currentTenantName={currentTenantName || undefined}
             currentTenantId={currentTenantId}
-            initialRegionName={sourceData?.region_name || undefined}
-            initialSectionName={sourceData?.section_name || undefined}
+            initialRegionName={sourceWithNames?.region_name || undefined}
+            initialSectionName={sourceWithNames?.section_name || undefined}
           />
 
           <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end mt-4">
-            <Button type="button" variant="outline" className="w-full sm:w-auto min-w-24" onClick={() => handleOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto min-w-24"
+              onClick={() => handleOpenChange(false)}
+            >
               {readOnly ? "Закрыть" : "Отмена"}
             </Button>
             {!readOnly && (
-              <Button type="submit" form="company-form" className="w-full sm:w-auto" disabled={isSubmitting || createMutation.isPending || updateMutation.isPending || (isEdit && !hasAnyChanges)}>
-                {(isSubmitting || createMutation.isPending || updateMutation.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              <Button
+                type="submit"
+                form="company-form"
+                className="w-full sm:w-auto"
+                disabled={
+                  isSubmitting ||
+                  createMutation.isPending ||
+                  updateMutation.isPending ||
+                  (isEdit && !hasAnyChanges)
+                }
+              >
+                {(isSubmitting ||
+                  createMutation.isPending ||
+                  updateMutation.isPending) && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
                 <Check className="mr-2 h-4 w-4" />
                 {isEdit ? "Сохранить" : "Создать"}
               </Button>

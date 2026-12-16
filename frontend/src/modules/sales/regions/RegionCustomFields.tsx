@@ -22,21 +22,29 @@ export const RegionCustomFields = ({
     hasBasicsChanges,
     hasDocumentChanges,
 }: RegionCustomFieldsProps) => {
-
-
     return (
         <Tabs defaultValue="main" className="w-full">
             <TabsList className="grid w-full grid-cols-2 h-auto gap-1 p-1">
-                <TabsTrigger value="main" className="relative text-xs sm:text-sm px-1 sm:px-3 py-2 h-full whitespace-normal leading-tight">
+                <TabsTrigger
+                    value="main"
+                    className="relative text-xs sm:text-sm px-1 sm:px-3 py-2 h-full whitespace-normal leading-tight"
+                >
                     Реквизиты
                     {hasBasicsChanges && (
-                        <span className="absolute -top-1 -right-1 text-amber-500 text-xl font-bold leading-none">*</span>
+                        <span className="absolute -top-1 -right-1 text-amber-500 text-xl font-bold leading-none">
+                            *
+                        </span>
                     )}
                 </TabsTrigger>
-                <TabsTrigger value="document" className="relative text-xs sm:text-sm px-1 sm:px-3 py-2 h-full whitespace-normal leading-tight">
+                <TabsTrigger
+                    value="document"
+                    className="relative text-xs sm:text-sm px-1 sm:px-3 py-2 h-full whitespace-normal leading-tight"
+                >
                     Документ
                     {hasDocumentChanges && (
-                        <span className="absolute -top-1 -right-1 text-amber-500 text-xl font-bold leading-none">*</span>
+                        <span className="absolute -top-1 -right-1 text-amber-500 text-xl font-bold leading-none">
+                            *
+                        </span>
                     )}
                 </TabsTrigger>
             </TabsList>
@@ -44,15 +52,23 @@ export const RegionCustomFields = ({
             {/* ВКЛАДКА 1: РЕКВИЗИТЫ */}
             <TabsContent value="main" className="space-y-4 mt-4 min-h-[250px]">
                 <div className="space-y-2">
-                    <Label>Название региона <span className="text-destructive">*</span></Label>
+                    <Label>
+                        Название региона <span className="text-destructive">*</span>
+                    </Label>
                     <Controller
                         name="name"
                         control={control}
                         render={({ field }) => (
-                            <Input {...field} placeholder="Например: Сибирь" disabled={readOnly} />
+                            <Input
+                                {...field}
+                                placeholder="Например: Сибирь"
+                                disabled={readOnly}
+                            />
                         )}
                     />
-                    {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+                    {errors.name && (
+                        <p className="text-xs text-destructive">{errors.name.message}</p>
+                    )}
                 </div>
 
                 <div className="space-y-2">
@@ -61,10 +77,16 @@ export const RegionCustomFields = ({
                         name="capital"
                         control={control}
                         render={({ field }) => (
-                            <Input {...field} placeholder="Например: Новосибирск" disabled={readOnly} />
+                            <Input
+                                {...field}
+                                placeholder="Например: Новосибирск"
+                                disabled={readOnly}
+                            />
                         )}
                     />
-                    {errors.capital && <p className="text-xs text-destructive">{errors.capital.message}</p>}
+                    {errors.capital && (
+                        <p className="text-xs text-destructive">{errors.capital.message}</p>
+                    )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -74,10 +96,16 @@ export const RegionCustomFields = ({
                             name="code"
                             control={control}
                             render={({ field }) => (
-                                <Input {...field} placeholder="Например: RU-SIB" disabled={readOnly} />
+                                <Input
+                                    {...field}
+                                    placeholder="Например: RU-SIB"
+                                    disabled={readOnly}
+                                />
                             )}
                         />
-                        {errors.code && <p className="text-xs text-destructive">{errors.code.message}</p>}
+                        {errors.code && (
+                            <p className="text-xs text-destructive">{errors.code.message}</p>
+                        )}
                     </div>
                     <div className="space-y-2">
                         <Label>Область / округ</Label>
@@ -85,10 +113,16 @@ export const RegionCustomFields = ({
                             name="area"
                             control={control}
                             render={({ field }) => (
-                                <Input {...field} placeholder="Например: Сибирский ФО" disabled={readOnly} />
+                                <Input
+                                    {...field}
+                                    placeholder="Например: Сибирский ФО"
+                                    disabled={readOnly}
+                                />
                             )}
                         />
-                        {errors.area && <p className="text-xs text-destructive">{errors.area.message}</p>}
+                        {errors.area && (
+                            <p className="text-xs text-destructive">{errors.area.message}</p>
+                        )}
                     </div>
                 </div>
             </TabsContent>
@@ -113,10 +147,18 @@ export const RegionCustomFields = ({
                             name="doc_number"
                             control={control}
                             render={({ field }) => (
-                                <Input {...field} placeholder="Например: РГН-001" disabled={readOnly} />
+                                <Input
+                                    {...field}
+                                    placeholder="Например: РГН-001"
+                                    disabled={readOnly}
+                                />
                             )}
                         />
-                        {errors.doc_number && <p className="text-xs text-destructive">{errors.doc_number.message}</p>}
+                        {errors.doc_number && (
+                            <p className="text-xs text-destructive">
+                                {errors.doc_number.message}
+                            </p>
+                        )}
                     </div>
                     <div className="space-y-2">
                         <Label>Дата документа</Label>
@@ -132,7 +174,11 @@ export const RegionCustomFields = ({
                                 />
                             )}
                         />
-                        {errors.doc_date && <p className="text-xs text-destructive">{errors.doc_date.message}</p>}
+                        {errors.doc_date && (
+                            <p className="text-xs text-destructive">
+                                {errors.doc_date.message}
+                            </p>
+                        )}
                     </div>
                 </div>
             </TabsContent>

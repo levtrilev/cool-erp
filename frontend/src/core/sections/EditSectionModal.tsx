@@ -5,9 +5,16 @@ import {
 } from "@/api/generated/sections/sections";
 import type { SectionResponseSchema } from "@/api/generated/coolERP.schemas";
 import { useDocumentSave } from "@/lib/document-form/useDocumentSave";
-import { DocumentFormShell, type DocumentDialogSize } from "@/lib/document-form/DocumentFormShell";
+import {
+  DocumentFormShell,
+  type DocumentDialogSize,
+} from "@/lib/document-form/DocumentFormShell";
 import { SectionCustomFields } from "./SectionCustomFields";
-import { sectionFormSchema, CREATE_DEFAULTS, type SectionFormData } from "./schemas";
+import {
+  sectionFormSchema,
+  CREATE_DEFAULTS,
+  type SectionFormData,
+} from "./schemas";
 
 const SECTION_DIALOG_SIZE: DocumentDialogSize = {
   width: 600,
@@ -28,8 +35,13 @@ interface EditSectionModalProps {
 }
 
 export const EditSectionModal = ({
-  open, onOpenChange, initialData, onSaved,
-  readOnly = false, readOnlyReason, copyFromSection = null,
+  open,
+  onOpenChange,
+  initialData,
+  onSaved,
+  readOnly = false,
+  readOnlyReason,
+  copyFromSection = null,
 }: EditSectionModalProps) => {
   const createMutation = useCreateSectionSectionsPost();
   const updateMutation = useUpdateSectionSectionsSectionIdPut();
@@ -62,14 +74,14 @@ export const EditSectionModal = ({
     buildCreatePayload: (formData) => ({
       name: formData.name,
       description: formData.description || null,
-      // tenant_id не отправляем, бэкенд берет из сессии
     }),
     buildUpdatePayload: (formData) => ({
       name: formData.name,
       description: formData.description || null,
     }),
     callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
-    callUpdate: (id, payload) => updateMutation.mutateAsync({ sectionId: id, data: payload }),
+    callUpdate: (id, payload) =>
+      updateMutation.mutateAsync({ sectionId: id, data: payload }),
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.name,
     getEntityVersion: () => 0,
@@ -85,7 +97,12 @@ export const EditSectionModal = ({
       titleEdit={`Редактировать раздел: ${initialData?.name ?? ""}`}
       titleView="Просмотр раздела"
       readOnlyReason={readOnlyReason}
-      visibility={{ hideDocStatus: true, hideTags: true, hideDocNumber: true, hideDocDate: true }}
+      visibility={{
+        hideDocStatus: true,
+        hideTags: true,
+        hideDocNumber: true,
+        hideDocDate: true,
+      }}
     >
       <SectionCustomFields
         control={docForm.control}

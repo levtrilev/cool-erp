@@ -21,7 +21,7 @@ import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 
 import {
   useGetSalesOrdersSalesOrdersGet,
@@ -47,7 +47,6 @@ import {
   COLUMNS,
   SORT_FIELD_BY_COLUMN,
   type ColumnId,
-  type TableColumnId,
 } from "./orders.constants";
 import {
   type OrdersTableViewState,
@@ -91,6 +90,9 @@ export function OrdersPage() {
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
   // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
+  //    widths: Record<TableColumnId, number>, handleMouseDown: (columnId: TableColumnId, e) => void
+  //    Совместимо с DocumentTable (Record<TId | "actions", number> = Record<TableColumnId, number>).
+  //    Касты не нужны — проверено по типам хука (generic TId из COLUMNS).
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "orders-table-widths",
@@ -426,13 +428,8 @@ export function OrdersPage() {
               <OrdersTable
                 items={items}
                 isFetching={isFetching}
-                widths={widths as Record<TableColumnId, number>}
-                handleMouseDown={
-                  handleMouseDown as (
-                    columnId: TableColumnId,
-                    e: React.MouseEvent,
-                  ) => void
-                }
+                widths={widths}
+                handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedOrderId}
@@ -443,7 +440,9 @@ export function OrdersPage() {
                 emptyState={emptyState}
               />
             </div>
-            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
+            {/* ✅ overflow-hidden: скроллится только OrdersCards (max-h + overflow-y-auto внутри),
+                иначе двойной скролл-контейнер (гайд п.6, п.31) */}
+            <div className="block lg:hidden flex-1 min-h-0 overflow-hidden">
               {items.length ? (
                 <OrdersCards
                   items={items}

@@ -3,7 +3,10 @@ import { Input } from "@/components/ui/input";
 import { Search, FolderOpen, Shapes, Landmark } from "lucide-react";
 import { DocumentHeader } from "@/lib/reusable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/FilterField";
-import { ReferenceSelect, type ReferenceItem } from "@/lib/reusable/ReferenceSelect";
+import {
+    ReferenceSelect,
+    type ReferenceItem,
+} from "@/lib/reusable/ReferenceSelect";
 import { readTenantsTenantsGet } from "@/api/generated/tenants/tenants";
 import {
     Select,
@@ -24,7 +27,6 @@ interface SectionsHeaderProps {
     activeFiltersCount?: number;
     onResetFilters?: () => void;
     onResetWidths?: () => void;
-    // ✅ Добавляем пропсы для фильтров
     sectionTypeFilter?: string;
     onSectionTypeFilterChange: (value: string | undefined) => void;
     organizationIdFilter?: string;
@@ -34,13 +36,36 @@ interface SectionsHeaderProps {
     onToggleFilters: () => void;
 }
 
+// ✅ Эталон классов для Input внутри FilterField (гайд п.4)
+const FILTER_INPUT_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none";
+
+// ✅ Эталон классов для SelectTrigger внутри FilterField (гайд п.4)
+const FILTER_SELECT_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate";
+
+// ✅ Эталон классов для ReferenceSelect.triggerClassName (гайд п.4)
+const FILTER_REFERENCE_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors";
+
 export const SectionsHeader = ({
-    searchInput, onSearchInputChange, total, isLoading, onRefresh, onCreate,
-    canManageSections, activeFiltersCount = 0, onResetFilters, onResetWidths,
-    // ✅ Деструктурируем фильтры
-    sectionTypeFilter, onSectionTypeFilterChange,
-    organizationIdFilter, onOrganizationIdFilterChange,
-    isMobile, filtersOpen, onToggleFilters,
+    searchInput,
+    onSearchInputChange,
+    total,
+    isLoading,
+    onRefresh,
+    onCreate,
+    canManageSections,
+    activeFiltersCount = 0,
+    onResetFilters,
+    onResetWidths,
+    sectionTypeFilter,
+    onSectionTypeFilterChange,
+    organizationIdFilter,
+    onOrganizationIdFilterChange,
+    isMobile,
+    filtersOpen,
+    onToggleFilters,
 }: SectionsHeaderProps) => {
     return (
         <DocumentHeader
@@ -59,17 +84,19 @@ export const SectionsHeader = ({
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}
         >
-            {/* Поиск */}
-            <FilterField icon={Search} hasValue={!!searchInput} onClear={() => onSearchInputChange("")}>
+            <FilterField
+                icon={Search}
+                hasValue={!!searchInput}
+                onClear={() => onSearchInputChange("")}
+            >
                 <Input
                     value={searchInput}
                     onChange={(e) => onSearchInputChange(e.target.value)}
                     placeholder="Поиск по названию..."
-                    className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none"
+                    className={FILTER_INPUT_CLASS}
                 />
             </FilterField>
 
-            {/* ✅ Фильтр по типу раздела */}
             <FilterField
                 icon={Shapes}
                 hasValue={!!sectionTypeFilter}
@@ -78,21 +105,24 @@ export const SectionsHeader = ({
             >
                 <Select
                     value={sectionTypeFilter ?? "all"}
-                    onValueChange={(val) => onSectionTypeFilterChange(val === "all" ? undefined : val)}
+                    onValueChange={(val) =>
+                        onSectionTypeFilterChange(val === "all" ? undefined : val)
+                    }
                 >
-                    <SelectTrigger className="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate">
+                    <SelectTrigger className={FILTER_SELECT_TRIGGER_CLASS}>
                         <SelectValue placeholder="Все типы" />
                     </SelectTrigger>
-                    <SelectContent className="min-w-[200px]"> {/* ✅ Фиксируем мин. ширину */}
+                    <SelectContent className="min-w-[200px]">
                         <SelectItem value="all">Все типы</SelectItem>
                         <SelectItem value="platform">Общий (платформенный)</SelectItem>
-                        <SelectItem value="tenant_default">Общий для организации</SelectItem>
+                        <SelectItem value="tenant_default">
+                            Общий для организации
+                        </SelectItem>
                         <SelectItem value="custom">Произвольный</SelectItem>
                     </SelectContent>
                 </Select>
             </FilterField>
 
-            {/* ✅ Фильтр по организации */}
             <FilterField
                 icon={Landmark}
                 hasValue={!!organizationIdFilter}
@@ -113,10 +143,12 @@ export const SectionsHeader = ({
                     }}
                     queryKey={["tenants-for-sections-filter"]}
                     value={organizationIdFilter || ""}
-                    onValueChange={(value) => onOrganizationIdFilterChange(value || undefined)}
+                    onValueChange={(value) =>
+                        onOrganizationIdFilterChange(value || undefined)
+                    }
                     placeholder="Все организации"
                     heading="Выберите организацию"
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
         </DocumentHeader>

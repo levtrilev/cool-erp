@@ -1,6 +1,5 @@
 // frontend/src/core/users/components/UsersTable.tsx
-
-import React from "react";
+import { useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import {
     Tooltip,
@@ -10,38 +9,49 @@ import {
 } from "@/components/ui/tooltip";
 import { Copy, Trash2 } from "lucide-react";
 import type { UserResponseSchema } from "@/api/generated/coolERP.schemas";
-import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
-import { USERS_SORT_FILTER_COLUMNS } from "../users.constants";
-import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
-import type { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import {
+    DocumentTable,
+    type DocumentTableColumn,
+} from "@/lib/reusable/DocumentTable";
+import { DocumentNameCell, NullableTextCell } from "@/lib/reusable/cells";
+import {
+    SORT_FILTER_COLUMNS,
+    type ColumnId,
+    type TableColumnId,
+} from "../users.constants";
+import type {
+    ColumnState,
+    ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 
 interface UsersTableProps {
     items: UserResponseSchema[];
     isFetching: boolean;
-    isLoading: boolean;
+    // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentListSkeleton
+    widths: Record<TableColumnId, number>;
+    handleMouseDown: (
+        columnId: TableColumnId,
+        e: React.MouseEvent,
+    ) => void;
+    columnStates: ColumnStates<ColumnId>;
+    handleColumnChange: (
+        id: ColumnId,
+        patch: Partial<ColumnState>,
+    ) => void;
     highlightedId: string | null;
     onEdit: (user: UserResponseSchema) => void;
     onCopy: (user: UserResponseSchema) => void;
-    onDeleteRequest: (userId: string) => void;
-    widths: ReturnType<typeof useResizableColumns>["widths"];
-    handleMouseDown: ReturnType<typeof useResizableColumns>["handleMouseDown"];
-    columnStates: ColumnStates;
-    handleColumnChange: (id: string, patch: Partial<ColumnState>) => void;
+    onDelete: (id: string) => void;
+    /** ✅ Прокидывается в DocumentTable.emptyState (гайд п.5) */
+    emptyState?: React.ReactNode;
 }
 
-const withTooltip = (
-    content: React.ReactNode,
-    tooltipText: string | null | undefined,
-) => {
-    if (!tooltipText || tooltipText === "—") return content;
-    return (
-        <Tooltip>
-            <TooltipTrigger asChild>{content}</TooltipTrigger>
-            <TooltipContent>
-                <p className="max-w-[300px] break-words">{tooltipText}</p>
-            </TooltipContent>
-        </Tooltip>
-    );
+/** ✅ Визуальные классы колонок — при производном columns (гайд п.30.7). */
+const COLUMN_CLASSNAMES: Partial<Record<ColumnId, string>> = {
+    name: "overflow-hidden",
+    email: "overflow-hidden text-muted-foreground",
+    tenant_name: "overflow-hidden text-muted-foreground",
+    role: "overflow-hidden",
 };
 
 /** ✅ Рендер роли с точкой-индикатором */
@@ -50,10 +60,10 @@ const renderRole = (user: UserResponseSchema) => {
     let label = "Пользователь";
 
     if (user.is_superadmin) {
-        dotColor = "bg-red-500"; // Суперадмин - красный
+        dotColor = "bg-red-500";
         label = "Суперадмин";
     } else if (user.is_admin) {
-        dotColor = "bg-blue-500"; // Админ - синий
+        dotColor = "bg-blue-500";
         label = "Администратор";
     }
 
@@ -68,118 +78,100 @@ const renderRole = (user: UserResponseSchema) => {
 export const UsersTable = ({
     items,
     isFetching,
-    isLoading,
-    highlightedId,
-    onEdit,
-    onCopy,
-    onDeleteRequest,
     widths,
     handleMouseDown,
     columnStates,
     handleColumnChange,
+    highlightedId,
+    onEdit,
+    onCopy,
+    onDelete,
+    emptyState,
 }: UsersTableProps) => {
-    const columns: DocumentTableColumn<UserResponseSchema>[] = [
-        {
-            id: "name",
-            className: "overflow-hidden",
-            renderCell: (user) => (
-                <div className="flex items-center w-full min-w-0">
-                    {withTooltip(
-                        <button
-                            type="button"
-                            onClick={() => onEdit(user)}
-                            className="text-link hover:text-link-hover hover:underline underline-offset-2 font-medium cursor-pointer truncate text-left w-full focus:outline-none"
+    // ✅ RENDER_BY_ID — useMemo (React Compiler не подключён — гайд п.30.1)
+    const RENDER_BY_ID = useMemo<
+        Record<ColumnId, (user: UserResponseSchema) => React.ReactNode>
+    >(
+        () => ({
+            name: (user) => (
+                <DocumentNameCell value={user.name} onEdit={() => onEdit(user)} />
+            ),
+            email: (user) => <NullableTextCell value={user.email} />,
+            tenant_name: (user) => (
+                <NullableTextCell value={user.tenant_name} />
+            ),
+            role: (user) => renderRole(user),
+        }),
+        [onEdit],
+    );
+
+    // ✅ columns — производный, useMemo (гайд п.30.1, п.30.7)
+    const columns = useMemo<
+        DocumentTableColumn<UserResponseSchema, ColumnId>[]
+    >(
+        () =>
+            SORT_FILTER_COLUMNS.map((def) => ({
+                ...def,
+                className: COLUMN_CLASSNAMES[def.id],
+                renderCell: RENDER_BY_ID[def.id],
+            })),
+        [RENDER_BY_ID],
+    );
+
+    // ✅ actions — useCallback (гайд п.30.1)
+    const actions = useCallback(
+        (user: UserResponseSchema) => (
+            <div className="flex items-center gap-1">
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => onCopy(user)}
                         >
-                            {user.name}
-                        </button>,
-                        user.name
-                    )}
-                </div>
-            ),
-        },
-        {
-            id: "email",
-            className: "overflow-hidden text-muted-foreground",
-            renderCell: (user) => (
-                <div className="flex items-center w-full min-w-0">
-                    {withTooltip(
-                        <div className="truncate w-full">{user.email}</div>,
-                        user.email
-                    )}
-                </div>
-            ),
-        },
-        {
-            id: "tenant_name",
-            className: "overflow-hidden text-muted-foreground",
-            renderCell: (user) => (
-                <div className="flex items-center w-full min-w-0">
-                    {withTooltip(
-                        <div className="truncate w-full">{user.tenant_name ?? "—"}</div>,
-                        user.tenant_name
-                    )}
-                </div>
-            ),
-        },
-        {
-            id: "role",
-            className: "overflow-hidden",
-            renderCell: (user) => (
-                <div className="flex items-center w-full min-w-0">
-                    {renderRole(user)}
-                </div>
-            ),
-        },
-    ];
+                            <Copy className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Копировать</p>
+                    </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => onDelete(user.id)}
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Удалить</p>
+                    </TooltipContent>
+                </Tooltip>
+            </div>
+        ),
+        [onCopy, onDelete],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <DocumentTable
                 items={items}
                 columns={columns}
-                columnDefs={USERS_SORT_FILTER_COLUMNS}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedId}
                 isFetching={isFetching}
-                isLoading={isLoading}
+                // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentListSkeleton
+                actions={actions}
                 minWidthClass="min-w-[840px]"
-                actions={(user) => (
-                    <div className="flex items-center gap-1">
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => onCopy(user)}
-                                >
-                                    <Copy className="h-4 w-4" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Копировать</p>
-                            </TooltipContent>
-                        </Tooltip>
-
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => onDeleteRequest(user.id)}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Удалить</p>
-                            </TooltipContent>
-                        </Tooltip>
-                    </div>
-                )}
+                emptyState={emptyState}
             />
         </TooltipProvider>
     );

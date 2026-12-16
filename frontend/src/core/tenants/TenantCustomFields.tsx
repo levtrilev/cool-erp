@@ -16,7 +16,10 @@ interface TenantCustomFieldsProps {
 }
 
 export const TenantCustomFields = ({
-    control, errors, readOnly, formId,
+    control,
+    errors,
+    readOnly,
+    formId,
 }: TenantCustomFieldsProps) => {
     return (
         <div className="space-y-4">
@@ -59,7 +62,9 @@ export const TenantCustomFields = ({
                     )}
                 />
                 {errors.description && (
-                    <p className="text-xs text-destructive">{errors.description.message}</p>
+                    <p className="text-xs text-destructive">
+                        {errors.description.message}
+                    </p>
                 )}
             </div>
 
@@ -77,10 +82,19 @@ export const TenantCustomFields = ({
                         />
                         <Label
                             htmlFor={`${formId}-active`}
-                            className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`}
+                            className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value
+                                    ? "text-green-600 dark:text-green-400"
+                                    : "text-muted-foreground"
+                                }`}
                         >
-                            {field.value ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <PauseCircle className="h-4 w-4 shrink-0" />}
-                            {field.value ? "Организация активна" : "Организация приостановлена"}
+                            {field.value ? (
+                                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            ) : (
+                                <PauseCircle className="h-4 w-4 shrink-0" />
+                            )}
+                            {field.value
+                                ? "Организация активна"
+                                : "Организация приостановлена"}
                         </Label>
                     </div>
                 )}

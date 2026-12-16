@@ -1,13 +1,18 @@
 // frontend/src/modules/inventory/warehouses/WarehousesPage.tsx
-
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { startOfDay, endOfDay } from "date-fns";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
@@ -15,13 +20,8 @@ import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnlo
 import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
-import { EditWarehouseModal } from "./EditWarehouseModal";
-import { WarehousesTable } from "./components/WarehousesTable";
-import { WarehousesCards } from "./components/WarehousesCards";
-import { WarehousesHeader } from "./WarehousesHeader";
-import { COLUMNS } from "./warehouses.constants";
-import { useMediaQuery } from "usehooks-ts";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
 import {
   useListWarehousesInventoryWarehousesGet,
   useDeleteWarehouseInventoryWarehousesWarehouseIdDelete,
@@ -30,8 +30,21 @@ import {
 } from "@/api/generated/inventory-warehouses/inventory-warehouses";
 import type { InvWarehouseResponseSchema } from "@/api/generated/coolERP.schemas";
 import { SortOrder } from "@/api/generated/coolERP.schemas";
-import { type ColumnState, type ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import {
+  type ColumnState,
+  type ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+
+import { EditWarehouseModal } from "./EditWarehouseModal";
+import { WarehousesTable } from "./components/WarehousesTable";
+import { WarehousesCards } from "./components/WarehousesCards";
+import { WarehousesHeader } from "./WarehousesHeader";
+import {
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+} from "./warehouses.constants";
 import {
   type WarehousesTableViewState,
   type WarehousesQueryFilters,
@@ -57,7 +70,7 @@ export function WarehousesPage() {
     fromStored: fromStoredWarehouses,
   });
 
-  const columnStates: ColumnStates = viewState.columnStates;
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
   const pageSize = viewState.pageSize;
@@ -65,11 +78,17 @@ export function WarehousesPage() {
   const [jumpInput, setJumpInput] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [deleteWarehouseId, setDeleteWarehouseId] = useState<string | null>(null);
-  const [highlightedId, setHighlightedWarehouseId] = useState<string | null>(null);
-  const [copyingWarehouse, setCopyingWarehouse] = useState<InvWarehouseResponseSchema | null>(null);
+  const [deleteWarehouseId, setDeleteWarehouseId] = useState<string | null>(
+    null,
+  );
+  const [highlightedId, setHighlightedWarehouseId] = useState<string | null>(
+    null,
+  );
+  const [copyingWarehouse, setCopyingWarehouse] =
+    useState<InvWarehouseResponseSchema | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "warehouses-table-widths",
@@ -80,7 +99,6 @@ export function WarehousesPage() {
     [setViewState],
   );
 
-  // ✅ Универсальный хук для фильтров и поиска
   const {
     searchInput,
     setSearchInput,
@@ -93,41 +111,50 @@ export function WarehousesPage() {
     defaultColumnStates: WAREHOUSES_TABLE_DEFAULT_STATE.columnStates,
     search,
     onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
-    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
     onPageReset: () => setPage(1),
-    // ✅ Сбрасываем ВСЁ состояние (включая pageSize) при клике на «Сбросить фильтры»
     onResetAll: () => setViewState(WAREHOUSES_TABLE_DEFAULT_STATE),
     storageKey: "warehouses",
   });
 
+  // ✅ Без any — типизированный сеттер (гайд п.3)
   const setColumnStates = useCallback(
-    (action: any) => {
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
       setViewState((prev) => ({
         ...prev,
-        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+        columnStates:
+          typeof action === "function" ? action(prev.columnStates) : action,
       }));
     },
     [setViewState],
   );
 
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
   const sortColumnId = useMemo(
-    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+    () =>
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
     [columnStates],
   );
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
   const handleColumnChange = useCallback(
-    (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev: ColumnStates) => {
-        const next: ColumnStates = {
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
           ...prev,
           [columnId]: { ...prev[columnId], ...patch },
         };
         if (patch.sort !== undefined && patch.sort !== null) {
-          for (const key of Object.keys(next)) {
-            if (key !== columnId) {
-              next[key] = { ...next[key], sort: null };
-            }
+          for (const key of Object.keys(next) as ColumnId[]) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
           }
         }
         return next;
@@ -137,18 +164,23 @@ export function WarehousesPage() {
     [setColumnStates, setPage],
   );
 
-  // ✅ Фильтры только из шапки (колоночных фильтров нет — только сортировка)
   const queryFilters: WarehousesQueryFilters = useMemo(
     () => ({
       search: search || undefined,
-      sort_by: (sortColumnId as WarehousesQueryFilters["sort_by"]) || undefined,
-      sort_order: sortDirection === "desc"
-        ? SortOrder.desc
-        : sortDirection === "asc"
-          ? SortOrder.asc
-          : undefined,
+      // ✅ Точечный каст, без as any (гайд п.10)
+      sort_by: sortColumnId
+        ? (SORT_FIELD_BY_COLUMN[
+          sortColumnId
+        ] as WarehousesQueryFilters["sort_by"])
+        : undefined,
+      sort_order: sortColumnId
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
+        : undefined,
       filter_author_id: headerFilters.authorId,
       filter_section_id: headerFilters.sectionId,
+      // ✅ Отправляем ISO-строки (UTC)
       filter_updated_from: headerFilters.dateRange?.from
         ? startOfDay(headerFilters.dateRange.from).toISOString()
         : undefined,
@@ -159,25 +191,18 @@ export function WarehousesPage() {
     [search, sortColumnId, sortDirection, headerFilters],
   );
 
-  const { data, isLoading, isFetching, refetch } = useListWarehousesInventoryWarehousesGet(
-    {
-      skip: (page - 1) * pageSize,
-      limit: pageSize,
-      ...queryFilters,
-    },
-    {
-      query: {
-        enabled: isRestored,
-        placeholderData: keepPreviousData,
-      },
-    },
-  );
+  const { data, isLoading, isFetching, refetch } =
+    useListWarehousesInventoryWarehousesGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
 
   const deleteMutation = useDeleteWarehouseInventoryWarehousesWarehouseIdDelete();
-  const acquireLockMutation = useAcquireWarehouseLockInventoryWarehousesWarehouseIdLockPost();
-  const releaseLockMutation = useReleaseWarehouseLockInventoryWarehousesWarehouseIdLockDelete();
+  const acquireLockMutation =
+    useAcquireWarehouseLockInventoryWarehousesWarehouseIdLockPost();
+  const releaseLockMutation =
+    useReleaseWarehouseLockInventoryWarehousesWarehouseIdLockDelete();
 
-  // ✅ Универсальный хук для модалки и блокировок
   const {
     isModalOpen,
     editingItem: editingWarehouse,
@@ -194,7 +219,6 @@ export function WarehousesPage() {
       releaseLockMutation.mutateAsync({ warehouseId: args.id }),
   });
 
-  // ✅ Снятие блокировки при закрытии вкладки
   useReleaseLockOnUnload({
     isOpen: isModalOpen,
     docId: editingWarehouse?.id,
@@ -218,7 +242,8 @@ export function WarehousesPage() {
     }
   }, [highlightedId]);
 
-  const handleWarehouseSaved = useCallback(
+  // ✅ handleSaved(id, name?) — единое имя, полные тексты (гайд п.14)
+  const handleSaved = useCallback(
     async (newId: string, newName?: string) => {
       await queryClient.invalidateQueries({ queryKey: ["inventory-warehouses"] });
       const refreshed = await refetch();
@@ -226,7 +251,10 @@ export function WarehousesPage() {
 
       if (currentItems.some((item) => item.id === newId)) {
         setHighlightedWarehouseId(newId);
-        toast({ title: "Сохранено", description: `Склад "${newName ?? ''}" обновлён` });
+        toast({
+          title: "Сохранено",
+          description: newName ? `Склад «${newName}» сохранён` : undefined,
+        });
         return;
       }
 
@@ -237,22 +265,21 @@ export function WarehousesPage() {
             title: "Сохранено",
             description:
               totalActiveFilters > 0 || search
-                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
-                : "Запись не найдена в списке. Обновите страницу.",
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
           });
           return;
         }
 
-        const targetPage: number = location.page;
         toast({
           title: "Сохранено",
-          description: `Запись «${newName ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+          description: `Запись «${newName ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
           action: (
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
-                setPage(targetPage);
+                setPage(location.page);
                 setHighlightedWarehouseId(newId);
               }}
             >
@@ -265,22 +292,36 @@ export function WarehousesPage() {
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
-          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+          description:
+            err?.response?.data?.detail ||
+            "Не удалось определить страницу записи",
         });
       }
     },
-    [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
   );
 
-  const handleDelete = async (): Promise<void> => {
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
     if (!deleteWarehouseId) return;
     try {
       await deleteMutation.mutateAsync({ warehouseId: deleteWarehouseId });
+      await queryClient.invalidateQueries({ queryKey: ["inventory-warehouses"] });
       await refetch();
-      setDeleteWarehouseId(null);
       toast({ title: "Склад удалён" });
     } catch (error: unknown) {
-      const err = error as { response?: { status?: number; data?: { detail?: string } } };
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
       toast({
         variant: "destructive",
         title: "Ошибка удаления",
@@ -289,18 +330,45 @@ export function WarehousesPage() {
             ? "Склад заблокирован другим пользователем и не может быть удалён"
             : err?.response?.data?.detail || "Не удалось удалить склад",
       });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteWarehouseId(null);
     }
-  };
+  }, [deleteWarehouseId, deleteMutation, queryClient, refetch, toast]);
 
-  const openCopy = (item: InvWarehouseResponseSchema) => {
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: InvWarehouseResponseSchema) => {
     setCopyingWarehouse(item);
     setIsCopyOpen(true);
-  };
+  }, []);
 
-  const handleCopyModalOpenChange = (open: boolean) => {
+  const handleCopyModalOpenChange = useCallback((open: boolean) => {
     setIsCopyOpen(open);
     if (!open) setCopyingWarehouse(null);
-  };
+  }, []);
+
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в WarehousesTable.emptyState
+  //    и в мобильной ветке (WarehousesCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Складов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся склады, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex flex-col h-full gap-4 overflow-hidden">
@@ -327,55 +395,40 @@ export function WarehousesPage() {
         />
       </div>
 
-      <div className="flex-1 min-h-0">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {!isRestored || isLoading ? (
           <DocumentListSkeleton rows={5} />
-        ) : warehouses.length ? (
-          <>
-            <div className="hidden lg:block w-full h-full">
-              <WarehousesTable
-                items={warehouses}
-                isLoading={isLoading}
-                isFetching={isFetching}
-                widths={widths}
-                handleMouseDown={handleMouseDown}
-                highlightedId={highlightedId}
-                onEdit={openEdit}
-                onCopy={openCopy}
-                onDelete={setDeleteWarehouseId}
-                sortColumnId={sortColumnId}
-                columnStates={columnStates}
-                handleColumnChange={handleColumnChange}
-              />
+        ) : isMobile ? (
+          warehouses.length ? (
+            <WarehousesCards
+              items={warehouses}
+              isFetching={isFetching}
+              highlightedId={highlightedId}
+              onEdit={openEdit}
+              onCopy={openCopy}
+              onDelete={setDeleteWarehouseId}
+              sortColumnId={sortColumnId}
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              {emptyState}
             </div>
-            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
-              <WarehousesCards
-                items={warehouses}
-                isLoading={isLoading}
-                isFetching={isFetching}
-                highlightedId={highlightedId}
-                onEdit={openEdit}
-                onCopy={openCopy}
-                onDelete={setDeleteWarehouseId}
-                sortColumnId={sortColumnId}
-              />
-            </div>
-          </>
+          )
         ) : (
-          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
-            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
-            <p className="text-lg font-medium">
-              {totalActiveFilters > 0 || search ? "По вашему запросу ничего не найдено" : "Складов пока нет"}
-            </p>
-            <p className="text-sm mb-4">
-              {totalActiveFilters > 0 || search ? "Попробуйте изменить параметры поиска или фильтры" : "Как только появятся склады, они отобразятся здесь"}
-            </p>
-            {(totalActiveFilters > 0 || search) && (
-              <Button variant="outline" onClick={resetAllFilters}>
-                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
-              </Button>
-            )}
-          </div>
+          <WarehousesTable
+            items={warehouses}
+            isFetching={isFetching}
+            widths={widths}
+            handleMouseDown={handleMouseDown}
+            columnStates={columnStates}
+            handleColumnChange={handleColumnChange}
+            highlightedId={highlightedId}
+            onEdit={openEdit}
+            onCopy={openCopy}
+            onDelete={setDeleteWarehouseId}
+            sortColumnId={sortColumnId}
+            emptyState={emptyState}
+          />
         )}
       </div>
 
@@ -387,9 +440,13 @@ export function WarehousesPage() {
           isFetching={isFetching}
           jumpInput={jumpInput}
           onPageChange={setPage}
-          onPageSizeChange={(val) => {
-            setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }));
-          }}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
           onJumpInputChange={setJumpInput}
         />
       </div>
@@ -398,7 +455,7 @@ export function WarehousesPage() {
         open={isModalOpen}
         onOpenChange={handleModalClose}
         initialData={editingWarehouse}
-        onSaved={handleWarehouseSaved}
+        onSaved={handleSaved}
         readOnly={readOnly}
         readOnlyReason={readOnlyReason}
       />
@@ -410,21 +467,30 @@ export function WarehousesPage() {
           onOpenChange={handleCopyModalOpenChange}
           initialData={null}
           copyFromWarehouse={copyingWarehouse}
-          onSaved={handleWarehouseSaved}
+          onSaved={handleSaved}
         />
       )}
 
-      <AlertDialog open={!!deleteWarehouseId} onOpenChange={(open) => !open && setDeleteWarehouseId(null)}>
+      <AlertDialog
+        open={!!deleteWarehouseId}
+        onOpenChange={(open) => !open && setDeleteWarehouseId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить склад?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
             <AlertDialogDescription>
-              Это действие нельзя отменить. Связанные документы могут быть затронуты.
+              Склад будет помечен как удалённый (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleteMutation.isPending} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
               {deleteMutation.isPending ? (
                 <Loader2 className="animate-spin mr-2 h-4 w-4" />
               ) : (

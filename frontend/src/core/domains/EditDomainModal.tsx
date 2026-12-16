@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Controller } from "react-hook-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, PauseCircle, Loader2, Check, X } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -219,8 +219,8 @@ export const EditDomainModal = ({
                     <Label
                       htmlFor="domain-is-active"
                       className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value
-                          ? "text-green-600 dark:text-green-400"
-                          : "text-red-500 dark:text-red-400"
+                        ? "text-green-600 dark:text-green-400"
+                        : "text-red-500 dark:text-red-400"
                         }`}
                     >
                       {field.value ? (

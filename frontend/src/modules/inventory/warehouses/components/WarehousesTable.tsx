@@ -1,5 +1,6 @@
 // frontend/src/modules/inventory/warehouses/components/WarehousesTable.tsx
-import { Lock, Trash2, Copy } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { Trash2, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
     Tooltip,
@@ -8,30 +9,48 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { InvWarehouseResponseSchema } from "@/api/generated/coolERP.schemas";
-import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
-import type { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import {
+    DocumentTable,
+    type DocumentTableColumn,
+} from "@/lib/reusable/DocumentTable";
+import { DocumentNameCell, NullableTextCell, DateCell } from "@/lib/reusable/cells";
+import {
+    SORT_FILTER_COLUMNS,
+    type ColumnId,
+    type TableColumnId,
+} from "../warehouses.constants";
+import {
+    getWarehouseGroupDate,
+    type WarehouseResponseWithNames,
+} from "../warehouses.utils";
 import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
-import { SORT_FILTER_COLUMNS } from "../warehouses.constants";
 
 interface WarehousesTableProps {
     items: InvWarehouseResponseSchema[];
     isFetching: boolean;
-    isLoading: boolean;
-    widths: ReturnType<typeof useResizableColumns>["widths"];
-    handleMouseDown: ReturnType<typeof useResizableColumns>["handleMouseDown"];
-    columnStates: ColumnStates;
-    handleColumnChange: (id: string, patch: Partial<ColumnState>) => void;
+    widths: Record<TableColumnId, number>;
+    handleMouseDown: (columnId: TableColumnId, e: React.MouseEvent) => void;
+    columnStates: ColumnStates<ColumnId>;
+    handleColumnChange: (id: ColumnId, patch: Partial<ColumnState>) => void;
     highlightedId: string | null;
     onEdit: (item: InvWarehouseResponseSchema) => void;
     onCopy: (item: InvWarehouseResponseSchema) => void;
     onDelete: (id: string) => void;
-    sortColumnId: string | null;
+    sortColumnId: ColumnId | null;
+    emptyState?: React.ReactNode;
 }
+
+const COLUMN_CLASSNAMES: Partial<Record<ColumnId, string>> = {
+    name: "overflow-hidden",
+    description: "overflow-hidden text-muted-foreground",
+    section_name: "overflow-hidden",
+    author_name: "overflow-hidden",
+    updated_at: "text-xs text-muted-foreground",
+};
 
 export const WarehousesTable = ({
     items,
     isFetching,
-    isLoading,
     widths,
     handleMouseDown,
     columnStates,
@@ -41,116 +60,106 @@ export const WarehousesTable = ({
     onCopy,
     onDelete,
     sortColumnId,
+    emptyState,
 }: WarehousesTableProps) => {
-    const formatDate = (iso: string | null | undefined) => {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleString("ru-RU", { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    };
-
-    // Обертка для тултипа (чтобы не дублировать код)
-    const withTooltip = (content: React.ReactNode, tooltipText: string | null | undefined) => {
-        if (!tooltipText || tooltipText === "—") return content;
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    {content}
-                </TooltipTrigger>
-                <TooltipContent>
-                    <p className="max-w-[300px] break-words">{tooltipText}</p>
-                </TooltipContent>
-            </Tooltip>
-        );
-    };
-
-    const columns: DocumentTableColumn<InvWarehouseResponseSchema>[] = [
-        {
-            id: "name",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <button type="button" onClick={() => onEdit(item)} className="text-left text-link hover:text-link-hover hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block">
-                    {item.is_editing_locked && <Lock className="inline h-3 w-3 mr-1 text-amber-500" />}
-                    {item.name}
-                </button>,
-                item.name
+    const RENDER_BY_ID = useMemo<
+        Record<ColumnId, (item: InvWarehouseResponseSchema) => React.ReactNode>
+    >(
+        () => ({
+            name: (item) => (
+                <DocumentNameCell
+                    value={item.name}
+                    isLocked={item.is_editing_locked}
+                    onEdit={() => onEdit(item)}
+                    fallback="Без названия"
+                />
             ),
-        },
-        {
-            id: "description",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <div className="truncate">{item.description || "—"}</div>,
-                item.description
-            )
-        },
-        {
-            id: "section_name",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <div className="truncate">{item.section_name ?? "—"}</div>,
-                item.section_name
-            )
-        },
-        {
-            id: "author_name",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <div className="truncate">{item.author_name ?? "—"}</div>,
-                item.author_name
-            )
-        },
-        {
-            id: "updated_at",
-            className: "text-xs text-muted-foreground",
-            renderCell: (item) => formatDate(item.updated_at)
-        },
-    ];
+            description: (item) => (
+                <NullableTextCell value={item.description} />
+            ),
+            section_name: (item) => {
+                const withNames = item as WarehouseResponseWithNames;
+                return <NullableTextCell value={withNames.section_name} />;
+            },
+            author_name: (item) => {
+                const withNames = item as WarehouseResponseWithNames;
+                return <NullableTextCell value={withNames.author_name} />;
+            },
+            updated_at: (item) => <DateCell iso={item.updated_at} withTime />,
+        }),
+        [onEdit],
+    );
 
-    const getGroupDate = (item: InvWarehouseResponseSchema) => {
-        if (sortColumnId === "updated_at") {
-            return item.updated_at ? new Date(item.updated_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "Без даты";
-        }
-        return null;
-    };
+    const columns = useMemo<
+        DocumentTableColumn<InvWarehouseResponseSchema, ColumnId>[]
+    >(
+        () =>
+            SORT_FILTER_COLUMNS.map((def) => ({
+                ...def,
+                className: COLUMN_CLASSNAMES[def.id],
+                renderCell: RENDER_BY_ID[def.id],
+            })),
+        [RENDER_BY_ID],
+    );
+
+    const actions = useCallback(
+        (item: InvWarehouseResponseSchema) => (
+            <>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => onCopy(item)}
+                        >
+                            <Copy className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Копировать</p>
+                    </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-destructive hover:text-destructive"
+                            onClick={() => onDelete(item.id)}
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Удалить</p>
+                    </TooltipContent>
+                </Tooltip>
+            </>
+        ),
+        [onCopy, onDelete],
+    );
+
+    const getGroupDate = useCallback(
+        (item: InvWarehouseResponseSchema) =>
+            getWarehouseGroupDate(item, sortColumnId),
+        [sortColumnId],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <DocumentTable
                 items={items}
                 columns={columns}
-                columnDefs={SORT_FILTER_COLUMNS}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedId}
                 isFetching={isFetching}
-                isLoading={isLoading}
                 getGroupDate={getGroupDate}
-                actions={(item) => (
-                    <>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onCopy(item)}>
-                                    <Copy className="h-4 w-4" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Копировать</p>
-                            </TooltipContent>
-                        </Tooltip>
-
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => onDelete(item.id)}>
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Удалить</p>
-                            </TooltipContent>
-                        </Tooltip>
-                    </>
-                )}
+                actions={actions}
+                emptyState={emptyState}
             />
         </TooltipProvider>
     );

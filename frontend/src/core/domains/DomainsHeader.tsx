@@ -3,8 +3,22 @@ import { Input } from "@/components/ui/input";
 import { Search, Network, ListFilter } from "lucide-react";
 import { DocumentHeader } from "@/lib/reusable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/FilterField";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { DOMAIN_STATUS_OPTIONS } from "./schemas";
+
+// ✅ Эталон классов для Input внутри FilterField (гайд п.4)
+const FILTER_INPUT_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none";
+
+// ✅ Эталон классов для SelectTrigger внутри FilterField (гайд п.4)
+const FILTER_SELECT_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate";
 
 interface DomainsHeaderProps {
     searchInput: string;
@@ -16,20 +30,28 @@ interface DomainsHeaderProps {
     activeFiltersCount?: number;
     onResetFilters?: () => void;
     onResetWidths?: () => void;
-
     statusFilter?: string;
     onStatusFilterChange: (value: string | undefined) => void;
-
     isMobile: boolean;
     filtersOpen: boolean;
     onToggleFilters: () => void;
 }
 
 export const DomainsHeader = ({
-    searchInput, onSearchInputChange, total, isLoading, onRefresh, onCreate,
-    activeFiltersCount = 0, onResetFilters, onResetWidths,
-    statusFilter, onStatusFilterChange,
-    isMobile, filtersOpen, onToggleFilters,
+    searchInput,
+    onSearchInputChange,
+    total,
+    isLoading,
+    onRefresh,
+    onCreate,
+    activeFiltersCount = 0,
+    onResetFilters,
+    onResetWidths,
+    statusFilter,
+    onStatusFilterChange,
+    isMobile,
+    filtersOpen,
+    onToggleFilters,
 }: DomainsHeaderProps) => {
     return (
         <DocumentHeader
@@ -47,12 +69,16 @@ export const DomainsHeader = ({
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}
         >
-            <FilterField icon={Search} hasValue={!!searchInput} onClear={() => onSearchInputChange("")}>
+            <FilterField
+                icon={Search}
+                hasValue={!!searchInput}
+                onClear={() => onSearchInputChange("")}
+            >
                 <Input
                     value={searchInput}
                     onChange={(e) => onSearchInputChange(e.target.value)}
                     placeholder="Поиск по названию..."
-                    className="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm text-muted-foreground w-full outline-none"
+                    className={FILTER_INPUT_CLASS}
                 />
             </FilterField>
 
@@ -64,9 +90,11 @@ export const DomainsHeader = ({
             >
                 <Select
                     value={statusFilter || "all"}
-                    onValueChange={(val) => onStatusFilterChange(val === "all" ? undefined : val)}
+                    onValueChange={(val) =>
+                        onStatusFilterChange(val === "all" ? undefined : val)
+                    }
                 >
-                    <SelectTrigger className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate">
+                    <SelectTrigger className={FILTER_SELECT_TRIGGER_CLASS}>
                         <SelectValue placeholder="Все статусы" />
                     </SelectTrigger>
                     <SelectContent>

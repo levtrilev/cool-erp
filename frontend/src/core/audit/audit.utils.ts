@@ -1,5 +1,4 @@
 // frontend/src/core/audit/audit.utils.ts
-
 import {
   ACCESS_ACTION_LABELS,
   ACCESS_STATUS_LABELS,
@@ -23,21 +22,27 @@ export const getAccessStatusLabel = (status: string): string =>
 export const getDataActionLabel = (action: string): string =>
   DATA_ACTION_LABELS[action] ?? action;
 
+// ── Группировка и форматирование (гайд п.16, п.30.2) ───────────────
+// ✅ Intl.DateTimeFormat — module-level (не создаётся на каждый вызов)
+const GROUP_DATE_FORMATTER = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+const TIME_FORMATTER = new Intl.DateTimeFormat("ru-RU", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
 /** Группировка по дате (для таблиц/карточек аудита). */
 export const getAuditGroupDate = (createdAt: string): string =>
-  new Date(createdAt).toLocaleDateString("ru-RU", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  GROUP_DATE_FORMATTER.format(new Date(createdAt));
 
 /** Время события (для таблиц/карточек аудита). */
 export const formatAuditTime = (createdAt: string): string =>
-  new Date(createdAt).toLocaleTimeString("ru-RU", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  TIME_FORMATTER.format(new Date(createdAt));
 
 /** Форматирование значения аудита (для `AuditChangesCell`). */
 export const formatAuditValue = (val: unknown): string => {

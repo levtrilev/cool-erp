@@ -1,15 +1,21 @@
-// frontend/src/modules/inventory/warehouses/components/WarehousesCards.tsx
-
+// frontend/src/modules/inventory/warehouses/EditWarehouseModal.tsx
 import {
   useCreateWarehouseInventoryWarehousesPost,
   useUpdateWarehouseInventoryWarehousesWarehouseIdPut,
 } from "@/api/generated/inventory-warehouses/inventory-warehouses";
 import type { InvWarehouseResponseSchema } from "@/api/generated/coolERP.schemas";
 import { useDocumentSave } from "@/lib/document-form/useDocumentSave";
-import { DocumentFormShell, type DocumentDialogSize } from "@/lib/document-form/DocumentFormShell";
+import {
+  DocumentFormShell,
+  type DocumentDialogSize,
+} from "@/lib/document-form/DocumentFormShell";
 import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import { WarehouseCustomFields } from "./WarehouseCustomFields";
-import { warehouseFormSchema, CREATE_DEFAULTS, type WarehouseFormData } from "./schemas";
+import {
+  warehouseFormSchema,
+  CREATE_DEFAULTS,
+  type WarehouseFormData,
+} from "./schemas";
 
 const WAREHOUSE_DIALOG_SIZE: DocumentDialogSize = {
   width: 720,
@@ -23,7 +29,7 @@ interface EditWarehouseModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: InvWarehouseResponseSchema | null;
-  onSaved: (id: string, title?: string) => Promise<void>;
+  onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
   copyFromWarehouse?: InvWarehouseResponseSchema | null;
@@ -42,6 +48,17 @@ export const EditWarehouseModal = ({
   const updateMutation = useUpdateWarehouseInventoryWarehousesWarehouseIdPut();
   const { data: userData } = useGetCurrentUserAuthUserGet();
   const currentTenantId = userData?.data?.tenant_id;
+
+  // ✅ Ошибка «нет организации» в формате, который понимает useDocumentSave
+  const throwNoTenantError = (): never => {
+    const error = new Error("Не определена текущая организация") as Error & {
+      response?: { data?: { detail?: string } };
+    };
+    error.response = {
+      data: { detail: "Не определена текущая организация" },
+    };
+    throw error;
+  };
 
   const docForm = useDocumentSave<
     WarehouseFormData,
@@ -72,11 +89,11 @@ export const EditWarehouseModal = ({
     buildCreatePayload: (formData) => ({
       name: formData.name,
       description: formData.description || null,
-      tenant_id: currentTenantId!,
+      tenant_id: currentTenantId || "", // ✅ проверка в callCreate
       section_id: formData.section_id,
       doc_number: formData.doc_number || null,
       doc_date: formData.doc_date || null,
-    } as any),
+    }),
     buildUpdatePayload: (formData, source) => ({
       name: formData.name,
       description: formData.description || null,
@@ -84,9 +101,15 @@ export const EditWarehouseModal = ({
       doc_number: formData.doc_number || null,
       doc_date: formData.doc_date || null,
       version: source.version ?? 0,
-    } as any),
-    callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
-    callUpdate: (id, payload) => updateMutation.mutateAsync({ warehouseId: id, data: payload }),
+    }),
+    callCreate: async (payload) => {
+      if (!currentTenantId) throwNoTenantError();
+      return createMutation.mutateAsync({ data: payload });
+    },
+    callUpdate: async (id, payload) => {
+      if (!currentTenantId) throwNoTenantError();
+      return updateMutation.mutateAsync({ warehouseId: id, data: payload });
+    },
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.name,
     getEntityVersion: (entity) => entity.version,
@@ -110,7 +133,11 @@ export const EditWarehouseModal = ({
         hideTags: true,
       }}
     >
-      <WarehouseCustomFields control={docForm.control} errors={docForm.errors} readOnly={readOnly} />
+      <WarehouseCustomFields
+        control={docForm.control}
+        errors={docForm.errors}
+        readOnly={readOnly}
+      />
     </DocumentFormShell>
   );
 };

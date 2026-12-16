@@ -1,4 +1,4 @@
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 import { MobileReferenceSelect } from "./MobileReferenceSelect";
 import { DesktopReferenceSelect } from "./DesktopReferenceSelect";
 

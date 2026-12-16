@@ -1,7 +1,7 @@
 // frontend/src/modules/sales/orders/components/OrderLinesTable.tsx
 import { useCallback, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {

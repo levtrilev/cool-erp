@@ -1,13 +1,25 @@
+// frontend/src/modules/inventory/warehouses/WarehousesHeader.tsx
 import { Input } from "@/components/ui/input";
 import { Search, User, Warehouse, FolderOpen } from "lucide-react";
 import type { DateRange } from "react-day-picker";
-import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
+import {
+    ReferenceSelect,
+    type ReferenceItem,
+} from "@/lib/reusable/ReferenceSelect";
 import { readUsersUsersGet } from "@/api/generated/users/users";
 import { getSectionsSectionsGet } from "@/api/generated/sections/sections";
 import { MobileCalendarDialog } from "@/lib/reusable/MobileCalendarDialog";
 import { DesktopCalendarPopover } from "@/lib/reusable/DesktopCalendarPopover";
 import { DocumentHeader } from "@/lib/reusable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/FilterField";
+
+// ✅ Эталон классов для Input внутри FilterField (гайд п.4)
+const FILTER_INPUT_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none";
+
+// ✅ Эталон классов для ReferenceSelect.triggerClassName (гайд п.4)
+const FILTER_REFERENCE_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors";
 
 interface WarehousesHeaderProps {
     searchInput: string;
@@ -30,69 +42,109 @@ interface WarehousesHeaderProps {
     onToggleFilters: () => void;
 }
 
-export const WarehousesHeader = (props: WarehousesHeaderProps) => {
-    const { isMobile, dateRange, onDateRangeChange } = props;
-
+export const WarehousesHeader = ({
+    searchInput,
+    onSearchInputChange,
+    total,
+    isLoading,
+    onRefresh,
+    onCreate,
+    activeFiltersCount = 0,
+    onResetFilters,
+    onResetWidths,
+    authorIdFilter,
+    onAuthorIdFilterChange,
+    sectionIdFilter,
+    onSectionIdFilterChange,
+    dateRange,
+    onDateRangeChange,
+    isMobile,
+    filtersOpen,
+    onToggleFilters,
+}: WarehousesHeaderProps) => {
     return (
         <DocumentHeader
             icon={Warehouse}
             title="Склады"
-            total={props.total}
-            isLoading={props.isLoading}
-            onRefresh={props.onRefresh}
-            onCreate={props.onCreate}
+            total={total}
+            isLoading={isLoading}
+            onRefresh={onRefresh}
+            onCreate={onCreate}
             createLabel="Создать склад"
-            activeFiltersCount={props.activeFiltersCount}
-            onResetFilters={props.onResetFilters}
-            onResetWidths={props.onResetWidths}
+            activeFiltersCount={activeFiltersCount}
+            onResetFilters={onResetFilters}
+            onResetWidths={onResetWidths}
             isMobile={isMobile}
-            filtersOpen={props.filtersOpen}
-            onToggleFilters={props.onToggleFilters}
+            filtersOpen={filtersOpen}
+            onToggleFilters={onToggleFilters}
         >
-            <FilterField icon={Search} hasValue={!!props.searchInput} onClear={() => props.onSearchInputChange("")}>
+            <FilterField
+                icon={Search}
+                hasValue={!!searchInput}
+                onClear={() => onSearchInputChange("")}
+            >
                 <Input
-                    value={props.searchInput}
-                    onChange={(e) => props.onSearchInputChange(e.target.value)}
+                    value={searchInput}
+                    onChange={(e) => onSearchInputChange(e.target.value)}
                     placeholder="Поиск по названию..."
-                    // ✅ Добавили group-hover:text-foreground и transition-colors
-                    className="border-0 shadow-none focus-visible:ring-0 p-0 h-auto text-sm bg-transparent group-hover:text-foreground transition-colors placeholder:text-muted-foreground"
+                    className={FILTER_INPUT_CLASS}
                 />
             </FilterField>
 
-            <FilterField icon={User} hasValue={!!props.authorIdFilter} onClear={() => props.onAuthorIdFilterChange(undefined)}>
+            <FilterField
+                icon={User}
+                hasValue={!!authorIdFilter}
+                onClear={() => onAuthorIdFilterChange(undefined)}
+            >
                 <ReferenceSelect
                     fetchFn={async (params) => {
-                        const res = await readUsersUsersGet({ skip: params.skip, limit: params.limit, search: params.search });
-                        return { items: (res?.data?.items ?? []).map((u: any) => ({ id: u.id, name: u.email, description: u.name })), total: res?.data?.total ?? 0 };
+                        const res = await readUsersUsersGet({
+                            skip: params.skip,
+                            limit: params.limit,
+                            search: params.search,
+                        });
+                        const items: ReferenceItem[] = (res?.data?.items ?? []).map(
+                            (u) => ({ id: u.id, name: u.email, description: u.name }),
+                        );
+                        return { items, total: res?.data?.total ?? 0 };
                     }}
                     queryKey={["users-for-warehouses-filter"]}
-                    value={props.authorIdFilter || ""}
-                    onValueChange={(v) => props.onAuthorIdFilterChange(v || undefined)}
+                    value={authorIdFilter || ""}
+                    onValueChange={(v) => onAuthorIdFilterChange(v || undefined)}
                     placeholder="Все авторы"
                     heading="Выберите автора"
                     columns={[{ column: "description", label: "Имя" }]}
-                    // ✅ Добавили group-hover:text-foreground и transition-colors
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground transition-colors"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 
-            <FilterField icon={FolderOpen} hasValue={!!props.sectionIdFilter} onClear={() => props.onSectionIdFilterChange(undefined)}>
+            <FilterField
+                icon={FolderOpen}
+                hasValue={!!sectionIdFilter}
+                onClear={() => onSectionIdFilterChange(undefined)}
+            >
                 <ReferenceSelect
                     fetchFn={async (params) => {
-                        const res = await getSectionsSectionsGet({ skip: params.skip, limit: params.limit, search: params.search });
-                        return { items: (res?.data?.items ?? []).map((s: any) => ({ id: s.id, name: s.name })), total: res?.data?.total ?? 0 };
+                        const res = await getSectionsSectionsGet({
+                            skip: params.skip,
+                            limit: params.limit,
+                            search: params.search,
+                        });
+                        const items: ReferenceItem[] = (res?.data?.items ?? []).map((s) => ({
+                            id: s.id,
+                            name: s.name,
+                        }));
+                        return { items, total: res?.data?.total ?? 0 };
                     }}
                     queryKey={["sections-for-warehouses-filter"]}
-                    value={props.sectionIdFilter || ""}
-                    onValueChange={(v) => props.onSectionIdFilterChange(v || undefined)}
+                    value={sectionIdFilter || ""}
+                    onValueChange={(v) => onSectionIdFilterChange(v || undefined)}
                     placeholder="Все разделы"
                     heading="Выберите раздел"
-                    // ✅ Добавили group-hover:text-foreground и transition-colors
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground transition-colors"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 
-            {/* ✅ Дата обновления через FilterField */}
             <FilterField
                 hasValue={!!dateRange?.from}
                 onClear={() => onDateRangeChange(undefined)}

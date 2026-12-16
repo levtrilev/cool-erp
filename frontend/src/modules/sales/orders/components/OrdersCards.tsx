@@ -71,7 +71,7 @@ export const OrdersCards = ({
     return (
         <TooltipProvider delayDuration={300}>
             <div
-                className={`w-full overflow-y-auto max-h-[calc(100dvh-420px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching ? "opacity-60 transition-opacity" : ""
+                className={`w-full overflow-y-auto max-h-[calc(100dvh-340px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching ? "opacity-60 transition-opacity" : ""
                     }`}
             >
                 {items.map((item, index) => {

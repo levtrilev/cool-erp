@@ -2,7 +2,7 @@
 import { getDoctypesDoctypesGet } from "@/api/generated/doctypes/doctypes";
 import type {
   DoctypeResponseSchema,
-  SortOrder,                      // ✅ импорт enum
+  SortOrder,
   TablePreferenceSchema,
 } from "@/api/generated/coolERP.schemas";
 import {
@@ -14,7 +14,11 @@ import {
   locateRecord as locateRecordGeneric,
   type RecordLocation,
 } from "@/lib/reusable/tableLocate.utils";
-import { SORT_FILTER_COLUMNS, buildInitialColumnStates } from "./doctypes.constants";
+import {
+  SORT_FILTER_COLUMNS,
+  buildInitialColumnStates,
+  type ColumnId,
+} from "./doctypes.constants";
 
 export type { RecordLocation } from "@/lib/reusable/tableLocate.utils";
 
@@ -24,7 +28,8 @@ export type DoctypeResponseWithNames = DoctypeResponseSchema & {
 };
 
 export interface DoctypesTableViewState {
-  columnStates: ColumnStates;
+  /** ✅ Generic ColumnId — типобезопасно (гайд п.10) */
+  columnStates: ColumnStates<ColumnId>;
   search: string;
   page: number;
   pageSize: number;
@@ -32,7 +37,7 @@ export interface DoctypesTableViewState {
 
 /**
  * ✅ Omit "sort_by" | "sort_order" из базового типа (Orval сгенерировал их как
- *    undefined / отсутствуют), потом добавляем свои — с SortOrder.
+ *    undefined / отсутствуют), потом добавляем свои — с DoctypeSortOrder.
  */
 export type DoctypesQueryFilters = Omit<
   NonNullable<Parameters<typeof getDoctypesDoctypesGet>[0]>,
@@ -41,7 +46,7 @@ export type DoctypesQueryFilters = Omit<
   domain_id?: string;
   is_active?: boolean;
   sort_by?: string;
-  sort_order?: SortOrder;         // ✅ enum, как ждёт бэкенд
+  sort_order?: SortOrder;
 };
 
 export const DOCTYPES_TABLE_DEFAULT_STATE: DoctypesTableViewState = {
@@ -66,13 +71,19 @@ export const fromStoredDoctypes = (
 ): DoctypesTableViewState => {
   if (stored === undefined) return defaults;
   return {
-    columnStates: columnStatesFromStored(stored.column_states, SORT_FILTER_COLUMNS),
+    // ✅ Явный generic ColumnId — иначе TS выведет TId как первый id массива (гайд п.10)
+    columnStates: columnStatesFromStored<ColumnId>(
+      stored.column_states,
+      SORT_FILTER_COLUMNS,
+    ),
     search: stored.search ?? "",
     page: stored.page ?? 1,
     pageSize: stored.page_size ?? 15,
   };
 };
 
+// TODO №18: заменить внутренности на серверный эндпоинт GET /{doctype}/{id}/position
+// (сигнатура сохраняется, Page.handleSaved не меняется)
 export const locateRecord = (
   id: string,
   filters: DoctypesQueryFilters,

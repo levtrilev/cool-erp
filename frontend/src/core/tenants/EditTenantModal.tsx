@@ -10,7 +10,11 @@ import {
   type DocumentDialogSize,
 } from "@/lib/document-form/DocumentFormShell";
 import { TenantCustomFields } from "./TenantCustomFields";
-import { tenantFormSchema, CREATE_DEFAULTS, type TenantFormData } from "./schemas";
+import {
+  tenantFormSchema,
+  CREATE_DEFAULTS,
+  type TenantFormData,
+} from "./schemas";
 
 /** ✅ minWidth/minHeight = 0 (гайд п.8) */
 const TENANT_DIALOG_SIZE: DocumentDialogSize = {
@@ -32,8 +36,13 @@ interface EditTenantModalProps {
 }
 
 export const EditTenantModal = ({
-  open, onOpenChange, initialData, onSaved,
-  readOnly = false, readOnlyReason, copyFromTenant = null,
+  open,
+  onOpenChange,
+  initialData,
+  onSaved,
+  readOnly = false,
+  readOnlyReason,
+  copyFromTenant = null,
 }: EditTenantModalProps) => {
   const createMutation = useCreateTenantTenantsPost();
   const updateMutation = useUpdateTenantTenantsTenantIdPut();
@@ -55,7 +64,7 @@ export const EditTenantModal = ({
     onSaved,
     queryKey: ["tenants"],
     formId: "tenant-form",
-    createStatusEnum: {}, // у тенантов нет doc_status
+    createStatusEnum: {},
     buildEditDefaults: (source, isCopy, defaults) => ({
       ...defaults,
       name: isCopy ? `${source.name} (копия)` : source.name,
@@ -67,15 +76,12 @@ export const EditTenantModal = ({
       name: formData.name,
       description: formData.description || null,
       active: formData.active,
-      // section_id намеренно не передаём
     }),
     buildUpdatePayload: (formData) => ({
       name: formData.name,
       description: formData.description || null,
       active: formData.active,
     }),
-
-
     callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
     callUpdate: (id, payload) =>
       updateMutation.mutateAsync({ tenantId: id, data: payload }),

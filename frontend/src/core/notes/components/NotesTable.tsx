@@ -1,5 +1,6 @@
 // frontend/src/core/notes/components/NotesTable.tsx
-import { Lock, Copy, Trash2 } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { Copy, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,31 +10,51 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { NoteResponseSchema } from "@/api/generated/coolERP.schemas";
-import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
+import {
+    DocumentTable,
+    type DocumentTableColumn,
+} from "@/lib/reusable/DocumentTable";
+import { DocumentNameCell, NullableTextCell, DateCell } from "@/lib/reusable/cells";
 import { DOC_STATUS_LABELS } from "../schemas";
-import { SORT_FILTER_COLUMNS } from "../notes.constants";
-import type { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import {
+    SORT_FILTER_COLUMNS,
+    type ColumnId,
+    type TableColumnId,
+} from "../notes.constants";
+import {
+    getNoteGroupDate,
+    type NoteResponseWithNames,
+} from "../notes.utils";
 import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
 
 interface NotesTableProps {
     items: NoteResponseSchema[];
     isFetching: boolean;
-    isLoading: boolean;
-    widths: ReturnType<typeof useResizableColumns>["widths"];
-    handleMouseDown: ReturnType<typeof useResizableColumns>["handleMouseDown"];
-    columnStates: ColumnStates;
-    handleColumnChange: (id: string, patch: Partial<ColumnState>) => void;
+    widths: Record<TableColumnId, number>;
+    handleMouseDown: (columnId: TableColumnId, e: React.MouseEvent) => void;
+    columnStates: ColumnStates<ColumnId>;
+    handleColumnChange: (id: ColumnId, patch: Partial<ColumnState>) => void;
     highlightedId: string | null;
     onEdit: (item: NoteResponseSchema) => void;
     onCopy: (item: NoteResponseSchema) => void;
     onDelete: (id: string) => void;
-    sortColumnId: string | null;
+    sortColumnId: ColumnId | null;
+    emptyState?: React.ReactNode;
 }
+
+const COLUMN_CLASSNAMES: Partial<Record<ColumnId, string>> = {
+    title: "overflow-hidden",
+    author_name: "overflow-hidden",
+    doc_number: "overflow-hidden",
+    doc_date: "text-xs text-muted-foreground",
+    doc_status: "",
+    section_name: "overflow-hidden",
+    updated_at: "text-xs text-muted-foreground",
+};
 
 export const NotesTable = ({
     items,
     isFetching,
-    isLoading,
     widths,
     handleMouseDown,
     columnStates,
@@ -43,170 +64,111 @@ export const NotesTable = ({
     onCopy,
     onDelete,
     sortColumnId,
+    emptyState,
 }: NotesTableProps) => {
-    const formatDate = (iso: string | null | undefined) => {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleString("ru-RU", {
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-        });
-    };
-
-    const formatDocDate = (iso: string | null | undefined) => {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleDateString("ru-RU");
-    };
-
-    // Обертка для тултипа (чтобы не дублировать код)
-    const withTooltip = (content: React.ReactNode, tooltipText: string | null | undefined) => {
-        if (!tooltipText || tooltipText === "—") return content;
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    {content}
-                </TooltipTrigger>
-                <TooltipContent>
-                    <p className="max-w-[300px] break-words">{tooltipText}</p>
-                </TooltipContent>
-            </Tooltip>
-        );
-    };
-
-    // ✅ Только бизнес-логика: как рендерить ячейки заметок
-    const columns: DocumentTableColumn<NoteResponseSchema>[] = [
-        {
-            id: "title",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <button
-                    type="button"
-                    onClick={() => onEdit(item)}
-                    className="text-left text-link hover:text-link-hover hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-1 rounded-sm transition-colors"
-                >
-                    {item.is_editing_locked && (
-                        <Lock className="inline h-3 w-3 mr-1 text-amber-500" />
-                    )}
-                    {item.title}
-                </button>,
-                item.title
+    const RENDER_BY_ID = useMemo<
+        Record<ColumnId, (item: NoteResponseSchema) => React.ReactNode>
+    >(
+        () => ({
+            title: (item) => (
+                <DocumentNameCell
+                    value={item.title}
+                    isLocked={item.is_editing_locked}
+                    onEdit={() => onEdit(item)}
+                />
             ),
-        },
-        {
-            id: "author_name",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <div className="truncate">{(item as any).author_name ?? "—"}</div>,
-                (item as any).author_name
+            author_name: (item) => {
+                const withNames = item as NoteResponseWithNames;
+                return <NullableTextCell value={withNames.author_name} />;
+            },
+            doc_number: (item) => (
+                <NullableTextCell value={item.doc_number} />
             ),
-        },
-        {
-            id: "doc_number",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <div className="truncate">{item.doc_number ?? "—"}</div>,
-                item.doc_number
-            ),
-        },
-        {
-            id: "doc_date",
-            renderCell: (item) => formatDocDate(item.doc_date),
-        },
-        {
-            id: "doc_status",
-            renderCell: (item) => (
+            doc_date: (item) => <DateCell iso={item.doc_date} />,
+            doc_status: (item) => (
                 <Badge variant="secondary">
                     {DOC_STATUS_LABELS[item.doc_status] ?? item.doc_status}
                 </Badge>
             ),
-        },
-        {
-            id: "section_name",
-            className: "overflow-hidden",
-            renderCell: (item) => withTooltip(
-                <div className="truncate">
-                    {(item as NoteResponseSchema & { section_name?: string }).section_name ?? "—"}
-                </div>,
-                (item as NoteResponseSchema & { section_name?: string }).section_name
-            ),
-        },
-        {
-            id: "updated_at",
-            className: "text-xs text-muted-foreground",
-            renderCell: (item) => formatDate(item.updated_at),
-        },
-    ];
+            section_name: (item) => {
+                const withNames = item as NoteResponseWithNames;
+                return <NullableTextCell value={withNames.section_name} />;
+            },
+            updated_at: (item) => <DateCell iso={item.updated_at} withTime />,
+        }),
+        [onEdit],
+    );
 
-    // ✅ Функция для получения заголовка группы (только для дат)
-    const getGroupDate = (item: NoteResponseSchema) => {
-        if (sortColumnId === "doc_date") {
-            return item.doc_date
-                ? new Date(item.doc_date).toLocaleDateString("ru-RU", {
-                    day: "numeric", month: "long", year: "numeric",
-                })
-                : "Без даты";
-        }
-        if (sortColumnId === "updated_at") {
-            return item.updated_at
-                ? new Date(item.updated_at).toLocaleDateString("ru-RU", {
-                    day: "numeric", month: "long", year: "numeric",
-                })
-                : "Без даты";
-        }
-        return null;
-    };
+    const columns = useMemo<
+        DocumentTableColumn<NoteResponseSchema, ColumnId>[]
+    >(
+        () =>
+            SORT_FILTER_COLUMNS.map((def) => ({
+                ...def,
+                className: COLUMN_CLASSNAMES[def.id],
+                renderCell: RENDER_BY_ID[def.id],
+            })),
+        [RENDER_BY_ID],
+    );
+
+    const actions = useCallback(
+        (item: NoteResponseSchema) => (
+            <>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => onCopy(item)}
+                        >
+                            <Copy className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Копировать</p>
+                    </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-destructive hover:text-destructive"
+                            onClick={() => onDelete(item.id)}
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Удалить</p>
+                    </TooltipContent>
+                </Tooltip>
+            </>
+        ),
+        [onCopy, onDelete],
+    );
+
+    const getGroupDate = useCallback(
+        (item: NoteResponseSchema) => getNoteGroupDate(item, sortColumnId),
+        [sortColumnId],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <DocumentTable
                 items={items}
                 columns={columns}
-                columnDefs={SORT_FILTER_COLUMNS}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedId}
                 isFetching={isFetching}
-                isLoading={isLoading}
                 getGroupDate={getGroupDate}
-                actions={(item) => (
-                    <>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
-                                    onClick={() => onCopy(item)}
-                                >
-                                    <Copy className="h-4 w-4" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Копировать</p>
-                            </TooltipContent>
-                        </Tooltip>
-
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive hover:text-destructive"
-                                    onClick={() => onDelete(item.id)}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                <p>Удалить</p>
-                            </TooltipContent>
-                        </Tooltip>
-                    </>
-                )}
+                actions={actions}
+                emptyState={emptyState}
             />
         </TooltipProvider>
     );

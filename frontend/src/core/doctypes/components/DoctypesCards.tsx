@@ -1,14 +1,15 @@
 // frontend/src/core/doctypes/components/DoctypesCards.tsx
-import React from "react";
-import {
-    Copy, Trash2, CheckCircle2, XCircle,
-} from "lucide-react";
+import { Copy, Trash2, CheckCircle2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-    Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { DoctypeResponseSchema } from "@/api/generated/coolERP.schemas";
-import type { DoctypeResponseWithNames } from "../doctypes.utils";   // ✅
+import type { DoctypeResponseWithNames } from "../doctypes.utils";
+import { withTooltip } from "@/lib/reusable/withTooltip";
 
 interface DoctypesCardsProps {
     items: DoctypeResponseSchema[];
@@ -17,7 +18,7 @@ interface DoctypesCardsProps {
     onDelete: (id: string) => void;
     highlightedId: string | null;
     isFetching?: boolean;
-    isLoading?: boolean;
+    // ✅ isLoading убран (гайд п.30.5): Page показывает DocumentListSkeleton
     sortColumnId: string | null;
 }
 
@@ -28,34 +29,17 @@ export const DoctypesCards = ({
     onDelete,
     highlightedId,
     isFetching,
-    isLoading,
     sortColumnId,
 }: DoctypesCardsProps) => {
-    const withTooltip = (
-        content: React.ReactNode,
-        tooltipText: string | null | undefined,
-    ) => {
-        if (!tooltipText || tooltipText === "—") return content;
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>{content}</TooltipTrigger>
-                <TooltipContent className="w-max max-w-[280px]">
-                    <p className="break-words">{tooltipText}</p>
-                </TooltipContent>
-            </Tooltip>
-        );
-    };
-
     void sortColumnId;
 
     return (
         <TooltipProvider delayDuration={300}>
             <div
-                className={`w-full overflow-y-auto max-h-[calc(100dvh-420px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching && !isLoading ? "opacity-60 transition-opacity" : ""
+                className={`w-full overflow-y-auto max-h-[calc(100dvh-340px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching ? "opacity-60 transition-opacity" : ""
                     }`}
             >
                 {items.map((item) => {
-                    // ✅ Тип-расширение один раз на карточку
                     const withNames = item as DoctypeResponseWithNames;
                     const domainName = withNames.domain_name || "—";
 
@@ -63,11 +47,10 @@ export const DoctypesCards = ({
                         <div
                             key={item.id}
                             className={`bg-card text-card-foreground rounded-lg p-3 shadow-sm flex flex-col gap-2 ${highlightedId === item.id
-                                ? "ring-2 ring-primary bg-primary/5"
-                                : ""
+                                    ? "ring-2 ring-primary bg-primary/5"
+                                    : ""
                                 }`}
                         >
-                            {/* Шапка: Название + Код */}
                             <div className="flex justify-between items-start gap-2 border-b pb-2">
                                 {withTooltip(
                                     <button
@@ -83,7 +66,6 @@ export const DoctypesCards = ({
                                 </span>
                             </div>
 
-                            {/* Сетка полей */}
                             <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-muted-foreground py-1">
                                 <div className="flex items-center gap-1 min-w-0">
                                     <span className="shrink-0">Домен:</span>
@@ -91,13 +73,15 @@ export const DoctypesCards = ({
                                         <span className="truncate font-medium text-foreground">
                                             {domainName}
                                         </span>,
-                                        domainName
+                                        domainName,
                                     )}
                                 </div>
 
                                 <div className="flex items-center gap-1">
                                     <span className="shrink-0">Организаций:</span>
-                                    <span className="font-medium text-foreground">{item.tenant_ids?.length || 0}</span>
+                                    <span className="font-medium text-foreground">
+                                        {item.tenant_ids?.length || 0}
+                                    </span>
                                 </div>
 
                                 <div className="flex items-center gap-1.5">
@@ -128,12 +112,13 @@ export const DoctypesCards = ({
                                 </div>
                             </div>
 
-                            {/* Подвал: статус + кнопки */}
                             <div className="flex justify-between items-center mt-1 border-t pt-2">
-                                <div className={`flex items-center gap-1.5 text-xs font-medium ${item.is_active
-                                    ? "text-green-600 dark:text-green-400"
-                                    : "text-red-500 dark:text-red-400"
-                                    }`}>
+                                <div
+                                    className={`flex items-center gap-1.5 text-xs font-medium ${item.is_active
+                                            ? "text-green-600 dark:text-green-400"
+                                            : "text-red-500 dark:text-red-400"
+                                        }`}
+                                >
                                     {item.is_active ? (
                                         <CheckCircle2 className="h-4 w-4 shrink-0" />
                                     ) : (
@@ -163,7 +148,7 @@ export const DoctypesCards = ({
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-7 w-7 text-destructive hover:text-destructive"
+                                                className="h-7 w-7 text-destructive"
                                                 onClick={() => onDelete(item.id)}
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />

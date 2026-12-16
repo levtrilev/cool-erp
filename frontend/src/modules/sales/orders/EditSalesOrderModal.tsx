@@ -19,6 +19,10 @@ import { mapEnumByValue } from "@/lib/document-form/documentFormHelpers";
 import { FormTabs, FormTabPanel } from "@/lib/form-blocks";
 import { SalesOrderMainTab } from "@/modules/sales/orders/SalesOrderMainTab";
 import { SalesOrderDeliveryTab } from "@/modules/sales/orders/SalesOrderDeliveryTab";
+// ✅ Хук текущего пользователя (authentication.ts).
+//    Ответ: ApiResponseUserResponseSchema → данные в .data.
+//    UserResponseSchema.tenant_id — string (coolERP.schemas.ts).
+import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import {
   salesOrderFormSchema,
   SALES_ORDER_CREATE_DEFAULTS,
@@ -108,6 +112,12 @@ export const EditSalesOrderModal = ({
   const createMutation = useCreateSalesOrderSalesOrdersPost();
   const updateMutation = useUpdateSalesOrderSalesOrdersOrderIdPut();
 
+  // ✅ Текущая организация (гайд п.8, п.19, п.22).
+  //    UserResponseSchema.tenant_id — string (coolERP.schemas.ts).
+  //    Явная проверка на undefined, не `!`.
+  const { data: currentUser } = useGetCurrentUserAuthUserGet();
+  const currentTenantId = currentUser?.data?.tenant_id;
+
   // ✅ Единый источник истины для префилла: копирование ИЛИ редактирование
   const isCopy: boolean = copyFromOrder !== null && initialData === null;
   const sourceOrder: SalesOrderResponseSchema | null =
@@ -176,6 +186,17 @@ export const EditSalesOrderModal = ({
     },
     [onOpenChange],
   );
+
+  // ✅ Ошибка «нет организации» в формате, который понимает useDocumentSave:
+  //    хук в catch читает err.response.data.detail и показывает его в тосте.
+  //    Это локальная проверка в модалке — общий хук не меняем (гайд п.8).
+  const throwNoTenantError = (): never => {
+    const error = new Error("Не определена текущая организация") as Error & {
+      response?: { data?: { detail?: string } };
+    };
+    error.response = { data: { detail: "Не определена текущая организация" } };
+    throw error;
+  };
 
   const docForm = useDocumentSave<
     SalesOrderFormData,
@@ -276,9 +297,18 @@ export const EditSalesOrderModal = ({
               vat_rate_percent: line.vat_rate_percent,
             })),
     }),
-    callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
-    callUpdate: (id, payload) =>
-      updateMutation.mutateAsync({ orderId: id, data: payload }),
+    // ✅ Проверка currentTenantId перед мутацией (гайд п.8, п.19, п.22).
+    //    Не `currentTenantId!` — явная проверка на undefined.
+    //    Ошибка пробрасывается в формате { response.data.detail },
+    //    чтобы useDocumentSave показал её в тосте без двойных тостов.
+    callCreate: async (payload) => {
+      if (!currentTenantId) throwNoTenantError();
+      return createMutation.mutateAsync({ data: payload });
+    },
+    callUpdate: async (id, payload) => {
+      if (!currentTenantId) throwNoTenantError();
+      return updateMutation.mutateAsync({ orderId: id, data: payload });
+    },
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.doc_number ?? undefined,
     getEntityVersion: (entity) => entity.version,

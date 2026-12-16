@@ -3,21 +3,36 @@ import { getRolesRolesGet } from "@/api/generated/roles/roles";
 import type {
   RoleResponseSchema,
   TablePreferenceSchema,
-  GetRolesRolesGetParams,   // ✅ из coolERP.schemas
+  GetRolesRolesGetParams,
+  UserResponseSchema,
 } from "@/api/generated/coolERP.schemas";
 import type { ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
-import { columnStatesToStored, columnStatesFromStored } from "@/lib/ui-preferences/tableColumnStates";
-import { locateRecord as locateRecordGeneric, type RecordLocation } from "@/lib/reusable/tableLocate.utils";
-import { SORT_FILTER_COLUMNS, buildInitialColumnStates } from "./roles.constants";
+import {
+  columnStatesToStored,
+  columnStatesFromStored,
+} from "@/lib/ui-preferences/tableColumnStates";
+import {
+  locateRecord as locateRecordGeneric,
+  type RecordLocation,
+} from "@/lib/reusable/tableLocate.utils";
+import {
+  SORT_FILTER_COLUMNS,
+  buildInitialColumnStates,
+  type ColumnId,
+} from "./roles.constants";
 
 export type { RecordLocation } from "@/lib/reusable/tableLocate.utils";
 
-/** ✅ Тип-расширение ответа с именами (гайд п.10). */
 export type RoleResponseWithNames = RoleResponseSchema & {
   tenant_name?: string;
 };
 
-/** ✅ Тип-расширение пользователя с role_ids (гайд п.10). */
+/** ✅ Тип-расширение пользователя с role_ids (бэкенд возвращает, Orval не содержит). */
+export type UserResponseWithRoles = UserResponseSchema & {
+  role_ids?: string[];
+};
+
+/** ✅ UI-тип пользователя для EditRoleModal / UsersTab (минимальный контракт). */
 export type UserWithRoles = {
   id: string;
   name: string;
@@ -26,13 +41,12 @@ export type UserWithRoles = {
 };
 
 export interface RolesTableViewState {
-  columnStates: ColumnStates;
+  columnStates: ColumnStates<ColumnId>;
   search: string;
   page: number;
   pageSize: number;
 }
 
-/** ✅ Единый тип фильтров для API (гайд п.10). */
 export type RolesQueryFilters = Omit<
   NonNullable<GetRolesRolesGetParams>,
   "skip" | "limit"
@@ -45,7 +59,9 @@ export const ROLES_TABLE_DEFAULT_STATE: RolesTableViewState = {
   pageSize: 15,
 };
 
-export const toStoredRoles = (state: RolesTableViewState): TablePreferenceSchema => ({
+export const toStoredRoles = (
+  state: RolesTableViewState,
+): TablePreferenceSchema => ({
   column_states: columnStatesToStored(state.columnStates),
   search: state.search,
   page: state.page,
@@ -58,14 +74,16 @@ export const fromStoredRoles = (
 ): RolesTableViewState => {
   if (stored === undefined) return defaults;
   return {
-    columnStates: columnStatesFromStored(stored.column_states, SORT_FILTER_COLUMNS),
+    columnStates: columnStatesFromStored<ColumnId>(
+      stored.column_states,
+      SORT_FILTER_COLUMNS,
+    ),
     search: stored.search ?? "",
     page: stored.page ?? 1,
     pageSize: stored.page_size ?? 15,
   };
 };
 
-/** ✅ Поиск записи по страницам после сохранения (гайд п.14). */
 export const locateRecord = (
   id: string,
   filters: RolesQueryFilters,
