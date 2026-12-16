@@ -172,3 +172,12 @@ class SalesOrderSortField(str, Enum):
     total_amount = "total_amount"
     updated_at = "updated_at"
     delivery_due_date = "delivery_due_date" 
+
+class SalesOrderPositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

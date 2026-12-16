@@ -1,9 +1,13 @@
 // frontend/src/core/notes/NotesPage.tsx
-import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+    useState,
+    useEffect,
+    useCallback,
+    useMemo,
+} from "react";
 import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
-import { startOfDay, endOfDay } from "date-fns";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -22,16 +26,21 @@ import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
 import { useMediaQuery } from "@/components/hooks/useMediaQuery";
+import { startOfDay, endOfDay } from "date-fns";
 import {
     useGetNotesNotesGet,
     useDeleteNoteNotesNoteIdDelete,
     useAcquireNoteLockNotesNoteIdLockPost,
     useReleaseNoteLockNotesNoteIdLockDelete,
+    getNotePositionNotesNoteIdPositionGet,
 } from "@/api/generated/notes/notes";
-import { NoteResponseSchema, SortOrder } from "@/api/generated/coolERP.schemas";
 import {
-    type ColumnState,
-    type ColumnStates,
+    NoteResponseSchema,
+    SortOrder,
+} from "@/api/generated/coolERP.schemas";
+import type {
+    ColumnState,
+    ColumnStates,
 } from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 
@@ -50,8 +59,12 @@ import {
     NOTES_TABLE_DEFAULT_STATE,
     toStoredNotes,
     fromStoredNotes,
-    locateRecord,
 } from "./notes.utils";
+
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18)
+type NotePositionParams = NonNullable<
+    Parameters<typeof getNotePositionNotesNoteIdPositionGet>[1]
+>;
 
 export const NotesPage = () => {
     const queryClient = useQueryClient();
@@ -236,12 +249,14 @@ export const NotesPage = () => {
         }
     }, [highlightedId]);
 
-    // ✅ handleSaved(id, title?) — единое имя, полные тексты (гайд п.14)
+    // ✅ handleSaved(id, title?) — серверная позиция (ревизия №18)
     const handleSaved = useCallback(
-        async (id: string, title?: string) => {
+        async (id: string, title?: string): Promise<void> => {
             await queryClient.invalidateQueries({ queryKey: ["notes"] });
+
             const refreshed = await refetch();
-            const currentItems = refreshed.data?.data?.items ?? [];
+            const currentItems: NoteResponseSchema[] =
+                refreshed.data?.data?.items ?? [];
 
             if (currentItems.some((item) => item.id === id)) {
                 setHighlightedNoteId(id);
@@ -253,8 +268,19 @@ export const NotesPage = () => {
             }
 
             try {
-                const location = await locateRecord(id, queryFilters, pageSize);
-                if (location === null) {
+                // ✅ Позиционные аргументы: noteId, затем query-параметры.
+                // Явная аннотация проверяет на этапе компиляции, что набор параметров
+                // позиции совпадает с набором параметров списка (инвариант №18).
+                const positionParams: NotePositionParams = queryFilters;
+                const res = await getNotePositionNotesNoteIdPositionGet(
+                    id,
+                    positionParams,
+                );
+
+                const position: number | null = res.data?.position ?? null;
+                const totalFromPos: number = res.data?.total ?? 0;
+
+                if (position === null) {
                     toast({
                         title: "Сохранено",
                         description:
@@ -265,15 +291,20 @@ export const NotesPage = () => {
                     return;
                 }
 
+                const targetPage: number = Math.floor(position / pageSize) + 1;
+                const totalPagesFromPos: number = Math.max(
+                    1,
+                    Math.ceil(totalFromPos / pageSize),
+                );
                 toast({
                     title: "Сохранено",
-                    description: `Запись «${title ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
+                    description: `Запись «${title ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
                     action: (
                         <Button
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                                setPage(location.page);
+                                setPage(targetPage);
                                 setHighlightedNoteId(id);
                             }}
                         >
@@ -282,13 +313,17 @@ export const NotesPage = () => {
                     ),
                 });
             } catch (error: unknown) {
-                const err = error as { response?: { data?: { detail?: string } } };
+                const err = error as {
+                    response?: { status?: number; data?: { detail?: string } };
+                };
                 toast({
                     variant: "destructive",
                     title: "Ошибка навигации",
                     description:
-                        err?.response?.data?.detail ||
-                        "Не удалось определить страницу записи",
+                        err?.response?.status === 404
+                            ? "Запись не найдена или недоступна."
+                            : err?.response?.data?.detail ||
+                            "Не удалось определить страницу записи",
                 });
             }
         },
@@ -474,7 +509,6 @@ export const NotesPage = () => {
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Удалить заметку?</AlertDialogTitle>
-                        {/* ✅ Полный текст (гайд п.18, п.30.3) */}
                         <AlertDialogDescription>
                             Заметка будет помечена как удалённая (мягкое удаление). Останется
                             в БД для аудита, но перестанет отображаться в списках.

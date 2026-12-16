@@ -102,8 +102,8 @@ export const NotesCards = ({
 
                             <div
                                 className={`bg-card text-card-foreground border rounded-lg p-3 shadow-sm flex flex-col gap-2 ${highlightedId === item.id
-                                    ? "ring-2 ring-primary bg-primary/5"
-                                    : ""
+                                        ? "ring-2 ring-primary bg-primary/5"
+                                        : ""
                                     }`}
                             >
                                 <div className="flex justify-between items-start gap-2 border-b pb-2">

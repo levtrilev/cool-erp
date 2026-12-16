@@ -81,9 +81,7 @@ export const NotesTable = ({
                 const withNames = item as NoteResponseWithNames;
                 return <NullableTextCell value={withNames.author_name} />;
             },
-            doc_number: (item) => (
-                <NullableTextCell value={item.doc_number} />
-            ),
+            doc_number: (item) => <NullableTextCell value={item.doc_number} />,
             doc_date: (item) => <DateCell iso={item.doc_date} />,
             doc_status: (item) => (
                 <Badge variant="secondary">
@@ -129,13 +127,12 @@ export const NotesTable = ({
                         <p>Копировать</p>
                     </TooltipContent>
                 </Tooltip>
-
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-destructive hover:text-destructive"
+                            className="h-7 w-7 text-destructive"
                             onClick={() => onDelete(item.id)}
                         >
                             <Trash2 className="h-4 w-4" />

@@ -28,6 +28,7 @@ import {
   useDeleteSalesOrderSalesOrdersOrderIdDelete,
   useAcquireSalesOrderLockSalesOrdersOrderIdLockPost,
   useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete,
+  getSalesOrderPositionSalesOrdersOrderIdPositionGet,
 } from "@/api/generated/sales-orders/sales-orders";
 import {
   SalesOrderResponseSchema,
@@ -54,8 +55,12 @@ import {
   ORDERS_TABLE_DEFAULT_STATE,
   toStoredOrders,
   fromStoredOrders,
-  locateRecord,
 } from "./orders.utils";
+
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18)
+type OrderPositionParams = NonNullable<
+  Parameters<typeof getSalesOrderPositionSalesOrdersOrderIdPositionGet>[1]
+>;
 
 export function OrdersPage() {
   const queryClient = useQueryClient();
@@ -278,8 +283,19 @@ export function OrdersPage() {
       }
 
       try {
-        const location = await locateRecord(id, queryFilters, pageSize);
-        if (location === null) {
+        // ✅ Позиционные аргументы: orderId, затем query-параметры.
+        // Явная аннотация проверяет на этапе компиляции, что набор параметров
+        // позиции совпадает с набором параметров списка (инвариант №18).
+        const positionParams: OrderPositionParams = queryFilters;
+        const res = await getSalesOrderPositionSalesOrdersOrderIdPositionGet(
+          id,
+          positionParams,
+        );
+
+        const position: number | null = res.data?.position ?? null;
+        const totalFromPos: number = res.data?.total ?? 0;
+
+        if (position === null) {
           toast({
             title: "Сохранено",
             description:
@@ -290,15 +306,20 @@ export function OrdersPage() {
           return;
         }
 
+        const targetPage: number = Math.floor(position / pageSize) + 1;
+        const totalPagesFromPos: number = Math.max(
+          1,
+          Math.ceil(totalFromPos / pageSize),
+        );
         toast({
           title: "Сохранено",
-          description: `Запись «${name ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
+          description: `Заказ «${name ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
           action: (
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
-                setPage(location.page);
+                setPage(targetPage);
                 setHighlightedOrderId(id);
               }}
             >
@@ -307,13 +328,17 @@ export function OrdersPage() {
           ),
         });
       } catch (error: unknown) {
-        const err = error as { response?: { data?: { detail?: string } } };
+        const err = error as {
+          response?: { status?: number; data?: { detail?: string } };
+        };
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
           description:
-            err?.response?.data?.detail ||
-            "Не удалось определить страницу записи",
+            err?.response?.status === 404
+              ? "Запись не найдена или недоступна."
+              : err?.response?.data?.detail ||
+              "Не удалось определить страницу записи",
         });
       }
     },

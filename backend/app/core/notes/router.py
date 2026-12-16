@@ -1,7 +1,7 @@
 """backend/app/core/notes/router.py"""
 import logging
 import uuid
-from datetime import date, datetime  
+from datetime import date, datetime
 from typing import cast as typing_cast
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -19,9 +19,10 @@ from app.core.notes.exceptions import (
 )
 from app.core.notes.schemas import (
     NoteCreateSchema,
+    NotePositionResponseSchema,
     NoteResponseSchema,
-    NoteUpdateSchema,
     NoteSortField,
+    NoteUpdateSchema,
 )
 from app.core.notes.service import note_service
 from app.core.schemas import SortOrder, ApiResponse, PaginatedResponse
@@ -52,8 +53,8 @@ async def get_notes(
     filter_updated_at: date | None = None,
     filter_author_id: uuid.UUID | None = None,
     filter_section_id: uuid.UUID | None = None,
-    filter_updated_from: datetime  | None = None,
-    filter_updated_to: datetime  | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
 ) -> ApiResponse[PaginatedResponse[NoteResponseSchema]]:
     """Список заметок с контролем доступа, сортировкой и фильтрацией."""
     items, total = await crud_note.get_multi(
@@ -90,7 +91,67 @@ async def get_notes(
     )
 
 
-@router.get("/{note_id}", operation_id="getNoteNotesNoteIdGet", response_model=ApiResponse[NoteResponseSchema])
+@router.get(
+    "/{note_id}/position",
+    response_model=ApiResponse[NotePositionResponseSchema],
+    operation_id="getNotePositionNotesNoteIdPositionGet",
+)
+async def get_note_position(
+    note_id: uuid.UUID,
+    current_session: CurrentUser,
+    db: DBSession,
+    search: str | None = None,
+    sort_by: NoteSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_title: str | None = None,
+    filter_doc_number: str | None = None,
+    filter_doc_date: date | None = None,
+    filter_doc_status: str | None = None,
+    filter_section_name: str | None = None,
+    filter_updated_at: date | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
+) -> ApiResponse[NotePositionResponseSchema]:
+    """Позиция записи для умной навигации (ревизия №18). Read-only."""
+    try:
+        position, total = await crud_note.get_position(
+            db,
+            note_id=note_id,
+            user=typing_cast(UserProtocol, current_session),
+            tenant_id=current_session.tenant_id,
+            is_superadmin=bool(current_session.is_superadmin),
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            filter_title=filter_title,
+            filter_doc_number=filter_doc_number,
+            filter_doc_date=filter_doc_date,
+            filter_doc_status=filter_doc_status,
+            filter_section_name=filter_section_name,
+            filter_updated_at=filter_updated_at,
+            filter_author_id=filter_author_id,
+            filter_section_id=filter_section_id,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
+        )
+    except NoteNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    return ApiResponse(
+        success=True,
+        message="Позиция получена",
+        data=NotePositionResponseSchema(position=position, total=total),
+    )
+
+
+@router.get(
+    "/{note_id}",
+    operation_id="getNoteNotesNoteIdGet",
+    response_model=ApiResponse[NoteResponseSchema],
+)
 async def get_note(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -105,7 +166,9 @@ async def get_note(
         is_superadmin=bool(current_session.is_superadmin),
     )
     if note is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Заметка не найдена")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Заметка не найдена"
+        )
     return ApiResponse(
         success=True,
         message="Заметка получена",
@@ -113,7 +176,12 @@ async def get_note(
     )
 
 
-@router.post("/", operation_id="createNoteNotesPost", response_model=ApiResponse[NoteResponseSchema], status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/",
+    operation_id="createNoteNotesPost",
+    response_model=ApiResponse[NoteResponseSchema],
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_note(
     obj_in: NoteCreateSchema,
     current_session: CurrentUser,
@@ -133,10 +201,14 @@ async def create_note(
         await db.refresh(note)
     except SectionNotInTenantError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     except NotePermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
         logger.error("Ошибка создания заметки: %s", str(exc), exc_info=True)
@@ -152,7 +224,11 @@ async def create_note(
     )
 
 
-@router.put("/{note_id}", operation_id="updateNoteNotesNoteIdPut", response_model=ApiResponse[NoteResponseSchema])
+@router.put(
+    "/{note_id}",
+    operation_id="updateNoteNotesNoteIdPut",
+    response_model=ApiResponse[NoteResponseSchema],
+)
 async def update_note(
     note_id: uuid.UUID,
     obj_in: NoteUpdateSchema,
@@ -174,25 +250,39 @@ async def update_note(
         await db.refresh(note)
     except NoteNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except NoteVersionConflictError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except NoteEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except NoteAccessDeniedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except NotePermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except SectionNotInTenantError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка обновления заметки %s: %s", note_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка обновления заметки %s: %s", note_id, str(exc), exc_info=True
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка обновления заметки",
@@ -205,7 +295,11 @@ async def update_note(
     )
 
 
-@router.delete("/{note_id}", operation_id="deleteNoteNotesNoteIdDelete", response_model=ApiResponse[NoteResponseSchema])
+@router.delete(
+    "/{note_id}",
+    operation_id="deleteNoteNotesNoteIdDelete",
+    response_model=ApiResponse[NoteResponseSchema],
+)
 async def delete_note(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -224,16 +318,24 @@ async def delete_note(
         await db.commit()
     except NoteNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except NoteEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except NoteAccessDeniedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка удаления заметки %s: %s", note_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка удаления заметки %s: %s", note_id, str(exc), exc_info=True
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка удаления заметки",
@@ -246,7 +348,11 @@ async def delete_note(
     )
 
 
-@router.post("/{note_id}/lock", operation_id="acquireNoteLockNotesNoteIdLockPost", response_model=ApiResponse[NoteResponseSchema])
+@router.post(
+    "/{note_id}/lock",
+    operation_id="acquireNoteLockNotesNoteIdLockPost",
+    response_model=ApiResponse[NoteResponseSchema],
+)
 async def acquire_note_lock(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -266,19 +372,32 @@ async def acquire_note_lock(
         await db.refresh(note)
     except NoteNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except NoteEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except NoteAccessDeniedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except NotePermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка захвата блокировки заметки %s: %s", note_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка захвата блокировки заметки %s: %s",
+            note_id,
+            str(exc),
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка захвата блокировки",
@@ -291,7 +410,11 @@ async def acquire_note_lock(
     )
 
 
-@router.delete("/{note_id}/lock", operation_id="releaseNoteLockNotesNoteIdLockDelete", response_model=ApiResponse[NoteResponseSchema])
+@router.delete(
+    "/{note_id}/lock",
+    operation_id="releaseNoteLockNotesNoteIdLockDelete",
+    response_model=ApiResponse[NoteResponseSchema],
+)
 async def release_note_lock(
     note_id: uuid.UUID,
     current_session: CurrentUser,
@@ -311,13 +434,22 @@ async def release_note_lock(
         await db.refresh(note)
     except NoteNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except NoteEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка освобождения блокировки заметки %s: %s", note_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка освобождения блокировки заметки %s: %s",
+            note_id,
+            str(exc),
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка освобождения блокировки",

@@ -26,7 +26,7 @@ export const COLUMNS = [
 
 export const SORT_FILTER_COLUMNS = [
     { id: NoteSortField.title, label: "Название", type: "string" },
-    { id: "author_name", label: "Автор", type: "string" },
+    { id: NoteSortField.author_name, label: "Автор", type: "string" },
     { id: NoteSortField.doc_number, label: "Номер", type: "string" },
     { id: NoteSortField.doc_date, label: "Дата", type: "date" },
     {

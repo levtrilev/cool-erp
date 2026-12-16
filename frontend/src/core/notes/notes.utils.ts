@@ -10,16 +10,10 @@ import {
 } from "@/lib/ui-preferences/tableColumnStates";
 import type { ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
 import {
-    locateRecord as locateRecordGeneric,
-    type RecordLocation,
-} from "@/lib/reusable/tableLocate.utils";
-import {
     SORT_FILTER_COLUMNS,
     buildInitialColumnStates,
     type ColumnId,
 } from "./notes.constants";
-
-export type { RecordLocation } from "@/lib/reusable/tableLocate.utils";
 
 export type NoteResponseWithNames = NoteResponseSchema & {
     author_name?: string;
@@ -69,18 +63,6 @@ export const fromStoredNotes = (
         pageSize: stored.page_size ?? 15,
     };
 };
-
-export const locateRecord = (
-    id: string,
-    filters: NotesQueryFilters,
-    pageSize: number,
-): Promise<RecordLocation | null> =>
-    locateRecordGeneric<NoteResponseSchema>({
-        id,
-        pageSize,
-        fetchPage: ({ skip, limit }) =>
-            getNotesNotesGet({ ...filters, skip, limit }),
-    });
 
 // ── Группировка по дате (гайд п.16, п.30.2) ─────────────────────────
 const GROUP_DATE_FORMATTER = new Intl.DateTimeFormat("ru-RU", {
