@@ -5,19 +5,19 @@ import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
 import { listCompaniesBusinessPartnersCompaniesGet } from "@/api/generated/business-partners-companies/business-partners-companies";
 import { readUsersUsersGet } from "@/api/generated/users/users";
 import { getCurrenciesCurrenciesGet } from "@/api/generated/currencies/currencies";
-import { FieldsGrid } from "@/lib/form-blocks/FieldsGrid";
-import { FieldBlock } from "@/lib/form-blocks/FieldBlock";
-import { TableSection } from "@/lib/form-blocks/TableSection";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FieldsGrid, FieldBlock, TableSection } from "@/lib/form-blocks";
 import { OrderLinesTable } from "./components/OrderLinesTable";
 import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
 import type { SalesOrderFormData, OrderLineFormData } from "./schemas";
-import type { SalesOrderResponseSchema } from "@/api/generated/coolERP.schemas";
+import type { SalesOrderResponseWithNames } from "./orders.utils";
 
 interface SalesOrderMainTabProps {
   control: Control<SalesOrderFormData>;
   errors: FieldErrors<SalesOrderFormData>;
   readOnly: boolean;
-  initialData: SalesOrderResponseSchema | null;
+  /** ✅ Единый тип-расширение (гайд п.10, п.22) — без 4 кастов внутри */
+  initialData: SalesOrderResponseWithNames | null;
   orderLinesDraft: OrderLineFormData[];
   setOrderLinesDraft: (lines: OrderLineFormData[]) => void;
   totalAmount: number;
@@ -33,7 +33,7 @@ export const SalesOrderMainTab = ({
   orderLinesDraft,
   setOrderLinesDraft,
   totalAmount,
-  isMobile,          // ✅ добавлено
+  isMobile,
 }: SalesOrderMainTabProps) => {
   return (
     <div className="space-y-6">
@@ -60,7 +60,7 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите поставщика..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { supplier_name?: string }) | null)?.supplier_name ?? "Выберите поставщика..."}
+                selectedLabel={initialData?.supplier_name ?? "Выберите поставщика..."}
                 heading="Компании"
                 limit={50}
                 disabled={readOnly}
@@ -91,7 +91,7 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите заказчика..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { customer_name?: string }) | null)?.customer_name ?? "Выберите заказчика..."}
+                selectedLabel={initialData?.customer_name ?? "Выберите заказчика..."}
                 heading="Компании"
                 limit={50}
                 disabled={readOnly}
@@ -132,7 +132,7 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите менеджера..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { manager_name?: string }) | null)?.manager_name ?? "Выберите менеджера..."}
+                selectedLabel={initialData?.manager_name ?? "Выберите менеджера..."}
                 heading="Сотрудники"
                 limit={100}
                 disabled={readOnly}
@@ -178,7 +178,7 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите валюту..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { currency_name?: string }) | null)?.currency_name ?? "Выберите валюту..."}
+                selectedLabel={initialData?.currency_name ?? "Выберите валюту..."}
                 heading="Валюты"
                 limit={100}
                 disabled={readOnly}

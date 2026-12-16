@@ -15,7 +15,8 @@ import {
 } from "@/lib/document-form/DocumentFormShell";
 import { useDocumentSave } from "@/lib/document-form/useDocumentSave";
 import { mapEnumByValue } from "@/lib/document-form/documentFormHelpers";
-import { FormTabs, FormTabPanel } from "@/lib/form-blocks/FormTabs";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FormTabs, FormTabPanel } from "@/lib/form-blocks";
 import { SalesOrderMainTab } from "@/modules/sales/orders/SalesOrderMainTab";
 import { SalesOrderDeliveryTab } from "@/modules/sales/orders/SalesOrderDeliveryTab";
 import {
@@ -24,6 +25,7 @@ import {
   type SalesOrderFormData,
   type OrderLineFormData,
 } from "./schemas";
+import type { SalesOrderResponseWithNames } from "./orders.utils";
 
 /** Строка спецификации, пришедшая с бэкенда (тип выводится из ответа заказа). */
 type SalesOrderLineResponse = NonNullable<SalesOrderResponseSchema["lines"]>[number];
@@ -303,6 +305,9 @@ export const EditSalesOrderModal = ({
     ? titleCreate
     : `Редактировать заказ: ${initialData?.doc_number ?? ""}`;
 
+  // ✅ Единый тип-расширение (гайд п.10, п.22) — без 4 кастов в MainTab
+  const sourceOrderWithNames = sourceOrder as SalesOrderResponseWithNames | null;
+
   return (
     <DocumentFormShell
       docForm={docForm}
@@ -315,13 +320,7 @@ export const EditSalesOrderModal = ({
       readOnlyReason={readOnlyReason}
       version={initialData?.version}
       isEditingLocked={initialData?.is_editing_locked}
-      sectionName={
-        (
-          sourceOrder as
-          | (SalesOrderResponseSchema & { section_name?: string })
-          | null
-        )?.section_name
-      }
+      sectionName={sourceOrderWithNames?.section_name}
       visibility={{ hideTags: true }}
     >
       <FormTabs defaultValue="main">
@@ -330,7 +329,7 @@ export const EditSalesOrderModal = ({
             control={docForm.control}
             errors={docForm.errors}
             readOnly={readOnly}
-            initialData={sourceOrder}
+            initialData={sourceOrderWithNames}
             orderLinesDraft={orderLinesDraft}
             setOrderLinesDraft={setOrderLinesDraft}
             totalAmount={totalAmount}

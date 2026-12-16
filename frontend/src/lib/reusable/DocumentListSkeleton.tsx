@@ -1,12 +1,12 @@
-// frontend/src/lib/reusable/DocumentSkeleton.tsx
+// frontend/src/lib/reusable/DocumentListSkeleton.tsx
 
-interface DocumentSkeletonProps {
+interface DocumentListSkeletonProps {
     /** Количество строк/карточек для отображения (по умолчанию 5) */
     rows?: number;
 }
 
 /** Скелетон для таблицы (десктоп) */
-export const DocumentTableSkeleton = ({ rows = 5 }: DocumentSkeletonProps) => (
+export const DocumentTableSkeleton = ({ rows = 5 }: DocumentListSkeletonProps) => (
     <div className="space-y-3 p-2">
         {Array.from({ length: rows }).map((_, i) => (
             <div key={i} className="flex items-center gap-4 p-3 border rounded-lg bg-card">
@@ -20,7 +20,7 @@ export const DocumentTableSkeleton = ({ rows = 5 }: DocumentSkeletonProps) => (
 );
 
 /** Скелетон для карточек (мобилка) */
-export const DocumentCardsSkeleton = ({ rows = 4 }: DocumentSkeletonProps) => (
+export const DocumentCardsSkeleton = ({ rows = 4 }: DocumentListSkeletonProps) => (
     <div className="space-y-3 p-2">
         {Array.from({ length: rows }).map((_, i) => (
             <div key={i} className="bg-card border rounded-lg p-3 shadow-sm flex flex-col gap-3">
@@ -39,7 +39,7 @@ export const DocumentCardsSkeleton = ({ rows = 4 }: DocumentSkeletonProps) => (
 );
 
 /** Общий скелетон: сам определяет, что показать (таблицу или карточки) */
-export const DocumentSkeleton = ({ rows = 5 }: DocumentSkeletonProps) => (
+export const DocumentListSkeleton = ({ rows = 5 }: DocumentListSkeletonProps) => (
     <>
         <div className="hidden lg:block">
             <DocumentTableSkeleton rows={rows} />

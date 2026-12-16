@@ -10,7 +10,7 @@ import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
-import { DocumentSkeleton } from "@/lib/reusable/DocumentSkeleton";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
 
 import { useGetDomainsDomainsGet, useDeleteDomainDomainsDomainIdDelete } from "@/api/generated/domains/domains";
@@ -238,7 +238,7 @@ export const DomainsPage = () => {
 
       <div className="flex-1 min-h-0">
         {!isRestored || isLoading ? (
-          <DocumentSkeleton rows={5} />
+          <DocumentListSkeleton rows={5} />
         ) : items.length ? (
           <>
             <div className="hidden lg:block w-full h-full">

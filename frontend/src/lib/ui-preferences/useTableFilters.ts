@@ -1,4 +1,4 @@
-// frontend/src/lib/reusable/useTableFilters.ts
+// frontend/src/lib/ui-preferences/useTableFilters.ts
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import type { DateRange } from "react-day-picker";
 import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
@@ -45,12 +45,16 @@ export interface HeaderFiltersState {
   domainId?: string;        // ✅ Фильтр по домену (UUID)
 }
 
-interface UseTableFiltersProps {
-  columnStates: ColumnStates;
-  defaultColumnStates: ColumnStates;
+/**
+ * ✅ Generic по TId: columnStates/defaultColumnStates/onColumnStatesChange
+ * типизированы тем же union id, что и колонки таблицы.
+ */
+interface UseTableFiltersProps<TId extends string = string> {
+  columnStates: ColumnStates<TId>;
+  defaultColumnStates: ColumnStates<TId>;
   search: string;
   onSearchChange: (search: string) => void;
-  onColumnStatesChange: (states: ColumnStates) => void;
+  onColumnStatesChange: (states: ColumnStates<TId>) => void;
   onPageReset: () => void;
   // ✅ Коллбэк для полного сброса (включая pageSize)
   onResetAll?: () => void;
@@ -58,7 +62,7 @@ interface UseTableFiltersProps {
   storageKey?: string;
 }
 
-export function useTableFilters({
+export function useTableFilters<TId extends string = string>({
   columnStates,
   defaultColumnStates,
   search,
@@ -67,7 +71,7 @@ export function useTableFilters({
   onPageReset,
   onResetAll,
   storageKey,
-}: UseTableFiltersProps) {
+}: UseTableFiltersProps<TId>) {
   // ── 1. Локальный стейт для строки поиска (с дебаунсом) ──
   const [searchInput, setSearchInput] = useState<string>("");
   const searchInputInitializedRef = useRef<boolean>(false);
@@ -157,7 +161,7 @@ export function useTableFilters({
 
   // ── 9. Проверка активных фильтров в колонках (сортировка/фильтр) ──
   const hasActiveColumnFilters = useMemo(() => {
-    return Object.values(columnStates).some((s: ColumnState) => {
+    return (Object.values(columnStates) as ColumnState[]).some((s) => {
       return (s.filter !== null && String(s.filter) !== "") || s.sort !== null;
     });
   }, [columnStates]);

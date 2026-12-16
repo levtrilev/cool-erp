@@ -15,6 +15,10 @@ export const SORT_FIELD_BY_COLUMN: Record<string, SalesOrderSortField | string> 
   updated_at: SalesOrderSortField.updated_at,
 };
 
+/**
+ * ✅ as const — id выводятся как literal → TableColumnId (гайд п.9).
+ * ✅ Осознанно: колонка «Действия» не ресайзится (последняя, фиксированная ширина).
+ */
 export const COLUMNS = [
   { id: "doc_number", initialWidth: 120, minWidth: 80 },
   { id: "doc_date", initialWidth: 120, minWidth: 80 },
@@ -24,11 +28,12 @@ export const COLUMNS = [
   { id: "doc_status", initialWidth: 130, minWidth: 100 },
   { id: "total_amount", initialWidth: 120, minWidth: 80 },
   { id: "updated_at", initialWidth: 160, minWidth: 120 },
+  // ✅ Осознанно: «Действия» — последняя колонка, не ресайзится (P3-2 вердикта)
   { id: "actions", initialWidth: 100, minWidth: 80 },
-];
+] as const;
 
-/** ✅ Единое имя: SORT_FILTER_COLUMNS (гайд п.9). */
-export const SORT_FILTER_COLUMNS: ColumnDef[] = [
+/** ✅ as const satisfies — id выводятся как literal → ColumnId (гайд п.9). */
+export const SORT_FILTER_COLUMNS = [
   { id: SalesOrderSortField.doc_number, label: "Номер", type: "string" },
   { id: SalesOrderSortField.doc_date, label: "Дата", type: "date" },
   { id: "delivery_due_date", label: "Дата исполнения", type: "date" },
@@ -45,10 +50,16 @@ export const SORT_FILTER_COLUMNS: ColumnDef[] = [
   },
   { id: SalesOrderSortField.total_amount, label: "Сумма", type: "number" },
   { id: SalesOrderSortField.updated_at, label: "Обновлено", type: "date" },
-];
+] as const satisfies readonly ColumnDef[];
+
+/** ✅ ColumnId — union literal id (без "actions") — гайд п.9. */
+export type ColumnId = (typeof SORT_FILTER_COLUMNS)[number]["id"];
+
+/** ✅ TableColumnId — union literal id (включая "actions") — гайд п.9. */
+export type TableColumnId = (typeof COLUMNS)[number]["id"];
 
 /** ✅ buildInitialColumnStates — в constants.ts (гайд п.9). */
-export const buildInitialColumnStates = (): ColumnStates =>
+export const buildInitialColumnStates = (): ColumnStates<ColumnId> =>
   Object.fromEntries(
     SORT_FILTER_COLUMNS.map((c) => [c.id, { sort: null, filter: null }]),
-  );
+  ) as ColumnStates<ColumnId>;

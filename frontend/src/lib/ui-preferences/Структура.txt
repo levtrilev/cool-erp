@@ -4,9 +4,9 @@ E:\ClaudeCode\projects\cool-erp\frontend\src\lib\ui-preferences\
 ├── uiPreferencesContext.ts     (React Context для доступа к настройкам из любого места)
 ├── useUiPreferences.ts         (Хук для получения контекста, с защитой от использования вне провайдера)
 │
-├── useTablePreferences.ts      (Хук для сохранения состояния таблицы: пагинация, поиск, сортировка колонок)
-├── useTableFilters.ts          (Хук для управления фильтрами шапки: поиск, дебаунс, фильтры, localStorage) 
-├── tableColumnStates.ts        (Сериализация и десериализация состояний колонок (сортировка/фильтр) для БД)
+├── useTablePreferences.ts      (Хук для сохранения состояния таблицы: пагинация, поиск, сортировка колонок)(generic TState; бэкенд preferences.tables[tableKey])
+├── useTableFilters.ts          (Хук для управления фильтрами шапки: поиск, дебаунс, фильтры, localStorage) (generic TId; localStorage filters-<storageKey>)
+├── tableColumnStates.ts        (Сериализация и десериализация состояний колонок (сортировка/фильтр) для БД) (generic TId для columnStatesToStored/columnStatesFromStored)
 │
 ├── useThemePreference.ts       (Хук для управления темой: смена режима, выбор палитры, реактивность)
 ├── themePalettes.ts            (Справочники палитр, нормализация тем (если пришла невалидная — ставит дефолт))
