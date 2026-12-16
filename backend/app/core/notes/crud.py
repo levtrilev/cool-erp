@@ -1,11 +1,16 @@
 """CRUD для заметок с блокировками (Правило №40) и контролем доступа (ТЗ RBAC/ABAC §8)."""
+
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any # pyright: ignore[reportUnusedImport]
-from sqlalchemy import func, or_, select, update
+from typing import TYPE_CHECKING, Any  # pyright: ignore[reportUnusedImport]
+from sqlalchemy import func, or_, select, update, Select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
-from typing import cast as typing_cast
+from typing import TypeVar, cast as typing_cast
+
+# from typing import TypeVar
+# from sqlalchemy import Select
+from sqlalchemy.orm.attributes import InstrumentedAttribute
 
 from app.core.schemas import SortOrder
 
@@ -30,6 +35,8 @@ from app.core.notes.schemas import NoteSortField
 
 # if TYPE_CHECKING:
 #     from app.core.users.models import UserModel
+
+_T = TypeVar("_T")
 
 
 class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
@@ -59,141 +66,174 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
     # ==================================================================
     # СПИСОК (ТЗ §2.6 — RLS-семантика) + СОРТИРОВКА + ФИЛЬТРЫ (SQL-уровень)
     # ==================================================================
-    async def get_multi(
-        self,
-        db: AsyncSession,
-        *,
-        user: UserProtocol,
-        tenant_id: uuid.UUID,
-        is_superadmin: bool = False,
-        skip: int = 0,
-        limit: int = 100,
-        search: str | None = None,
-        sort_by: NoteSortField | None = None,
-        sort_order: SortOrder = SortOrder.ASC,
-        filter_title: str | None = None,
-        filter_doc_number: str | None = None,
-        filter_doc_date: date | None = None,
-        filter_doc_status: str | None = None,
-        filter_section_name: str | None = None,
-        filter_updated_at: date | None = None,
-    ) -> tuple[list[NotesModel], int]:
-        """
-        Список заметок с контролем доступа, сортировкой и фильтрацией.
-        Фильтр доступа включает ВСЕ 5 слоёв ТЗ RBAC/ABAC §3.
-        Сортировка и фильтры колонок выполняются на уровне SQL
-        (Бэкенд Правило №26: фильтрация в SQL, не в памяти).
-        """
-        model = self.model
-        base_where = model.deleted_at.is_(None)
+    # async def get_multi(
+    #     self,
+    #     db: AsyncSession,
+    #     *,
+    #     user: UserProtocol,
+    #     tenant_id: uuid.UUID,
+    #     is_superadmin: bool = False,
+    #     skip: int = 0,
+    #     limit: int = 100,
+    #     search: str | None = None,
+    #     sort_by: NoteSortField | None = None,
+    #     sort_order: SortOrder = SortOrder.ASC,
+    #     filter_title: str | None = None,
+    #     filter_doc_number: str | None = None,
+    #     filter_doc_date: date | None = None,
+    #     filter_doc_status: str | None = None,
+    #     filter_section_name: str | None = None,
+    #     filter_updated_at: date | None = None,
+    # ) -> tuple[list[NotesModel], int]:
+    #     """
+    #     Список заметок с контролем доступа, сортировкой и фильтрацией.
+    #     Фильтр доступа включает ВСЕ 5 слоёв ТЗ RBAC/ABAC §3.
+    #     Сортировка и фильтры колонок выполняются на уровне SQL
+    #     (Бэкенд Правило №26: фильтрация в SQL, не в памяти).
+    #     """
+    #     model = self.model
+    #     base_where = model.deleted_at.is_(None)
 
-        # ✅ КРИТИЧНО: SQL-фильтр видимости через AccessService
-        access_service = AccessService(db)
-        access_filter = await access_service.build_access_filter(user, model)
-        if access_filter is None:
-            return [], 0
+    #     # ✅ КРИТИЧНО: SQL-фильтр видимости через AccessService
+    #     access_service = AccessService(db)
+    #     access_filter = await access_service.build_access_filter(user, model)
+    #     if access_filter is None:
+    #         return [], 0
 
-        stmt = select(model).where(base_where, access_filter)
-        count_stmt = (
-            select(func.count())
-            .select_from(model)
-            .where(base_where, access_filter)
-        )
+    #     stmt = select(model).where(base_where, access_filter)
+    #     count_stmt = (
+    #         select(func.count())
+    #         .select_from(model)
+    #         .where(base_where, access_filter)
+    #     )
 
-        # JOIN с sections нужен только при фильтре/сортировке по имени раздела
-        if filter_section_name is not None:
-            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
-            count_stmt = count_stmt.join(
-                SectionModel, model.section_id == SectionModel.id
-            )
-        elif sort_by == NoteSortField.SECTION_NAME:
-            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+    #     # JOIN с sections нужен только при фильтре/сортировке по имени раздела
+    #     if filter_section_name is not None:
+    #         stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+    #         count_stmt = count_stmt.join(
+    #             SectionModel, model.section_id == SectionModel.id
+    #         )
+    #     elif sort_by == NoteSortField.SECTION_NAME:
+    #         stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
 
-        # Глобальный поиск (поверх фильтра доступа)
-        if search:
-            pattern: str = f"%{search}%"
-            search_cond = or_(
-                model.title.ilike(pattern),
-                model.content.ilike(pattern),
-            )
-            stmt = stmt.where(search_cond)
-            count_stmt = count_stmt.where(search_cond)
+    #     # Глобальный поиск (поверх фильтра доступа)
+    #     if search:
+    #         pattern: str = f"%{search}%"
+    #         search_cond = or_(
+    #             model.title.ilike(pattern),
+    #             model.content.ilike(pattern),
+    #         )
+    #         stmt = stmt.where(search_cond)
+    #         count_stmt = count_stmt.where(search_cond)
 
-        # ── ФИЛЬТРЫ ПО КОЛОНКАМ ─────────────────────────────────────
-        if filter_title:
-            cond = model.title.ilike(f"%{filter_title}%")
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
-        if filter_doc_number:
-            cond = model.doc_number.ilike(f"%{filter_doc_number}%")
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
-        if filter_doc_date is not None:
-            cond = model.doc_date == filter_doc_date
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
-        if filter_doc_status:
-            cond = model.doc_status == filter_doc_status
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
-        if filter_section_name:
-            cond = SectionModel.name.ilike(f"%{filter_section_name}%")
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
-        if filter_updated_at is not None:
-            # ✅ Диапазон вместо CAST по колонке (sargable, индексы работают)
-            day_start = datetime.combine(
-                filter_updated_at, time.min, tzinfo=timezone.utc
-            )
-            day_end = day_start + timedelta(days=1)
-            cond = and_(
-                model.updated_at >= day_start,
-                model.updated_at < day_end,
-            )
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
+    #     # ── ФИЛЬТРЫ ПО КОЛОНКАМ ─────────────────────────────────────
+    #     if filter_title:
+    #         cond = model.title.ilike(f"%{filter_title}%")
+    #         stmt = stmt.where(cond)
+    #         count_stmt = count_stmt.where(cond)
+    #     if filter_doc_number:
+    #         cond = model.doc_number.ilike(f"%{filter_doc_number}%")
+    #         stmt = stmt.where(cond)
+    #         count_stmt = count_stmt.where(cond)
+    #     if filter_doc_date is not None:
+    #         cond = model.doc_date == filter_doc_date
+    #         stmt = stmt.where(cond)
+    #         count_stmt = count_stmt.where(cond)
+    #     if filter_doc_status:
+    #         cond = model.doc_status == filter_doc_status
+    #         stmt = stmt.where(cond)
+    #         count_stmt = count_stmt.where(cond)
+    #     if filter_section_name:
+    #         cond = SectionModel.name.ilike(f"%{filter_section_name}%")
+    #         stmt = stmt.where(cond)
+    #         count_stmt = count_stmt.where(cond)
+    #     if filter_updated_at is not None:
+    #         # ✅ Диапазон вместо CAST по колонке (sargable, индексы работают)
+    #         day_start = datetime.combine(
+    #             filter_updated_at, time.min, tzinfo=timezone.utc
+    #         )
+    #         day_end = day_start + timedelta(days=1)
+    #         cond = and_(
+    #             model.updated_at >= day_start,
+    #             model.updated_at < day_end,
+    #         )
+    #         stmt = stmt.where(cond)
+    #         count_stmt = count_stmt.where(cond)
 
-        total: int = (await db.execute(count_stmt)).scalar_one() or 0
+    #     total: int = (await db.execute(count_stmt)).scalar_one() or 0
 
-        # ── СОРТИРОВКА (whitelist через Enum) ───────────────────────
-        ascending: bool = sort_order == SortOrder.ASC
-        if sort_by == NoteSortField.TITLE:
-            stmt = stmt.order_by(
-                model.title.asc() if ascending else model.title.desc()
-            )
-        elif sort_by == NoteSortField.DOC_NUMBER:
-            stmt = stmt.order_by(
-                model.doc_number.asc() if ascending else model.doc_number.desc()
-            )
-        elif sort_by == NoteSortField.DOC_DATE:
-            stmt = stmt.order_by(
-                model.doc_date.asc() if ascending else model.doc_date.desc()
-            )
-        elif sort_by == NoteSortField.DOC_STATUS:
-            stmt = stmt.order_by(
-                model.doc_status.asc() if ascending else model.doc_status.desc()
-            )
-        elif sort_by == NoteSortField.SECTION_NAME:
-            stmt = stmt.order_by(
-                SectionModel.name.asc() if ascending else SectionModel.name.desc()
-            )
-        elif sort_by == NoteSortField.UPDATED_AT:
-            stmt = stmt.order_by(
-                model.updated_at.asc() if ascending else model.updated_at.desc()
-            )
-        else:
-            # Порядок по умолчанию: новые сверху
-            stmt = stmt.order_by(model.created_at.desc())
-        # Вторичная сортировка для стабильной пагинации
-        stmt = stmt.order_by(model.id.asc())
+    #     # ── СОРТИРОВКА (whitelist через Enum) ───────────────────────
+    #     ascending: bool = sort_order == SortOrder.ASC
+    #     if sort_by == NoteSortField.TITLE:
+    #         stmt = stmt.order_by(
+    #             model.title.asc() if ascending else model.title.desc()
+    #         )
+    #     elif sort_by == NoteSortField.DOC_NUMBER:
+    #         stmt = stmt.order_by(
+    #             model.doc_number.asc() if ascending else model.doc_number.desc()
+    #         )
+    #     elif sort_by == NoteSortField.DOC_DATE:
+    #         stmt = stmt.order_by(
+    #             model.doc_date.asc() if ascending else model.doc_date.desc()
+    #         )
+    #     elif sort_by == NoteSortField.DOC_STATUS:
+    #         stmt = stmt.order_by(
+    #             model.doc_status.asc() if ascending else model.doc_status.desc()
+    #         )
+    #     elif sort_by == NoteSortField.SECTION_NAME:
+    #         stmt = stmt.order_by(
+    #             SectionModel.name.asc() if ascending else SectionModel.name.desc()
+    #         )
+    #     elif sort_by == NoteSortField.UPDATED_AT:
+    #         stmt = stmt.order_by(
+    #             model.updated_at.asc() if ascending else model.updated_at.desc()
+    #         )
+    #     else:
+    #         # Порядок по умолчанию: новые сверху
+    #         stmt = stmt.order_by(model.created_at.desc())
+    #     # Вторичная сортировка для стабильной пагинации
+    #     stmt = stmt.order_by(model.id.asc())
 
-        stmt = stmt.offset(skip).limit(limit)
-        items: list[NotesModel] = list((await db.execute(stmt)).scalars().all())
-        return items, total
+    #     stmt = stmt.offset(skip).limit(limit)
+    #     items: list[NotesModel] = list((await db.execute(stmt)).scalars().all())
+    #     return items, total
 
     # ==================================================================
     # ОДНОЧНАЯ ЗАПИСЬ (ТЗ §2.3 — нет права на чтение ⇒ 404)
     # ==================================================================
+    # async def get_for_user(
+    #     self,
+    #     db: AsyncSession,
+    #     *,
+    #     note_id: uuid.UUID,
+    #     user: UserProtocol,
+    #     tenant_id: uuid.UUID,
+    #     is_superadmin: bool = False,
+    # ) -> NotesModel | None:
+    #     """
+    #     Получение заметки с контролем доступа.
+    #     Возвращает None, если запись не видна пользователю (ТЗ §2.3).
+    #     """
+    #     model = self.model
+    #     stmt = select(model).where(
+    #         model.id == note_id,
+    #         model.deleted_at.is_(None),
+    #     )
+    #     # Базовая тенантная фильтрация остаётся как дополнительная защита
+    #     if not is_superadmin:
+    #         stmt = stmt.where(model.tenant_id == tenant_id)
+
+    #     note = (await db.execute(stmt)).scalar_one_or_none()
+    #     if note is None:
+    #         return None
+
+    #     # ✅ Проверка доступа через AccessService (все 5 слоёв)
+    #     access_service = AccessService(db)
+    #     note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
+    #     access = await access_service.resolve_access(user, note_doc)
+    #     if not access.visible:
+    #         return None
+    #     return note
     async def get_for_user(
         self,
         db: AsyncSession,
@@ -205,28 +245,31 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
     ) -> NotesModel | None:
         """
         Получение заметки с контролем доступа.
-        Возвращает None, если запись не видна пользователю (ТЗ §2.3).
+
+        Видимость определяется ТЕМ ЖЕ SQL-фильтром, что и список (get_multi):
+        AccessService.build_access_filter реализует все 5 слоёв ТЗ RBAC/ABAC §3
+        и исключение платформенного раздела «Общий» (§3.1.2.1).
+
+        Отдельный жёсткий фильтр tenant_id здесь недопустим: он отсекает
+        кросс-организационные документы раздела «Общий», которые список
+        показывает, — запись видна в списке, но не открывается (404).
+
+        Тенантный слой выполняется внутри фильтра (SQL-уровень, Бэкенд №26).
+        Параметры tenant_id/is_superadmin сохранены для совместимости
+        с вызывающими методами и роутером.
         """
         model = self.model
+        access_service = AccessService(db)
+        # ✅ Класс модели передаётся без каста (Правило №47, п. 6)
+        access_filter = await access_service.build_access_filter(user, model)
+        if access_filter is None:
+            return None
         stmt = select(model).where(
             model.id == note_id,
             model.deleted_at.is_(None),
+            access_filter,
         )
-        # Базовая тенантная фильтрация остаётся как дополнительная защита
-        if not is_superadmin:
-            stmt = stmt.where(model.tenant_id == tenant_id)
-
-        note = (await db.execute(stmt)).scalar_one_or_none()
-        if note is None:
-            return None
-
-        # ✅ Проверка доступа через AccessService (все 5 слоёв)
-        access_service = AccessService(db)
-        note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-        access = await access_service.resolve_access(user, note_doc)
-        if not access.visible:
-            return None
-        return note
+        return (await db.execute(stmt)).scalar_one_or_none()
 
     # ==================================================================
     # СОЗДАНИЕ (ТЗ §5 — создание требует уровень ≥ 2)
@@ -332,8 +375,8 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             model.id == note_id,
             model.deleted_at.is_(None),
             or_(
-                model.editing_by_user_id.is_(None),   # свободно
-                model.editing_since < cutoff,          # истекло
+                model.editing_by_user_id.is_(None),  # свободно
+                model.editing_since < cutoff,  # истекло
             ),
         ]
         if not is_superadmin:
@@ -460,11 +503,12 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
 
         # Проверка доступности нового раздела (если меняется)
         if obj_in.section_id is not None and obj_in.section_id != note.section_id:
-            section_stmt = select(SectionModel).where(SectionModel.id == obj_in.section_id)
+            section_stmt = select(SectionModel).where(
+                SectionModel.id == obj_in.section_id
+            )
             section = (await db.execute(section_stmt)).scalar_one_or_none()
             if section is None or (
-                section.tenant_id is not None
-                and section.tenant_id != tenant_id
+                section.tenant_id is not None and section.tenant_id != tenant_id
             ):
                 raise SectionNotInTenantError("Раздел недоступен в этой организации")
 
@@ -474,7 +518,9 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
                     "Перемещение документа в раздел «Общий» доступно только Суперадмину"
                 )
 
-        values: dict[str, Any] = obj_in.model_dump(exclude_unset=True, exclude={"version"})
+        values: dict[str, Any] = obj_in.model_dump(
+            exclude_unset=True, exclude={"version"}
+        )
         values["version"] = model.version + 1
         values["updated_at"] = func.now()
         values["updated_by_user_id"] = user_id
@@ -489,12 +535,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         if not is_superadmin:
             conditions.append(model.tenant_id == tenant_id)
 
-        stmt = (
-            update(model)
-            .where(*conditions)
-            .values(**values)
-            .returning(model.id)
-        )
+        stmt = update(model).where(*conditions).values(**values).returning(model.id)
         updated_id = (await db.execute(stmt)).scalar_one_or_none()
         if updated_id is None:
             raise NoteVersionConflictError(
@@ -558,6 +599,278 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         await db.flush()
         await db.refresh(note)
         return note
+
+    # ========= добавлено 26.12.16 ========================================
+    # ── ОБЩИЙ билдер условий: get_multi И get_position ──────────────
+    def _list_conditions(
+        self,
+        *,
+        search: str | None,
+        filter_title: str | None,
+        filter_doc_number: str | None,
+        filter_doc_date: date | None,
+        filter_doc_status: str | None,
+        filter_section_name: str | None,
+        filter_updated_at: date | None,
+        access_filter: ColumnElement[bool],
+    ) -> list[ColumnElement[bool]]:
+        model = self.model
+        conditions: list[ColumnElement[bool]] = [
+            model.deleted_at.is_(None),
+            access_filter,
+        ]
+        if search:
+            pattern: str = f"%{search}%"
+            conditions.append(
+                or_(model.title.ilike(pattern), model.content.ilike(pattern))
+            )
+        if filter_title:
+            conditions.append(model.title.ilike(f"%{filter_title}%"))
+        if filter_doc_number:
+            conditions.append(model.doc_number.ilike(f"%{filter_doc_number}%"))
+        if filter_doc_date is not None:
+            conditions.append(model.doc_date == filter_doc_date)
+        if filter_doc_status:
+            conditions.append(model.doc_status == filter_doc_status)
+        if filter_section_name:
+            conditions.append(SectionModel.name.ilike(f"%{filter_section_name}%"))
+        if filter_updated_at is not None:
+            day_start = datetime.combine(
+                filter_updated_at, time.min, tzinfo=timezone.utc
+            )
+            day_end = day_start + timedelta(days=1)
+            conditions.append(
+                and_(model.updated_at >= day_start, model.updated_at < day_end)
+            )
+        return conditions
+
+    def _needs_section_join(
+        self, *, sort_by: NoteSortField | None, filter_section_name: str | None
+    ) -> bool:
+        return filter_section_name is not None or sort_by == NoteSortField.SECTION_NAME
+
+    def _apply_order(
+        self,
+        stmt: Select[tuple[NotesModel]],
+        *,
+        sort_by: NoteSortField | None,
+        sort_order: SortOrder,
+    ) -> Select[tuple[NotesModel]]:
+        model = self.model
+        ascending: bool = sort_order == SortOrder.ASC
+        if sort_by == NoteSortField.TITLE:
+            stmt = stmt.order_by(model.title.asc() if ascending else model.title.desc())
+        elif sort_by == NoteSortField.DOC_NUMBER:
+            stmt = stmt.order_by(
+                model.doc_number.asc() if ascending else model.doc_number.desc()
+            )
+        elif sort_by == NoteSortField.DOC_DATE:
+            stmt = stmt.order_by(
+                model.doc_date.asc() if ascending else model.doc_date.desc()
+            )
+        elif sort_by == NoteSortField.DOC_STATUS:
+            stmt = stmt.order_by(
+                model.doc_status.asc() if ascending else model.doc_status.desc()
+            )
+        elif sort_by == NoteSortField.SECTION_NAME:
+            stmt = stmt.order_by(
+                SectionModel.name.asc() if ascending else SectionModel.name.desc()
+            )
+        elif sort_by == NoteSortField.UPDATED_AT:
+            stmt = stmt.order_by(
+                model.updated_at.asc() if ascending else model.updated_at.desc()
+            )
+        else:
+            stmt = stmt.order_by(model.created_at.desc())
+        return stmt.order_by(model.id.asc())
+
+    # ── Предикат «строка строго раньше целевой», зеркалит _apply_order ──
+    # Дефолты Postgres: ASC NULLS LAST, DESC NULLS FIRST; tiebreaker id ASC.
+    def _before_predicate(
+        self,
+        column: InstrumentedAttribute[_T],
+        value: _T | None,
+        *,
+        desc: bool,
+        target_id: uuid.UUID,
+    ) -> ColumnElement[bool]:
+        model = self.model
+        if desc:
+            if value is None:
+                return and_(column.is_(None), model.id < target_id)
+            return or_(
+                column.is_(None),
+                column > value,
+                and_(column == value, model.id < target_id),
+            )
+        if value is None:
+            return or_(
+                column.is_not(None),
+                and_(column.is_(None), model.id < target_id),
+            )
+        return or_(column < value, and_(column == value, model.id < target_id))
+
+    async def get_multi(
+        self,
+        db: AsyncSession,
+        *,
+        user: UserProtocol,
+        tenant_id: uuid.UUID,
+        is_superadmin: bool = False,
+        skip: int = 0,
+        limit: int = 100,
+        search: str | None = None,
+        sort_by: NoteSortField | None = None,
+        sort_order: SortOrder = SortOrder.ASC,
+        filter_title: str | None = None,
+        filter_doc_number: str | None = None,
+        filter_doc_date: date | None = None,
+        filter_doc_status: str | None = None,
+        filter_section_name: str | None = None,
+        filter_updated_at: date | None = None,
+    ) -> tuple[list[NotesModel], int]:
+        model = self.model
+        access_service = AccessService(db)
+        access_filter = await access_service.build_access_filter(user, model)
+        if access_filter is None:
+            return [], 0
+
+        conditions = self._list_conditions(
+            search=search,
+            filter_title=filter_title,
+            filter_doc_number=filter_doc_number,
+            filter_doc_date=filter_doc_date,
+            filter_doc_status=filter_doc_status,
+            filter_section_name=filter_section_name,
+            filter_updated_at=filter_updated_at,
+            access_filter=access_filter,
+        )
+        stmt = select(model).where(*conditions)
+        count_stmt = select(func.count()).select_from(model).where(*conditions)
+
+        if filter_section_name is not None:
+            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+            count_stmt = count_stmt.join(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        elif sort_by == NoteSortField.SECTION_NAME:
+            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+
+        total: int = (await db.execute(count_stmt)).scalar_one() or 0
+        stmt = self._apply_order(stmt, sort_by=sort_by, sort_order=sort_order)
+        stmt = stmt.offset(skip).limit(limit)
+        items: list[NotesModel] = list((await db.execute(stmt)).scalars().all())
+        return items, total
+
+    async def get_position(
+        self,
+        db: AsyncSession,
+        *,
+        note_id: uuid.UUID,
+        user: UserProtocol,
+        tenant_id: uuid.UUID,
+        is_superadmin: bool = False,
+        search: str | None = None,
+        sort_by: NoteSortField | None = None,
+        sort_order: SortOrder = SortOrder.ASC,
+        filter_title: str | None = None,
+        filter_doc_number: str | None = None,
+        filter_doc_date: date | None = None,
+        filter_doc_status: str | None = None,
+        filter_section_name: str | None = None,
+        filter_updated_at: date | None = None,
+    ) -> tuple[int | None, int]:
+        """0-based позиция записи в том же наборе, что и get_multi.
+
+        None — запись видима, но не попадает под активные фильтры/поиск.
+        NoteNotFoundError — запись не найдена или не видна (RLS §2.3).
+        """
+        model = self.model
+        access_service = AccessService(db)
+        access_filter = await access_service.build_access_filter(user, model)
+        if access_filter is None:
+            raise NoteNotFoundError("Заметка не найдена")
+
+        # Видимость цели — как в списке (base_where + access_filter), без фильтров колонок.
+        target = (
+            await db.execute(
+                select(model).where(
+                    model.id == note_id, model.deleted_at.is_(None), access_filter
+                )
+            )
+        ).scalar_one_or_none()
+        if target is None:
+            raise NoteNotFoundError("Заметка не найдена")
+
+        conditions = self._list_conditions(
+            search=search,
+            filter_title=filter_title,
+            filter_doc_number=filter_doc_number,
+            filter_doc_date=filter_doc_date,
+            filter_doc_status=filter_doc_status,
+            filter_section_name=filter_section_name,
+            filter_updated_at=filter_updated_at,
+            access_filter=access_filter,
+        )
+        join_for_filter: bool = filter_section_name is not None
+        join_for_sort: bool = sort_by == NoteSortField.SECTION_NAME
+
+        total_stmt = select(func.count()).select_from(model).where(*conditions)
+        if join_for_filter:
+            total_stmt = total_stmt.join(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        total: int = (await db.execute(total_stmt)).scalar_one() or 0
+
+        in_set_stmt = select(model.id).where(model.id == note_id, *conditions)
+        if join_for_filter:
+            in_set_stmt = in_set_stmt.join(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        if (await db.execute(in_set_stmt)).first() is None:
+            return None, total
+
+        descending: bool = sort_order == SortOrder.DESC
+        before: ColumnElement[bool]
+        if sort_by == NoteSortField.TITLE:
+            before = self._before_predicate(
+                model.title, target.title, desc=descending, target_id=note_id
+            )
+        elif sort_by == NoteSortField.DOC_NUMBER:
+            before = self._before_predicate(
+                model.doc_number, target.doc_number, desc=descending, target_id=note_id
+            )
+        elif sort_by == NoteSortField.DOC_DATE:
+            before = self._before_predicate(
+                model.doc_date, target.doc_date, desc=descending, target_id=note_id
+            )
+        elif sort_by == NoteSortField.DOC_STATUS:
+            before = self._before_predicate(
+                model.doc_status, target.doc_status, desc=descending, target_id=note_id
+            )
+        elif sort_by == NoteSortField.SECTION_NAME:
+            section_name: str | None = target.section.name if target.section else None
+            before = self._before_predicate(
+                SectionModel.name, section_name, desc=descending, target_id=note_id
+            )
+        elif sort_by == NoteSortField.UPDATED_AT:
+            before = self._before_predicate(
+                model.updated_at, target.updated_at, desc=descending, target_id=note_id
+            )
+        else:
+            before = self._before_predicate(
+                model.created_at, target.created_at, desc=True, target_id=note_id
+            )
+
+        position_stmt = (
+            select(func.count()).select_from(model).where(*conditions, before)
+        )
+        if join_for_filter or join_for_sort:
+            position_stmt = position_stmt.join(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        position: int = (await db.execute(position_stmt)).scalar_one() or 0
+        return position, total
 
 
 crud_note = CRUDNote(NotesModel)

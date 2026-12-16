@@ -95,9 +95,11 @@ class NoteSortField(str, Enum):
     SECTION_NAME = "section_name"
     UPDATED_AT = "updated_at"
 
+class NotePositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (правило №18 v2).
 
-# class SortOrder(str, Enum):
-#     """Направление сортировки."""
-
-#     ASC = "asc"
-#     DESC = "desc"
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

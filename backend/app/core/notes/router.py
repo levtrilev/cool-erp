@@ -20,6 +20,7 @@ from app.core.notes.exceptions import (
 )
 from app.core.notes.schemas import (
     NoteCreateSchema,
+    NotePositionResponseSchema,
     NoteResponseSchema,
     NoteUpdateSchema,
     NoteSortField,
@@ -80,6 +81,49 @@ async def get_notes(
         data=paginated,
     )
 
+@router.get(
+    "/{note_id}/position",
+    response_model=ApiResponse[NotePositionResponseSchema],
+)
+async def get_note_position(
+    note_id: uuid.UUID,
+    current_session: CurrentUser,
+    db: DBSession,
+    search: str | None = None,
+    sort_by: NoteSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_title: str | None = None,
+    filter_doc_number: str | None = None,
+    filter_doc_date: date | None = None,
+    filter_doc_status: str | None = None,
+    filter_section_name: str | None = None,
+    filter_updated_at: date | None = None,
+) -> ApiResponse[NotePositionResponseSchema]:
+    """Позиция записи для умной навигации (правило №18 v2). Read-only."""
+    try:
+        position, total = await crud_note.get_position(
+            db,
+            note_id=note_id,
+            user=typing_cast(UserProtocol, current_session),
+            tenant_id=current_session.tenant_id,
+            is_superadmin=bool(current_session.is_superadmin),
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            filter_title=filter_title,
+            filter_doc_number=filter_doc_number,
+            filter_doc_date=filter_doc_date,
+            filter_doc_status=filter_doc_status,
+            filter_section_name=filter_section_name,
+            filter_updated_at=filter_updated_at,
+        )
+    except NoteNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return ApiResponse(
+        success=True,
+        message="Позиция получена",
+        data=NotePositionResponseSchema(position=position, total=total),
+    )
 
 @router.get("/{note_id}", response_model=ApiResponse[NoteResponseSchema])
 async def get_note(

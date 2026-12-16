@@ -49,6 +49,7 @@ import {
   getNotesNotesGet,
   useAcquireNoteLockNotesNoteIdLockPost,
   useReleaseNoteLockNotesNoteIdLockDelete,
+  getNotePositionNotesNoteIdPositionGet,
 } from "@/api/generated/notes/notes";
 import {
   NoteResponseSchema,
@@ -81,51 +82,16 @@ type NotesListParams = NonNullable<Parameters<typeof getNotesNotesGet>[0]>;
 /** Всё, что определяет состав и ПОРЯДОК выборки, кроме пагинации. */
 type NotesQueryFilters = Omit<NotesListParams, "skip" | "limit">;
 
-/** Размер чанка при поиске позиции записи в полном списке. */
-const LOCATE_CHUNK_SIZE = 500;
-
-/** Предохранитель от бесконечного сканирования. */
-const LOCATE_MAX_RECORDS = 20000;
-
-type RecordLocation = { page: number; position: number };
-
 /**
- * Позиция записи в списке с ТЕМИ ЖЕ фильтрами и сортировкой, что на экране.
- * Без sort_by/sort_order сервер отдаёт порядок по умолчанию, и номер страницы
- * вычисляется по другой последовательности — именно это давало неверный переход.
- * Список обходится чанками, поэтому запись находится и за пределами первой 1000.
+ * Query-параметры эндпоинта позиции (правило №18 v2).
+ * Индекс [1]: у сгенерированной Orval-функции первый аргумент — path-параметр
+ * noteId, второй — объект query-параметров.
+ * Присваивание queryFilters к этому типу проверяет на этапе компиляции,
+ * что набор параметров позиции совпадает с набором параметров списка.
  */
-const locateRecord = async (
-  id: string,
-  filters: NotesQueryFilters,
-  pageSize: number,
-): Promise<RecordLocation | null> => {
-  let skip = 0;
-  let total: number = Number.POSITIVE_INFINITY;
-
-  while (skip < Math.min(total, LOCATE_MAX_RECORDS)) {
-    const response = await getNotesNotesGet({
-      ...filters,
-      skip,
-      limit: LOCATE_CHUNK_SIZE,
-    });
-    const payload = response?.data;
-    const chunk: NoteResponseSchema[] = payload?.items ?? [];
-    total = payload?.total ?? chunk.length;
-
-    const index: number = chunk.findIndex((item) => item.id === id);
-    if (index !== -1) {
-      const absoluteIndex: number = skip + index;
-      return {
-        page: Math.floor(absoluteIndex / pageSize) + 1,
-        position: absoluteIndex + 1,
-      };
-    }
-    if (chunk.length < LOCATE_CHUNK_SIZE) break;
-    skip += chunk.length;
-  }
-  return null;
-};
+type NotePositionParams = NonNullable<
+  Parameters<typeof getNotePositionNotesNoteIdPositionGet>[1]
+>;
 
 // ✅ Типобезопасная карта: id колонки меню → enum-значение query-параметра.
 const SORT_FIELD_BY_COLUMN: Record<string, NoteSortField> = {
@@ -434,45 +400,120 @@ export const NotesPage = () => {
   // ============================================================
   // СОХРАНЕНИЕ: определение фактической страницы записи
   // ============================================================
+  // const handleSaved = useCallback(
+  //   async (id: string, title?: string): Promise<void> => {
+  //     // 1. Инвалидация кэша до любых переходов (Правило №24)
+  //     await queryClient.invalidateQueries({ queryKey: ["notes"] });
+
+  //     // 2. Состав страницы берётся из результата refetch(), а НЕ из data
+  //     //    в замыкании: там снимок ДО сохранения, где запись ещё на месте.
+  //     const refreshed = await refetch();
+  //     const currentItems: NoteResponseSchema[] =
+  //       refreshed.data?.data?.items ?? [];
+
+  //     if (currentItems.some((item) => item.id === id)) {
+  //       setHighlightedNoteId(id);
+  //       toast({ title: "Успешно сохранено" });
+  //       return;
+  //     }
+
+  //     // 3. Записи на текущей странице нет — ищем её позицию в том же
+  //     //    порядке и с теми же фильтрами, которые видит пользователь.
+  //     try {
+  //       const location: RecordLocation | null = await locateRecord(
+  //         id,
+  //         queryFilters,
+  //         limit,
+  //       );
+  //       if (location === null) {
+  //         toast({
+  //           title: "Сохранено",
+  //           description: hasActiveFiltersOrSort
+  //             ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
+  //             : "Запись не найдена в списке. Обновите страницу.",
+  //         });
+  //         return;
+  //       }
+
+  //       const targetPage: number = location.page;
+  //       toast({
+  //         title: "Сохранено",
+  //         description: `Запись «${title ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+  //         action: (
+  //           <Button
+  //             variant="outline"
+  //             size="sm"
+  //             onClick={() => {
+  //               setPage(targetPage);
+  //               setHighlightedNoteId(id);
+  //             }}
+  //           >
+  //             Перейти
+  //           </Button>
+  //         ),
+  //       });
+  //     } catch (error: unknown) {
+  //       const err = error as { response?: { data?: { detail?: string } } };
+  //       toast({
+  //         variant: "destructive",
+  //         title: "Ошибка навигации",
+  //         description:
+  //           err?.response?.data?.detail ||
+  //           "Не удалось определить страницу записи",
+  //       });
+  //     }
+  //   },
+  //   [
+  //     queryClient,
+  //     refetch,
+  //     queryFilters,
+  //     limit,
+  //     setPage,
+  //     toast,
+  //     hasActiveFiltersOrSort,
+  //   ],
+  // );
   const handleSaved = useCallback(
     async (id: string, title?: string): Promise<void> => {
-      // 1. Инвалидация кэша до любых переходов (Правило №24)
       await queryClient.invalidateQueries({ queryKey: ["notes"] });
 
-      // 2. Состав страницы берётся из результата refetch(), а НЕ из data
-      //    в замыкании: там снимок ДО сохранения, где запись ещё на месте.
       const refreshed = await refetch();
       const currentItems: NoteResponseSchema[] =
         refreshed.data?.data?.items ?? [];
-
       if (currentItems.some((item) => item.id === id)) {
         setHighlightedNoteId(id);
         toast({ title: "Успешно сохранено" });
         return;
       }
 
-      // 3. Записи на текущей странице нет — ищем её позицию в том же
-      //    порядке и с теми же фильтрами, которые видит пользователь.
       try {
-        const location: RecordLocation | null = await locateRecord(
+        // ✅ Позиционные аргументы: noteId, затем query-параметры.
+        // Явная аннотация проверяет на этапе компиляции, что набор параметров
+        // позиции совпадает с набором параметров списка (инвариант правила №18).
+        const positionParams: NotePositionParams = queryFilters;
+        const res = await getNotePositionNotesNoteIdPositionGet(
           id,
-          queryFilters,
-          limit,
+          positionParams,
         );
-        if (location === null) {
+
+        const position: number | null = res.data?.position ?? null;
+        const total: number = res.data?.total ?? 0;
+
+        if (position === null) {
           toast({
             title: "Сохранено",
             description: hasActiveFiltersOrSort
-              ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
+              ? "Запись не отображается в текущем списке: не подходит под активные фильтры или поиск."
               : "Запись не найдена в списке. Обновите страницу.",
           });
           return;
         }
 
-        const targetPage: number = location.page;
+        const targetPage: number = Math.floor(position / limit) + 1;
+        const totalPages: number = Math.max(1, Math.ceil(total / limit));
         toast({
           title: "Сохранено",
-          description: `Запись «${title ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+          description: `Запись «${title ?? ""}» на странице ${targetPage} из ${totalPages} (позиция ${position + 1}).`,
           action: (
             <Button
               variant="outline"
@@ -487,13 +528,17 @@ export const NotesPage = () => {
           ),
         });
       } catch (error: unknown) {
-        const err = error as { response?: { data?: { detail?: string } } };
+        const err = error as {
+          response?: { status?: number; data?: { detail?: string } };
+        };
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
           description:
-            err?.response?.data?.detail ||
-            "Не удалось определить страницу записи",
+            err?.response?.status === 404
+              ? "Запись не найдена или недоступна."
+              : err?.response?.data?.detail ||
+                "Не удалось определить страницу записи",
         });
       }
     },
