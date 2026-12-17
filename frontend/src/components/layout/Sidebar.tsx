@@ -3,15 +3,17 @@ import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 // import { ChevronDown, ChevronRight, FileText, Database, Settings, Users, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { MENU_CONFIG } from "@/lib/menuConfig";
-import type { MenuItem } from "@/lib/menuConfig";
+import { MENU_CONFIG } from "@/components/layout/menuConfig";
+import type { MenuItem } from "@/components/layout/menuConfig";
 
 interface SidebarProps {
   className?: string;
 }
 
 export const Sidebar = ({ className }: SidebarProps) => {
-  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set(["nsi"]));
+  const [expandedItems, setExpandedItems] = useState<Set<string>>(
+    new Set(["nsi"]),
+  );
 
   const toggleItem = (itemId: string) => {
     const newExpanded = new Set(expandedItems);
@@ -36,7 +38,7 @@ export const Sidebar = ({ className }: SidebarProps) => {
             className={cn(
               "flex items-center w-full px-3 py-2 text-sm font-medium rounded-md transition-colors",
               "hover:bg-accent hover:text-accent-foreground",
-              depth > 0 && "ml-4"
+              depth > 0 && "ml-4",
             )}
           >
             <span className="flex items-center gap-2 flex-1">
@@ -49,7 +51,7 @@ export const Sidebar = ({ className }: SidebarProps) => {
               <ChevronRight className="h-4 w-4 transition-transform" />
             )}
           </button>
-          
+
           {isExpanded && item.children && (
             <div className="mt-1 space-y-1">
               {item.children.map((child) => renderMenuItem(child, depth + 1))}
@@ -69,7 +71,7 @@ export const Sidebar = ({ className }: SidebarProps) => {
             depth > 0 && "ml-4",
             isActive
               ? "bg-primary text-primary-foreground"
-              : "hover:bg-accent hover:text-accent-foreground"
+              : "hover:bg-accent hover:text-accent-foreground",
           )
         }
       >
@@ -82,11 +84,16 @@ export const Sidebar = ({ className }: SidebarProps) => {
   };
 
   return (
-    <aside className={cn("w-64 bg-card border-r border-border flex flex-col", className)}>
+    <aside
+      className={cn(
+        "w-64 bg-card border-r border-border flex flex-col",
+        className,
+      )}
+    >
       <div className="p-4 border-b border-border">
         <h1 className="text-lg font-bold text-foreground">Cool ERP</h1>
       </div>
-      
+
       <nav className="flex-1 overflow-y-auto p-2">
         {MENU_CONFIG.map((item) => renderMenuItem(item))}
       </nav>

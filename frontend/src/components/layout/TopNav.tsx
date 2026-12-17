@@ -3,8 +3,8 @@ import { NavLink } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 // import { ChevronDown, Database, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { MENU_CONFIG } from "@/lib/menuConfig";
-import type { MenuItem } from "@/lib/menuConfig";
+import { MENU_CONFIG } from "@/components/layout/menuConfig";
+import type { MenuItem } from "@/components/layout/menuConfig";
 
 interface TopNavProps {
   className?: string;
@@ -17,11 +17,14 @@ export const TopNav = ({ className }: TopNavProps) => {
   // Закрытие дропдауна при клике вне его
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
         setOpenDropdown(null);
       }
     };
-    
+
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
@@ -40,12 +43,17 @@ export const TopNav = ({ className }: TopNavProps) => {
               "flex items-center gap-1 px-3 py-2 text-sm font-medium rounded-md transition-colors",
               isOpen
                 ? "bg-accent text-accent-foreground"
-                : "hover:bg-accent hover:text-accent-foreground"
+                : "hover:bg-accent hover:text-accent-foreground",
             )}
           >
             {Icon && <Icon className="h-4 w-4" />}
             {item.label}
-            <ChevronDown className={cn("h-4 w-4 transition-transform", isOpen && "rotate-180")} />
+            <ChevronDown
+              className={cn(
+                "h-4 w-4 transition-transform",
+                isOpen && "rotate-180",
+              )}
+            />
           </button>
 
           {isOpen && (
@@ -59,7 +67,7 @@ export const TopNav = ({ className }: TopNavProps) => {
                       "block px-4 py-2 text-sm transition-colors",
                       isActive
                         ? "bg-primary text-primary-foreground"
-                        : "hover:bg-accent hover:text-accent-foreground"
+                        : "hover:bg-accent hover:text-accent-foreground",
                     )
                   }
                   onClick={() => setOpenDropdown(null)}
@@ -85,7 +93,7 @@ export const TopNav = ({ className }: TopNavProps) => {
             "flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors",
             isActive
               ? "bg-primary text-primary-foreground"
-              : "hover:bg-accent hover:text-accent-foreground"
+              : "hover:bg-accent hover:text-accent-foreground",
           )
         }
       >
@@ -98,7 +106,10 @@ export const TopNav = ({ className }: TopNavProps) => {
   };
 
   return (
-    <nav className={cn("bg-card border-b border-border px-4 py-2", className)} ref={dropdownRef}>
+    <nav
+      className={cn("bg-card border-b border-border px-4 py-2", className)}
+      ref={dropdownRef}
+    >
       <div className="flex items-center gap-2">
         <h1 className="text-lg font-bold text-foreground mr-6">Cool ERP</h1>
         {MENU_CONFIG.map((item) => renderMenuItem(item))}

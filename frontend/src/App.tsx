@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { NotesPage } from "@/core/notes/NotesPage";
+import { NotesPageGL } from "@/core/notes_gl/NotesPageGL";
 import { ProtectedRoute } from "@/core/auth/ProtectedRoute";
 
 // Публичные страницы
@@ -59,6 +60,7 @@ function App() {
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/notes" element={<NotesPage />} />
+            <Route path="/notes-gl" element={<NotesPageGL />} />
             <Route path="/sales/goods" element={<GoodsPage />} />
             <Route path="/sales/itemtypes" element={<ItemTypesPage />} />
             <Route path="/sales/orders" element={<OrdersPage />} />

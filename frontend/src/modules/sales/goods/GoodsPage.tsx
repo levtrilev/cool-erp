@@ -85,7 +85,11 @@ const SORT_FIELD_BY_COLUMN: Record<string, SalesGoodsSortField> = {
 
 const SORT_FILTER_COLUMNS: ColumnDef[] = [
   { id: SalesGoodsSortField.name, label: "Название", type: "string" },
-  { id: SalesGoodsSortField.item_type_name, label: "Тип номенклатуры", type: "string" },
+  {
+    id: SalesGoodsSortField.item_type_name,
+    label: "Тип номенклатуры",
+    type: "string",
+  },
   { id: SalesGoodsSortField.updated_at, label: "Обновлено", type: "date" },
 ];
 
@@ -122,7 +126,10 @@ const toStoredGoods = (state: GoodsTableViewState): TablePreferenceSchema => ({
   column_states: Object.fromEntries(
     Object.entries(state.columnStates).map(([key, value]) => [
       key,
-      { sort: columnSortToApi(value.sort), filter: columnFilterToApi(value.filter) },
+      {
+        sort: columnSortToApi(value.sort),
+        filter: columnFilterToApi(value.filter),
+      },
     ]),
   ),
   search: state.search,
@@ -430,7 +437,8 @@ export const GoodsPage = () => {
         toast({
           variant: "destructive",
           title: "Ошибка блокировки",
-          description: err?.response?.data?.detail || "Не удалось открыть документ",
+          description:
+            err?.response?.data?.detail || "Не удалось открыть документ",
         });
       }
     }
@@ -453,7 +461,10 @@ export const GoodsPage = () => {
   };
 
   useEffect(() => {
-    if (highlightedGoodId && items.some((item) => item.id === highlightedGoodId)) {
+    if (
+      highlightedGoodId &&
+      items.some((item) => item.id === highlightedGoodId)
+    ) {
       const timer = setTimeout(() => setHighlightedGoodId(null), 3000);
       return () => clearTimeout(timer);
     }
