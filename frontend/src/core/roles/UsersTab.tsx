@@ -1,7 +1,7 @@
 // frontend/src/core/roles/UsersTab.tsx
 import { useState, useMemo } from "react";
 import { Trash2, Undo2, Search, Check, Plus } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/drawer";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
-import type { UserResponseSchema } from "@/api/generated/coolERP.schemas";
 
 export interface UserDraft {
   id: string;
@@ -28,10 +27,17 @@ export interface UserDraft {
   markedForDeletion?: boolean;
 }
 
+export interface UserWithRoles {
+  id: string;
+  name: string;
+  email?: string | null;
+  role_ids?: string[];
+}
+
 interface UsersTabProps {
   users: UserDraft[];
   onUsersChange: (users: UserDraft[]) => void;
-  allUsers: UserResponseSchema[];
+  allUsers: UserWithRoles[];
   initialUserIds: string[];
 }
 
@@ -111,7 +117,7 @@ export const UsersTab = ({
     if (existingIds.has(u.id)) return false; // Уже добавлены
     if (!search) return true;
     const term = search.toLowerCase();
-    return u.name.toLowerCase().includes(term) || u.email?.toLowerCase().includes(term);
+    return u.name.toLowerCase().includes(term) || (u.email ?? "").toLowerCase().includes(term);
   });
 
   // Общий рендер списка для модалки и Drawer

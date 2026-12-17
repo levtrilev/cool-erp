@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/drawer";
 import { CalendarIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 
 interface SingleDatePickerProps {
     value?: string;

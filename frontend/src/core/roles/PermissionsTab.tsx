@@ -1,7 +1,7 @@
 // frontend/src/core/roles/PermissionsTab.tsx
 import { useState, useMemo } from "react";
 import { Trash2, Undo2, CheckCircle2, PauseCircle, Search, Check, Loader2, Plus } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";

@@ -1,6 +1,6 @@
 // frontend/src/lib/reusable/ReferenceMultiSelectChips.tsx
 import { useState, useEffect, useMemo } from "react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 import { X, Plus, Check, Search, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";

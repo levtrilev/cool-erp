@@ -2,17 +2,36 @@
 import { Input } from "@/components/ui/input";
 import { Search, FileText, User, ListFilter, FolderOpen } from "lucide-react";
 import type { DateRange } from "react-day-picker";
-import { ReferenceSelect, type ReferenceItem } from "@/lib/reusable/ReferenceSelect";
+import {
+    ReferenceSelect,
+    type ReferenceItem,
+} from "@/lib/reusable/ReferenceSelect";
 import { readUsersUsersGet } from "@/api/generated/users/users";
 import { getSectionsSectionsGet } from "@/api/generated/sections/sections";
 import {
-    Select, SelectContent, SelectItem, SelectTrigger, SelectValue
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
 } from "@/components/ui/select";
 import { MobileCalendarDialog } from "@/lib/reusable/MobileCalendarDialog";
 import { DesktopCalendarPopover } from "@/lib/reusable/DesktopCalendarPopover";
 import { DOC_STATUS_LABELS } from "./schemas";
 import { DocumentHeader } from "@/lib/reusable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/FilterField";
+
+// ✅ Эталон классов для Input внутри FilterField (гайд п.4)
+const FILTER_INPUT_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none";
+
+// ✅ Эталон классов для SelectTrigger внутри FilterField (гайд п.4)
+const FILTER_SELECT_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate";
+
+// ✅ Эталон классов для ReferenceSelect.triggerClassName (гайд п.4)
+const FILTER_REFERENCE_TRIGGER_CLASS =
+    "border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors";
 
 interface NotesHeaderProps {
     searchInput: string;
@@ -24,7 +43,6 @@ interface NotesHeaderProps {
     activeFiltersCount?: number;
     onResetFilters?: () => void;
     onResetWidths?: () => void;
-
     authorIdFilter?: string;
     onAuthorIdFilterChange: (value: string | undefined) => void;
     sectionIdFilter?: string;
@@ -76,7 +94,6 @@ export const NotesHeader = ({
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}
         >
-            {/* ✅ Поиск */}
             <FilterField
                 icon={Search}
                 hasValue={!!searchInput}
@@ -86,12 +103,10 @@ export const NotesHeader = ({
                     value={searchInput}
                     onChange={(e) => onSearchInputChange(e.target.value)}
                     placeholder="Поиск по названию и содержимому..."
-                    // ✅ Добавили group-hover:text-foreground и group-focus-within:text-foreground
-                    className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm text-muted-foreground w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors outline-none"
+                    className={FILTER_INPUT_CLASS}
                 />
             </FilterField>
 
-            {/* ✅ Автор */}
             <FilterField
                 icon={User}
                 hasValue={!!authorIdFilter}
@@ -104,23 +119,27 @@ export const NotesHeader = ({
                             limit: params.limit,
                             search: params.search,
                         });
-                        const items: ReferenceItem[] = (response?.data?.items ?? []).map(
-                            (u: any) => ({ id: u.id, name: u.email, description: u.name }),
-                        );
+                        const items: ReferenceItem[] = (
+                            response?.data?.items ?? []
+                        ).map((u) => ({
+                            id: u.id,
+                            name: u.email,
+                            description: u.name,
+                        }));
                         return { items, total: response?.data?.total ?? 0 };
                     }}
                     queryKey={["users-for-notes-filter"]}
                     value={authorIdFilter || ""}
-                    onValueChange={(value) => onAuthorIdFilterChange(value || undefined)}
+                    onValueChange={(value) =>
+                        onAuthorIdFilterChange(value || undefined)
+                    }
                     placeholder="Все авторы"
                     heading="Выберите автора"
                     columns={[{ column: "description", label: "Имя" }]}
-                    // ✅ Добавили group-hover:text-foreground и group-focus-within:text-foreground
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 
-            {/* ✅ Раздел */}
             <FilterField
                 icon={FolderOpen}
                 hasValue={!!sectionIdFilter}
@@ -134,21 +153,21 @@ export const NotesHeader = ({
                             search: params.search,
                         });
                         const items: ReferenceItem[] = (response?.data?.items ?? []).map(
-                            (s: any) => ({ id: s.id, name: s.name }),
+                            (s) => ({ id: s.id, name: s.name }),
                         );
                         return { items, total: response?.data?.total ?? 0 };
                     }}
                     queryKey={["sections-for-notes-filter"]}
                     value={sectionIdFilter || ""}
-                    onValueChange={(value) => onSectionIdFilterChange(value || undefined)}
+                    onValueChange={(value) =>
+                        onSectionIdFilterChange(value || undefined)
+                    }
                     placeholder="Все разделы"
                     heading="Выберите раздел"
-                    // ✅ Добавили group-hover:text-foreground и group-focus-within:text-foreground
-                    triggerClassName="border-0 shadow-none focus:ring-0 h-auto p-0 bg-transparent text-sm w-full group-hover:text-foreground group-focus-within:text-foreground transition-colors"
+                    triggerClassName={FILTER_REFERENCE_TRIGGER_CLASS}
                 />
             </FilterField>
 
-            {/* ✅ Статус (свой размер lg:w-[220px]) */}
             <FilterField
                 icon={ListFilter}
                 hasValue={!!statusFilter}
@@ -157,13 +176,13 @@ export const NotesHeader = ({
             >
                 <Select
                     value={statusFilter || "all"}
-                    onValueChange={(val) => onStatusFilterChange(val === "all" ? undefined : val)}
+                    onValueChange={(val) =>
+                        onStatusFilterChange(val === "all" ? undefined : val)
+                    }
                 >
-                    <SelectTrigger className="border-0 shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:ring-0 data-[state=open]:ring-offset-0 data-[state=open]:border-transparent data-[state=open]:bg-transparent h-auto p-0 bg-transparent text-sm w-full text-muted-foreground hover:text-foreground group-hover:text-foreground group-focus-within:text-foreground transition-colors [&>span]:truncate">
+                    <SelectTrigger className={FILTER_SELECT_TRIGGER_CLASS}>
                         <SelectValue placeholder="Все статусы" />
                     </SelectTrigger>
-
-                    {/* ✅ Убрали жесткую привязку ширины, чтобы список не выезжал */}
                     <SelectContent>
                         <SelectItem value="all">Все статусы</SelectItem>
                         {Object.entries(DOC_STATUS_LABELS).map(([value, label]) => (
@@ -175,7 +194,6 @@ export const NotesHeader = ({
                 </Select>
             </FilterField>
 
-            {/* ✅ Дата обновления через FilterField */}
             <FilterField
                 hasValue={!!dateRange?.from}
                 onClear={() => onDateRangeChange(undefined)}

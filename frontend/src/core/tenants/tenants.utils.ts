@@ -18,19 +18,19 @@ import {
 import {
   SORT_FILTER_COLUMNS,
   buildInitialColumnStates,
+  type ColumnId,
 } from "./tenants.constants";
 
 export type { RecordLocation } from "@/lib/reusable/tableLocate.utils";
 
-// ✅ Вернули интерфейс (был потерян)
 export interface TenantsTableViewState {
-  columnStates: ColumnStates;
+  /** ✅ Generic ColumnId — типобезопасно (гайд п.10) */
+  columnStates: ColumnStates<ColumnId>;
   search: string;
   page: number;
   pageSize: number;
 }
 
-// ✅ Оставили только один TenantsQueryFilters (с полями сортировки и фильтра)
 export type TenantsQueryFilters = {
   search?: string;
   is_active?: boolean;
@@ -60,7 +60,8 @@ export const fromStoredTenants = (
 ): TenantsTableViewState => {
   if (stored === undefined) return defaults;
   return {
-    columnStates: columnStatesFromStored(
+    // ✅ Явный generic ColumnId — иначе TS выведет TId как первый id массива (гайд п.10)
+    columnStates: columnStatesFromStored<ColumnId>(
       stored.column_states,
       SORT_FILTER_COLUMNS,
     ),
@@ -70,6 +71,8 @@ export const fromStoredTenants = (
   };
 };
 
+// TODO №18: заменить внутренности на серверный эндпоинт GET /{doctype}/{id}/position
+// (сигнатура сохраняется, Page.handleSaved не меняется)
 export const locateRecord = (
   id: string,
   filters: TenantsQueryFilters,

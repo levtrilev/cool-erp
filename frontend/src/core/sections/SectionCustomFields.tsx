@@ -17,19 +17,35 @@ interface SectionCustomFieldsProps {
     initialData: SectionResponseSchema | null;
 }
 
-export const SectionCustomFields = ({ control, errors, readOnly, formId, initialData }: SectionCustomFieldsProps) => {
+export const SectionCustomFields = ({
+    control,
+    errors,
+    readOnly,
+    formId,
+    initialData,
+}: SectionCustomFieldsProps) => {
     return (
         <div className="space-y-4">
             <div className="space-y-2">
-                <Label htmlFor={`${formId}-name`}>Название <span className="text-destructive">*</span></Label>
+                <Label htmlFor={`${formId}-name`}>
+                    Название <span className="text-destructive">*</span>
+                </Label>
                 <Controller
                     name="name"
                     control={control}
                     render={({ field }) => (
-                        <Input id={`${formId}-name`} {...field} placeholder="Введите название раздела" maxLength={255} disabled={readOnly} />
+                        <Input
+                            id={`${formId}-name`}
+                            {...field}
+                            placeholder="Введите название раздела"
+                            maxLength={255}
+                            disabled={readOnly}
+                        />
                     )}
                 />
-                {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+                {errors.name && (
+                    <p className="text-xs text-destructive">{errors.name.message}</p>
+                )}
             </div>
 
             <div className="space-y-2">
@@ -38,7 +54,14 @@ export const SectionCustomFields = ({ control, errors, readOnly, formId, initial
                     name="description"
                     control={control}
                     render={({ field }) => (
-                        <Textarea id={`${formId}-description`} {...field} value={field.value ?? ""} rows={3} placeholder="Введите описание..." disabled={readOnly} />
+                        <Textarea
+                            id={`${formId}-description`}
+                            {...field}
+                            value={field.value ?? ""}
+                            rows={3}
+                            placeholder="Введите описание..."
+                            disabled={readOnly}
+                        />
                     )}
                 />
             </div>
@@ -53,7 +76,10 @@ export const SectionCustomFields = ({ control, errors, readOnly, formId, initial
                             <ReferenceSelect
                                 fetchFn={async (params) => {
                                     const response = await readTenantsTenantsGet(params);
-                                    return { items: response?.data?.items ?? [], total: response?.data?.total ?? 0 };
+                                    return {
+                                        items: response?.data?.items ?? [],
+                                        total: response?.data?.total ?? 0,
+                                    };
                                 }}
                                 queryKey={["tenants", "active"]}
                                 value={field.value ?? ""}
@@ -66,7 +92,9 @@ export const SectionCustomFields = ({ control, errors, readOnly, formId, initial
                             />
                         )}
                     />
-                    <p className="text-xs text-muted-foreground">Организацию раздела изменить нельзя</p>
+                    <p className="text-xs text-muted-foreground">
+                        Организацию раздела изменить нельзя
+                    </p>
                 </div>
             )}
         </div>

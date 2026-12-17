@@ -51,7 +51,9 @@ export function useDocumentModal<TEntity extends { id: string }>({
     if (!open && editingItem && !readOnly) {
       try {
         await releaseLockFn({ id: editingItem.id });
-      } catch { }
+      } catch {
+        // ignore — ошибка релиза блокировки не критична (закрытие модалки важнее)
+      }
     }
     setIsModalOpen(open);
     if (!open) {

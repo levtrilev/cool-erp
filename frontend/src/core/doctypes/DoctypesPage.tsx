@@ -4,8 +4,14 @@ import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
@@ -13,7 +19,7 @@ import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
 
 import {
   useGetDoctypesDoctypesGet,
@@ -21,14 +27,21 @@ import {
 } from "@/api/generated/doctypes/doctypes";
 import { SortOrder } from "@/api/generated/coolERP.schemas";
 import type { DoctypeResponseSchema } from "@/api/generated/coolERP.schemas";
-import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import type {
+  ColumnState,
+  ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 
 import { EditDoctypeModal } from "./EditDoctypeModal";
 import { DoctypesTable } from "./components/DoctypesTable";
 import { DoctypesCards } from "./components/DoctypesCards";
 import { DoctypesHeader } from "./DoctypesHeader";
-import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./doctypes.constants";
+import {
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+} from "./doctypes.constants";
 import {
   type DoctypesTableViewState,
   type DoctypesQueryFilters,
@@ -43,15 +56,18 @@ export function DoctypesPage() {
   const { toast } = useToast();
   const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  const { state: viewState, setState: setViewState, isRestored } =
-    useTablePreferences<DoctypesTableViewState>({
-      tableKey: "doctypes",
-      defaultState: DOCTYPES_TABLE_DEFAULT_STATE,
-      toStored: toStoredDoctypes,
-      fromStored: fromStoredDoctypes,
-    });
+  const {
+    state: viewState,
+    setState: setViewState,
+    isRestored,
+  } = useTablePreferences<DoctypesTableViewState>({
+    tableKey: "doctypes",
+    defaultState: DOCTYPES_TABLE_DEFAULT_STATE,
+    toStored: toStoredDoctypes,
+    fromStored: fromStoredDoctypes,
+  });
 
-  const columnStates: ColumnStates = viewState.columnStates;
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
   const pageSize = viewState.pageSize;
@@ -60,14 +76,21 @@ export function DoctypesPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [deleteDoctypeId, setDeleteDoctypeId] = useState<string | null>(null);
-  const [highlightedDoctypeId, setHighlightedDoctypeId] = useState<string | null>(null);
-  const [copyingDoctype, setCopyingDoctype] = useState<DoctypeResponseSchema | null>(null);
+  const [highlightedDoctypeId, setHighlightedDoctypeId] = useState<
+    string | null
+  >(null);
+  const [copyingDoctype, setCopyingDoctype] =
+    useState<DoctypeResponseSchema | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
-  // ✅ ЛОКАЛЬНЫЕ ФИЛЬТРЫ (не в общем хуке)
-  const [domainIdFilter, setDomainIdFilter] = useState<string | undefined>(undefined);
-  const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
+  const [domainIdFilter, setDomainIdFilter] = useState<string | undefined>(
+    undefined,
+  );
+  const [statusFilter, setStatusFilter] = useState<string | undefined>(
+    undefined,
+  );
 
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "doctypes-table-widths",
@@ -79,7 +102,10 @@ export function DoctypesPage() {
   );
 
   const {
-    searchInput, setSearchInput, totalActiveFilters, resetAllFilters,
+    searchInput,
+    setSearchInput,
+    totalActiveFilters,
+    resetAllFilters,
   } = useTableFilters({
     columnStates,
     defaultColumnStates: DOCTYPES_TABLE_DEFAULT_STATE.columnStates,
@@ -103,8 +129,13 @@ export function DoctypesPage() {
     setPage(1);
   };
 
+  // ✅ Без any — типизированный сеттер (гайд п.3)
   const setColumnStates = useCallback(
-    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
       setViewState((prev) => ({
         ...prev,
         columnStates:
@@ -114,23 +145,26 @@ export function DoctypesPage() {
     [setViewState],
   );
 
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
   const sortColumnId = useMemo(
     () =>
-      Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ??
-      null,
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
     [columnStates],
   );
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
   const handleColumnChange = useCallback(
-    (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev: ColumnStates) => {
-        const next: ColumnStates = {
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
           ...prev,
           [columnId]: { ...prev[columnId], ...patch },
         };
         if (patch.sort !== undefined && patch.sort !== null) {
-          for (const key of Object.keys(next)) {
+          for (const key of Object.keys(next) as ColumnId[]) {
             if (key !== columnId) next[key] = { ...next[key], sort: null };
           }
         }
@@ -141,17 +175,20 @@ export function DoctypesPage() {
     [setColumnStates, setPage],
   );
 
-  // ✅ queryFilters с локальными фильтрами
   const queryFilters: DoctypesQueryFilters = useMemo(
     () => ({
       search: search || undefined,
-      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      // ✅ Точечный каст, без as any (гайд п.10)
+      sort_by: sortColumnId
+        ? (SORT_FIELD_BY_COLUMN[
+          sortColumnId
+        ] as DoctypesQueryFilters["sort_by"])
+        : undefined,
       sort_order: sortColumnId
         ? sortDirection === "desc"
           ? SortOrder.desc
           : SortOrder.asc
         : undefined,
-      // ✅ ИСПРАВЛЕНО: без filter_
       domain_id: domainIdFilter,
       is_active:
         statusFilter === "true"
@@ -200,6 +237,7 @@ export function DoctypesPage() {
     }
   }, [highlightedDoctypeId]);
 
+  // ✅ handleSaved(id, name?) — единое имя, полные тексты (гайд п.14)
   const handleSaved = useCallback(
     async (id: string, name?: string) => {
       await queryClient.invalidateQueries({ queryKey: ["doctypes"] });
@@ -211,7 +249,7 @@ export function DoctypesPage() {
         setHighlightedDoctypeId(id);
         toast({
           title: "Сохранено",
-          description: name ? `Тип документа «${name}» сохранён` : undefined,   // ✅ name
+          description: name ? `Тип документа «${name}» сохранён` : undefined,
         });
         return;
       }
@@ -223,21 +261,21 @@ export function DoctypesPage() {
             title: "Сохранено",
             description:
               combinedActiveFilters > 0 || search
-                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
-                : "Запись не найдена в списке. Обновите страницу.",
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
           });
           return;
         }
-        const targetPage = location.page;
+
         toast({
           title: "Сохранено",
-          description: `Запись «${name ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+          description: `Запись «${name ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
           action: (
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
-                setPage(targetPage);
+                setPage(location.page);
                 setHighlightedDoctypeId(id);
               }}
             >
@@ -246,9 +284,7 @@ export function DoctypesPage() {
           ),
         });
       } catch (error: unknown) {
-        const err = error as {
-          response?: { data?: { detail?: string } };
-        };
+        const err = error as { response?: { data?: { detail?: string } } };
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
@@ -270,12 +306,12 @@ export function DoctypesPage() {
     ],
   );
 
-  const handleDelete = async (): Promise<void> => {
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
     if (!deleteDoctypeId) return;
     try {
       await deleteMutation.mutateAsync({ doctypeId: deleteDoctypeId });
       await refetch();
-      setDeleteDoctypeId(null);
       toast({ title: "Тип документа удалён" });
     } catch (error: unknown) {
       const err = error as {
@@ -289,18 +325,45 @@ export function DoctypesPage() {
             ? "Тип документа заблокирован другим пользователем и не может быть удалён"
             : err?.response?.data?.detail || "Не удалось удалить тип документа",
       });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteDoctypeId(null);
     }
-  };
+  }, [deleteDoctypeId, deleteMutation, refetch, toast]);
 
-  const openCopy = (item: DoctypeResponseSchema) => {
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: DoctypeResponseSchema) => {
     setCopyingDoctype(item);
     setIsCopyOpen(true);
-  };
+  }, []);
 
-  const handleCopyModalClose = (open: boolean) => {
+  const handleCopyModalClose = useCallback((open: boolean) => {
     setIsCopyOpen(open);
     if (!open) setCopyingDoctype(null);
-  };
+  }, []);
+
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в DoctypesTable.emptyState
+  //    и в мобильной ветке (DoctypesCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {combinedActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Типов документов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {combinedActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся типы документов, они отобразятся здесь"}
+      </p>
+      {(combinedActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={handleResetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex flex-col h-full gap-4 overflow-hidden">
@@ -334,13 +397,12 @@ export function DoctypesPage() {
       <div className="flex-1 min-h-0">
         {!isRestored || isLoading ? (
           <DocumentListSkeleton rows={5} />
-        ) : doctypes.length ? (
+        ) : (
           <>
             <div className="hidden lg:block w-full h-full">
               <DoctypesTable
                 items={doctypes}
                 isFetching={isFetching}
-                isLoading={isLoading}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
@@ -349,35 +411,27 @@ export function DoctypesPage() {
                 onEdit={openEdit}
                 onCopy={openCopy}
                 onDelete={setDeleteDoctypeId}
+                emptyState={emptyState}
               />
             </div>
-            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
-              <DoctypesCards
-                items={doctypes}
-                onEdit={openEdit}
-                onCopy={openCopy}
-                onDelete={setDeleteDoctypeId}
-                highlightedId={highlightedDoctypeId}
-                isFetching={isFetching}
-                isLoading={isLoading}
-                sortColumnId={sortColumnId}
-              />
+            {/* ✅ overflow-hidden: скроллится только DoctypesCards (max-h + overflow-y-auto внутри),
+                иначе двойной скролл-контейнер (гайд п.6, п.31) */}
+            <div className="block lg:hidden flex-1 min-h-0 overflow-hidden">
+              {doctypes.length ? (
+                <DoctypesCards
+                  items={doctypes}
+                  onEdit={openEdit}
+                  onCopy={openCopy}
+                  onDelete={setDeleteDoctypeId}
+                  highlightedId={highlightedDoctypeId}
+                  isFetching={isFetching}
+                  sortColumnId={sortColumnId}
+                />
+              ) : (
+                emptyState
+              )}
             </div>
           </>
-        ) : (
-          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
-            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
-            <p className="text-lg font-medium">
-              {combinedActiveFilters > 0 || search
-                ? "По вашему запросу ничего не найдено"
-                : "Типов документов пока нет"}
-            </p>
-            {(combinedActiveFilters > 0 || search) && (
-              <Button variant="outline" onClick={handleResetAllFilters}>
-                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
-              </Button>
-            )}
-          </div>
         )}
       </div>
 
@@ -400,17 +454,15 @@ export function DoctypesPage() {
         />
       </div>
 
-      {/* ✅ Основная модалка — readOnly / readOnlyReason проброшены */}
       <EditDoctypeModal
         open={isModalOpen}
         onOpenChange={handleModalClose}
         initialData={editingDoctype}
         onSaved={handleSaved}
-        readOnly={readOnly}                 // ✅
-        readOnlyReason={readOnlyReason}     // ✅
+        readOnly={readOnly}
+        readOnlyReason={readOnlyReason}
       />
 
-      {/* ✅ Модалка копирования — всегда редактируемая */}
       {isCopyOpen && copyingDoctype && (
         <EditDoctypeModal
           key={`copy-${copyingDoctype.id}`}
@@ -429,6 +481,7 @@ export function DoctypesPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить тип документа?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
             <AlertDialogDescription>
               Запись будет помечена как удалённая (мягкое удаление). Останется
               в БД для аудита, но перестанет отображаться в списках.

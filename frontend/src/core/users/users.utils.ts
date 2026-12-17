@@ -1,5 +1,4 @@
 // frontend/src/core/users/users.utils.ts
-
 import type { TablePreferenceSchema } from "@/api/generated/coolERP.schemas";
 import {
   columnStatesToStored,
@@ -11,17 +10,18 @@ import {
   type RecordLocation,
 } from "@/lib/reusable/tableLocate.utils";
 import { readUsersUsersGet } from "@/api/generated/users/users";
-import type { UserResponseSchema } from "@/api/generated/coolERP.schemas";
-import type { SortOrder } from "@/api/generated/coolERP.schemas";
+import type { UserResponseSchema, SortOrder } from "@/api/generated/coolERP.schemas";
 import {
-  USERS_SORT_FILTER_COLUMNS as SORT_FILTER_COLUMNS,  
+  SORT_FILTER_COLUMNS,
   buildInitialColumnStates,
+  type ColumnId,
 } from "./users.constants";
 
 export type { RecordLocation } from "@/lib/reusable/tableLocate.utils";
 
 export interface UsersTableViewState {
-  columnStates: ColumnStates;
+  /** ✅ Generic ColumnId — типобезопасно (гайд п.10) */
+  columnStates: ColumnStates<ColumnId>;
   search: string;
   page: number;
   pageSize: number;
@@ -33,7 +33,7 @@ export type UsersQueryFilters = NonNullable<
 > & {
   sort_by?: string;
   sort_order?: SortOrder;
-  filter_role?: string; 
+  filter_role?: string;
 };
 
 export const USERS_TABLE_DEFAULT_STATE: UsersTableViewState = {
@@ -58,7 +58,8 @@ export const fromStoredUsers = (
 ): UsersTableViewState => {
   if (stored === undefined) return defaults;
   return {
-    columnStates: columnStatesFromStored(
+    // ✅ Явный generic ColumnId — иначе TS выведет TId как первый id массива (гайд п.10)
+    columnStates: columnStatesFromStored<ColumnId>(
       stored.column_states,
       SORT_FILTER_COLUMNS,
     ),
@@ -68,7 +69,8 @@ export const fromStoredUsers = (
   };
 };
 
-/** ✅ Поиск страницы, на которой находится запись (гайд п.14). */
+// TODO №18: заменить внутренности на серверный эндпоинт GET /{doctype}/{id}/position
+// (сигнатура сохраняется, Page.handleSaved не меняется)
 export const locateRecord = (
   id: string,
   filters: UsersQueryFilters,

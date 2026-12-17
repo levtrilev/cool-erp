@@ -39,7 +39,6 @@ export const DocumentHeader = ({
     activeFiltersCount = 0,
     onResetFilters,
     onResetWidths,
-    isMobile: _isMobile,
     filtersOpen,
     onToggleFilters,
     children,

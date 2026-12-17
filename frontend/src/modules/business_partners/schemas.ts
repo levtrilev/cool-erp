@@ -1,4 +1,10 @@
+// frontend/src/modules/business_partners/companies/schemas.ts
 import { z } from "zod";
+
+export const COMPANY_STATUS_OPTIONS = [
+  { value: "customer", label: "Клиенты" },
+  { value: "supplier", label: "Поставщики" },
+] as const;
 
 export const companyFormSchema = z.object({
   name: z.string().min(1, "Наименование обязательно"),

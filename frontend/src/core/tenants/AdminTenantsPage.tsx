@@ -4,8 +4,14 @@ import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
@@ -15,20 +21,27 @@ import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2, AlertCircle } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
 import {
   useReadTenantsTenantsGet,
   useDeleteTenantTenantsTenantIdDelete,
 } from "@/api/generated/tenants/tenants";
 import type { TenantResponseSchema } from "@/api/generated/coolERP.schemas";
 import { SortOrder } from "@/api/generated/coolERP.schemas";
-import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import type {
+  ColumnState,
+  ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 
 import { TenantsHeader } from "./TenantsHeader";
 import { TenantsTable } from "./components/TenantsTable";
 import { TenantsCards } from "./components/TenantsCards";
 import { EditTenantModal } from "./EditTenantModal";
-import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./tenants.constants";
+import {
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+} from "./tenants.constants";
 import {
   type TenantsTableViewState,
   type TenantsQueryFilters,
@@ -43,15 +56,18 @@ export function AdminTenantsPage() {
   const { toast } = useToast();
   const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  const { state: viewState, setState: setViewState, isRestored } =
-    useTablePreferences<TenantsTableViewState>({
-      tableKey: "admin-tenants",
-      defaultState: TENANTS_TABLE_DEFAULT_STATE,
-      toStored: toStoredTenants,
-      fromStored: fromStoredTenants,
-    });
+  const {
+    state: viewState,
+    setState: setViewState,
+    isRestored,
+  } = useTablePreferences<TenantsTableViewState>({
+    tableKey: "admin-tenants",
+    defaultState: TENANTS_TABLE_DEFAULT_STATE,
+    toStored: toStoredTenants,
+    fromStored: fromStoredTenants,
+  });
 
-  const columnStates: ColumnStates = viewState.columnStates;
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
   const pageSize = viewState.pageSize;
@@ -59,10 +75,14 @@ export function AdminTenantsPage() {
   const [jumpInput, setJumpInput] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [deleteTenantId, setDeleteTenantId] = useState<string | null>(null);
-  const [highlightedTenantId, setHighlightedTenantId] = useState<string | null>(null);
-  const [copyFromTenant, setCopyFromTenant] = useState<TenantResponseSchema | null>(null);
+  const [highlightedTenantId, setHighlightedTenantId] = useState<string | null>(
+    null,
+  );
+  const [copyingTenant, setCopyingTenant] =
+    useState<TenantResponseSchema | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "tenants-table-widths",
@@ -74,42 +94,60 @@ export function AdminTenantsPage() {
   );
 
   const {
-    searchInput, setSearchInput, headerFilters, setFilter, resetAllFilters, totalActiveFilters,
+    searchInput,
+    setSearchInput,
+    headerFilters,
+    setFilter,
+    resetAllFilters,
+    totalActiveFilters,
   } = useTableFilters({
     columnStates,
     defaultColumnStates: TENANTS_TABLE_DEFAULT_STATE.columnStates,
     search,
     onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
-    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
     onPageReset: () => setPage(1),
     onResetAll: () => setViewState(TENANTS_TABLE_DEFAULT_STATE),
     storageKey: "tenants",
   });
 
-  /** ✅ Типизированный setColumnStates (гайд п.3), без any */
+  // ✅ Без any — типизированный сеттер (гайд п.3)
   const setColumnStates = useCallback(
-    (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
       setViewState((prev) => ({
         ...prev,
-        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+        columnStates:
+          typeof action === "function" ? action(prev.columnStates) : action,
       }));
     },
     [setViewState],
   );
 
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
   const sortColumnId = useMemo(
-    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+    () =>
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
     [columnStates],
   );
-
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
   const handleColumnChange = useCallback(
-    (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev) => {
-        const next: ColumnStates = { ...prev, [columnId]: { ...prev[columnId], ...patch } };
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
+          ...prev,
+          [columnId]: { ...prev[columnId], ...patch },
+        };
         if (patch.sort !== undefined && patch.sort !== null) {
-          for (const key of Object.keys(next)) {
+          for (const key of Object.keys(next) as ColumnId[]) {
             if (key !== columnId) next[key] = { ...next[key], sort: null };
           }
         }
@@ -120,7 +158,6 @@ export function AdminTenantsPage() {
     [setColumnStates, setPage],
   );
 
-  /** ✅ queryFilters теперь включает фильтры и серверную сортировку */
   const queryFilters: TenantsQueryFilters = useMemo(
     () => ({
       search: search || undefined,
@@ -130,28 +167,40 @@ export function AdminTenantsPage() {
           : headerFilters.isActive === "inactive"
             ? false
             : undefined,
-      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      // ✅ Точечный каст, без as any (гайд п.10)
+      sort_by: sortColumnId
+        ? (SORT_FIELD_BY_COLUMN[
+          sortColumnId
+        ] as TenantsQueryFilters["sort_by"])
+        : undefined,
       sort_order: sortColumnId
-        ? (sortDirection === "desc" ? SortOrder.desc : SortOrder.asc)
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
         : undefined,
     }),
     [search, headerFilters.isActive, sortColumnId, sortDirection],
   );
 
-  const { data, isLoading, isFetching, isError, refetch } = useReadTenantsTenantsGet(
-    { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
-    { query: { enabled: isRestored, placeholderData: keepPreviousData } },
-  );
+  const { data, isLoading, isFetching, isError, refetch } =
+    useReadTenantsTenantsGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
 
   const deleteMutation = useDeleteTenantTenantsTenantIdDelete();
 
-  /** ✅ useDocumentModal: у тенантов нет lock-эндпоинтов, передаём заглушки */
   const {
-    isModalOpen, editingItem: editingTenant, readOnly, readOnlyReason,
-    openEdit, openCreate, handleModalClose,
+    isModalOpen,
+    editingItem: editingTenant,
+    readOnly,
+    readOnlyReason,
+    openEdit,
+    openCreate,
+    handleModalClose,
   } = useDocumentModal<TenantResponseSchema>({
     entityName: "Организация",
-    acquireLockFn: async () => ({ data: {} }), // нет lock — заглушка
+    acquireLockFn: async () => ({ data: {} }),
     releaseLockFn: async () => ({ data: {} }),
   });
 
@@ -159,7 +208,7 @@ export function AdminTenantsPage() {
     isOpen: isModalOpen,
     docId: editingTenant?.id,
     readOnly,
-    apiBaseUrl: "/api/v1/tenants", // заглушка, lock нет
+    apiBaseUrl: "/api/v1/tenants",
   });
 
   const tenants = data?.data?.items ?? [];
@@ -178,7 +227,7 @@ export function AdminTenantsPage() {
     }
   }, [highlightedTenantId]);
 
-  /** ✅ Единый handleSaved (гайд п.14) */
+  // ✅ handleSaved(id, name?) — единое имя, полные тексты (гайд п.14)
   const handleSaved = useCallback(
     async (id: string, name?: string) => {
       await queryClient.invalidateQueries({ queryKey: ["tenants"] });
@@ -187,7 +236,10 @@ export function AdminTenantsPage() {
 
       if (currentItems.some((item) => item.id === id)) {
         setHighlightedTenantId(id);
-        toast({ title: "Сохранено", description: name ? `Запись «${name}» обновлена` : undefined });
+        toast({
+          title: "Сохранено",
+          description: name ? `Запись «${name}» обновлена` : undefined,
+        });
         return;
       }
 
@@ -198,17 +250,24 @@ export function AdminTenantsPage() {
             title: "Сохранено",
             description:
               totalActiveFilters > 0 || search
-                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
-                : "Запись не найдена в списке. Обновите страницу.",
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
           });
           return;
         }
-        const targetPage: number = location.page;
+
         toast({
           title: "Сохранено",
-          description: `Запись «${name ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+          description: `Запись «${name ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
           action: (
-            <Button variant="outline" size="sm" onClick={() => { setPage(targetPage); setHighlightedTenantId(id); }}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPage(location.page);
+                setHighlightedTenantId(id);
+              }}
+            >
               Перейти
             </Button>
           ),
@@ -218,22 +277,35 @@ export function AdminTenantsPage() {
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
-          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+          description:
+            err?.response?.data?.detail ||
+            "Не удалось определить страницу записи",
         });
       }
     },
-    [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
   );
 
-  const handleDelete = async (): Promise<void> => {
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
     if (!deleteTenantId) return;
     try {
       await deleteMutation.mutateAsync({ tenantId: deleteTenantId });
       await refetch();
-      setDeleteTenantId(null);
       toast({ title: "Организация удалена" });
     } catch (error: unknown) {
-      const err = error as { response?: { status?: number; data?: { detail?: string } } };
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
       toast({
         variant: "destructive",
         title: "Ошибка удаления",
@@ -242,26 +314,56 @@ export function AdminTenantsPage() {
             ? "Организация заблокирована другим пользователем и не может быть удалена"
             : err?.response?.data?.detail || "Не удалось удалить организацию",
       });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteTenantId(null);
     }
-  };
+  }, [deleteTenantId, deleteMutation, refetch, toast]);
 
-  const handleCopy = (item: TenantResponseSchema) => {
-    setCopyFromTenant(item);
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: TenantResponseSchema) => {
+    setCopyingTenant(item);
     setIsCopyOpen(true);
-  };
+  }, []);
 
-  const handleCopyModalClose = (open: boolean) => {
+  const handleCopyModalClose = useCallback((open: boolean) => {
     setIsCopyOpen(open);
-    if (!open) setCopyFromTenant(null);
-  };
+    if (!open) setCopyingTenant(null);
+  }, []);
 
-  /** ✅ Обработка состояния загрузки с ошибкой (восстановлено из старого кода) */
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в TenantsTable.emptyState
+  //    и в мобильной ветке (TenantsCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Организаций пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся организации, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
+
   if (isError) {
     return (
       <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
         <AlertCircle className="h-12 w-12 mb-4 text-destructive opacity-80" />
-        <p className="text-lg font-medium text-destructive">Не удалось загрузить список организаций</p>
-        <p className="text-sm mb-4">Проверьте соединение или попробуйте позже.</p>
+        <p className="text-lg font-medium text-destructive">
+          Не удалось загрузить список организаций
+        </p>
+        <p className="text-sm mb-4">
+          Проверьте соединение или попробуйте позже.
+        </p>
         <Button variant="outline" onClick={() => refetch()}>
           <Loader2 className="h-4 w-4 mr-2" /> Обновить
         </Button>
@@ -282,7 +384,9 @@ export function AdminTenantsPage() {
           activeFiltersCount={totalActiveFilters}
           onResetFilters={resetAllFilters}
           onResetWidths={resetWidths}
-          statusFilter={headerFilters.isActive as "active" | "inactive" | undefined}
+          statusFilter={
+            headerFilters.isActive as "active" | "inactive" | undefined
+          }
           onStatusFilterChange={(v) => setFilter("isActive", v)}
           isMobile={isMobile}
           filtersOpen={filtersOpen}
@@ -293,52 +397,40 @@ export function AdminTenantsPage() {
       <div className="flex-1 min-h-0">
         {!isRestored || isLoading ? (
           <DocumentListSkeleton rows={5} />
-        ) : tenants.length ? (
+        ) : (
           <>
             <div className="hidden lg:block w-full h-full">
               <TenantsTable
                 items={tenants}
                 isFetching={isFetching}
-                isLoading={isLoading}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedTenantId}
                 onEdit={openEdit}
-                onCopy={handleCopy}
+                onCopy={openCopy}
                 onDelete={setDeleteTenantId}
+                emptyState={emptyState}
               />
             </div>
-            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
-              <TenantsCards
-                items={tenants}
-                onEdit={openEdit}
-                onCopy={handleCopy}
-                onDelete={setDeleteTenantId}
-                highlightedId={highlightedTenantId}
-                isFetching={isFetching}
-                isLoading={isLoading}
-              />
+            {/* ✅ overflow-hidden: скроллится только TenantsCards (max-h + overflow-y-auto внутри),
+                иначе двойной скролл-контейнер (гайд п.6, п.31) */}
+            <div className="block lg:hidden flex-1 min-h-0 overflow-hidden">
+              {tenants.length ? (
+                <TenantsCards
+                  items={tenants}
+                  onEdit={openEdit}
+                  onCopy={openCopy}
+                  onDelete={setDeleteTenantId}
+                  highlightedId={highlightedTenantId}
+                  isFetching={isFetching}
+                />
+              ) : (
+                emptyState
+              )}
             </div>
           </>
-        ) : (
-          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
-            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
-            <p className="text-lg font-medium">
-              {totalActiveFilters > 0 || search ? "По вашему запросу ничего не найдено" : "Организаций пока нет"}
-            </p>
-            <p className="text-sm mb-4">
-              {totalActiveFilters > 0 || search
-                ? "Попробуйте изменить параметры поиска или фильтры"
-                : "Как только появятся организации, они отобразятся здесь"}
-            </p>
-            {(totalActiveFilters > 0 || search) && (
-              <Button variant="outline" onClick={resetAllFilters}>
-                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
-              </Button>
-            )}
-          </div>
         )}
       </div>
 
@@ -350,9 +442,13 @@ export function AdminTenantsPage() {
           isFetching={isFetching}
           jumpInput={jumpInput}
           onPageChange={setPage}
-          onPageSizeChange={(val) => {
-            setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }));
-          }}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
           onJumpInputChange={setJumpInput}
         />
       </div>
@@ -366,25 +462,29 @@ export function AdminTenantsPage() {
         readOnlyReason={readOnlyReason}
       />
 
-      {isCopyOpen && copyFromTenant && (
+      {isCopyOpen && copyingTenant && (
         <EditTenantModal
-          key={`copy-${copyFromTenant.id}`}
+          key={`copy-${copyingTenant.id}`}
           open={isCopyOpen}
           onOpenChange={handleCopyModalClose}
           initialData={null}
-          copyFromTenant={copyFromTenant}
+          copyFromTenant={copyingTenant}
           onSaved={handleSaved}
           readOnly={false}
         />
       )}
 
-      <AlertDialog open={!!deleteTenantId} onOpenChange={(open) => !open && setDeleteTenantId(null)}>
+      <AlertDialog
+        open={!!deleteTenantId}
+        onOpenChange={(open) => !open && setDeleteTenantId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить организацию?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
             <AlertDialogDescription>
-              Запись будет помечена как удалённая (мягкое удаление). Останется в БД для аудита,
-              но перестанет отображаться в списках.
+              Запись будет помечена как удалённая (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -394,7 +494,11 @@ export function AdminTenantsPage() {
               disabled={deleteMutation.isPending}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleteMutation.isPending ? <Loader2 className="animate-spin mr-2 h-4 w-4" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              {deleteMutation.isPending ? (
+                <Loader2 className="animate-spin mr-2 h-4 w-4" />
+              ) : (
+                <Trash2 className="mr-2 h-4 w-4" />
+              )}
               Удалить
             </AlertDialogAction>
           </AlertDialogFooter>

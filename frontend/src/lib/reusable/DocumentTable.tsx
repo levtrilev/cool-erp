@@ -18,6 +18,12 @@ import {
 export interface DocumentTableColumn<T, TId extends string = string> extends ColumnDef<TId> {
     id: TId;
     renderCell: (item: T) => React.ReactNode;
+    /**
+     * Классы ячейки. Дефолт — `overflow-hidden`.
+     * Для ячеек с поповером/дропдауном используйте `!overflow-visible`
+     * (important-модификатор Tailwind), иначе порядок утилит в CSS может
+     * перекрыть `overflow-visible`.
+     */
     className?: string;
 }
 
@@ -37,6 +43,10 @@ export interface DocumentTableProps<T, TId extends string = string> {
      */
     isLoading?: boolean;
 
+    /**
+     * Колонка «Действия» не ресайзится: drag-handle рендерится только для `columns`.
+     * Ширина `actions` фиксирована конфигом хука (`COLUMNS`).
+     */
     actions?: (item: T) => React.ReactNode;
     actionsLabel?: string;
 
@@ -44,8 +54,21 @@ export interface DocumentTableProps<T, TId extends string = string> {
      * ✅ Опция только для справочников (гайд п.5, вердикт P1-2).
      * Для документов — «название-ссылка» через DocumentNameCell.
      * Доступность: tabIndex=0 + role="button" + Enter/Space (см. onKeyDown ниже).
+     *
+     * ⚠️ При onRowClick ячейки (кроме actions) не должны содержать интерактивных
+     * элементов (кнопок, ссылок): click всплывёт до строки и задвоится с onRowClick.
+     * Компонент перехватывает только keydown от вложенных интерактивов
+     * (e.target !== e.currentTarget), но не click.
      */
     onRowClick?: (item: T) => void;
+
+    /**
+     * Группировка по дате. Передавать ТОЛЬКО когда активная сортировка — по дате,
+     * иначе групповые заголовки появятся хаотично по списку.
+     * Ответственность страницы. Допустимы оба подхода:
+     *   getGroupDate={sortBy === "doc_date" ? groupFn : undefined}
+     *   getGroupDate={(item) => getEntityGroupDate(item, sortColumnId)} // гейт внутри
+     */
     getGroupDate?: (item: T) => string | null;
 
     minWidthClass?: string;
@@ -56,6 +79,11 @@ export interface DocumentTableProps<T, TId extends string = string> {
 const DEFAULT_MAX_HEIGHT_CLASS = "max-h-[calc(100dvh-353px)]";
 const DEFAULT_MIN_HEIGHT_CLASS = "min-h-[340px]";
 
+/**
+ * ⚠️ Контракт стабильности для memo: `columns`, `actions`, `getGroupDate`
+ * должны быть стабильными ссылками (module-level / useMemo / useCallback
+ * на странице), иначе memo и useMemo по groupKeys/computedMinWidth бесполезны.
+ */
 function DocumentTableImpl<T extends { id: string }, TId extends string = string>({
     items,
     columns,
@@ -92,7 +120,7 @@ function DocumentTableImpl<T extends { id: string }, TId extends string = string
     const renderSortableHeader = (col: DocumentTableColumn<T, TId>) => (
         <TableHead
             key={col.id}
-            style={{ width: widths[col.id] }}
+            style={{ width: widths[col.id] ?? 0 }}
             className="relative h-10"
         >
             <ColumnHeaderMenu
@@ -107,12 +135,15 @@ function DocumentTableImpl<T extends { id: string }, TId extends string = string
         </TableHead>
     );
 
-    // ✅ onRowClick — клавиатурная доступность (вердикт P1-2)
+    // ✅ onRowClick — клавиатурная доступность (вердикт P1-2, фикс P1-bubbling)
     const handleRowKeyDown = (
         e: React.KeyboardEvent<HTMLTableRowElement>,
         item: T,
     ) => {
         if (!onRowClick) return;
+        // ✅ Игнорируем keydown, всплывший от вложенных интерактивов
+        // (кнопки действий, name-link) — активируется только сама строка
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onRowClick(item);
@@ -183,7 +214,7 @@ function DocumentTableImpl<T extends { id: string }, TId extends string = string
                                             {columns.map((col) => (
                                                 <TableCell
                                                     key={col.id}
-                                                    style={{ width: widths[col.id] }}
+                                                    style={{ width: widths[col.id] ?? 0 }}
                                                     className={`py-1 align-top overflow-hidden ${col.className ?? ""}`}
                                                 >
                                                     {col.renderCell(item)}

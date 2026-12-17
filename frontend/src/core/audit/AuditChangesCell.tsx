@@ -17,7 +17,7 @@ interface AuditChangesCellProps {
 export const AuditChangesCell = ({ changes, action }: AuditChangesCellProps) => {
     const [isExpanded, setIsExpanded] = useState(false);
 
-    const entries = Object.entries(changes).filter(([_, val]) => {
+    const entries = Object.entries(changes).filter(([, val]) => {
         if (action === "delete") return true;
         const oldStr = String(val?.old || "").trim();
         const newStr = String(val?.new || "").trim();
@@ -33,7 +33,7 @@ export const AuditChangesCell = ({ changes, action }: AuditChangesCellProps) => 
         let content = line.replace(/\[Добавлено\] |\[Удалено\] /, "");
 
         // Отрезаем ID (он в конце в скобках или квадратных скобках)
-        const idMatch = content.match(/\s*[\[\(]ID: [^\]\)]+[\]\)]$/);
+        const idMatch = content.match(/\s*[[(]ID: [^\])]+[\])]$/);
         const idText = idMatch ? idMatch[0].trim() : null;
         if (idMatch) content = content.replace(idMatch[0], "").trim();
 
@@ -89,7 +89,7 @@ export const AuditChangesCell = ({ changes, action }: AuditChangesCellProps) => 
     const renderPlainRow = (line: string, idx: number) => {
         let content = line;
 
-        const idMatch = content.match(/\s*[\[\(]ID: [^\]\)]+[\]\)]$/);
+        const idMatch = content.match(/\s*[[(]ID: [^\])]+[\])]$/);
         const idText = idMatch ? idMatch[0].trim() : null;
         if (idMatch) content = content.replace(idMatch[0], "").trim();
 

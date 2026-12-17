@@ -5,7 +5,7 @@ src/core/notes/
 ├── EditNoteModalLite.tsx       (Тонкая обертка над DocumentFormShell)
 ├── NoteCustomFields.tsx        (Кастомные поля формы: Название, Содержимое)
 ├── notes.constants.ts          (Константы: COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
-├── notes.utils.ts              (Утилиты: toStoredNotes, fromStoredNotes, locateRecord, типы)
+├── notes.utils.ts              (Утилиты: toStoredNotes, fromStoredNotes, getNoteGroupDate, типы)
 │
 └── components/                 (Папка с UI-компонентами)
     ├── NotesTable.tsx          (Тонкая обертка над DocumentTable)

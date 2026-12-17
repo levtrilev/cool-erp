@@ -1,5 +1,5 @@
 // frontend/src/core/notes/components/NotesCards.tsx
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Lock, Copy, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,98 +9,88 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
+import type { NoteResponseSchema } from "@/api/generated/coolERP.schemas";
 import { DOC_STATUS_LABELS } from "../schemas";
+import { getNoteGroupDate, type NoteResponseWithNames } from "../notes.utils";
+import { withTooltip } from "@/lib/reusable/withTooltip";
+
+const VISIBLE_FIELDS_COUNT = 3;
+
+const EMPTY_NOTES: NoteResponseSchema[] = [];
+
+const DATE_FORMATTER = new Intl.DateTimeFormat("ru-RU");
+const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+});
 
 interface NotesCardsProps {
-    items: any[];
-    onEdit: (item: any) => void;
-    onCopy: (item: any) => void;
+    items: NoteResponseSchema[];
+    onEdit: (item: NoteResponseSchema) => void;
+    onCopy: (item: NoteResponseSchema) => void;
     onDelete: (id: string) => void;
     highlightedId: string | null;
     isFetching?: boolean;
-    isLoading?: boolean;
     sortColumnId: string | null;
 }
 
 export const NotesCards = ({
-    items,
+    items = EMPTY_NOTES,
     onEdit,
     onCopy,
     onDelete,
     highlightedId,
     isFetching,
-    isLoading,
     sortColumnId,
 }: NotesCardsProps) => {
-    // ✅ Стейт для раскрытия карточек (ключ - id заметки)
     const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
-    const toggleCard = (id: string) => {
+    const toggleCard = (id: string) =>
         setExpandedCards((prev) => ({ ...prev, [id]: !prev[id] }));
-    };
 
-    const getGroupDate = (item: any) => {
-        if (sortColumnId === "doc_date") {
-            return item.doc_date
-                ? new Date(item.doc_date).toLocaleDateString("ru-RU", {
-                    day: "numeric", month: "long", year: "numeric",
-                })
-                : "Без даты";
-        }
-        if (sortColumnId === "updated_at") {
-            return item.updated_at
-                ? new Date(item.updated_at).toLocaleDateString("ru-RU", {
-                    day: "numeric", month: "long", year: "numeric",
-                })
-                : "Без даты";
-        }
-        return null;
-    };
-
-    // Вспомогательная функция для обертки в тултип
-    const withTooltip = (content: React.ReactNode, tooltipText: string | null | undefined) => {
-        if (!tooltipText || tooltipText === "—") return content;
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    {content}
-                </TooltipTrigger>
-                <TooltipContent className="w-max max-w-[280px]">
-                    <p className="break-words">{tooltipText}</p>
-                </TooltipContent>
-            </Tooltip>
-        );
-    };
+    const groupKeys = useMemo(
+        () => items.map((item) => getNoteGroupDate(item, sortColumnId)),
+        [items, sortColumnId],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <div
-                className={`w-full overflow-y-auto max-h-[calc(100dvh-420px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching && !isLoading ? "opacity-60 transition-opacity" : ""}`}
+                className={`w-full h-full overflow-y-auto max-h-[calc(100dvh-340px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching ? "opacity-60 transition-opacity" : ""
+                    }`}
             >
-                {items.map((item, index, array) => {
-                    const currentGroupDate = getGroupDate(item);
-                    const prevGroupDate = index > 0 ? getGroupDate(array[index - 1]) : null;
-                    const showDateHeader = currentGroupDate !== null && currentGroupDate !== prevGroupDate;
+                {items.map((item, index) => {
+                    const withNames = item as NoteResponseWithNames;
+                    const currentGroupDate = groupKeys[index];
+                    const prevGroupDate = index > 0 ? groupKeys[index - 1] : null;
+                    const showDateHeader =
+                        currentGroupDate !== null && currentGroupDate !== prevGroupDate;
 
-                    // ✅ Формируем список ВСЕХ полей
                     const allFields = [
-                        { label: "Раздел", value: item.section_name || "—" },
-                        { label: "Автор", value: item.author_name || "—" },
+                        { label: "Раздел", value: withNames.section_name || "—" },
+                        { label: "Автор", value: withNames.author_name || "—" },
                         {
-                            label: "Обновлено", value: new Date(item.updated_at).toLocaleString("ru-RU", {
-                                day: '2-digit', month: '2-digit', year: 'numeric',
-                                hour: '2-digit', minute: '2-digit'
-                            })
+                            label: "Обновлено",
+                            value: item.updated_at
+                                ? DATE_TIME_FORMATTER.format(new Date(item.updated_at))
+                                : "—",
                         },
                         {
-                            label: "Дата док.", value: item.doc_date ? new Date(item.doc_date).toLocaleDateString("ru-RU") : "—"
+                            label: "Дата док.",
+                            value: item.doc_date
+                                ? DATE_FORMATTER.format(new Date(item.doc_date))
+                                : "—",
                         },
                     ];
 
                     const isExpanded = expandedCards[item.id];
-                    // Показываем первые 3, остальные — только если раскрыто
-                    const visibleFields = isExpanded ? allFields : allFields.slice(0, 3);
-                    const hiddenCount = allFields.length - 3;
+                    const visibleFields = isExpanded
+                        ? allFields
+                        : allFields.slice(0, VISIBLE_FIELDS_COUNT);
+                    const hiddenCount = allFields.length - VISIBLE_FIELDS_COUNT;
 
                     return (
                         <React.Fragment key={item.id}>
@@ -111,39 +101,41 @@ export const NotesCards = ({
                             )}
 
                             <div
-                                className={`bg-card text-card-foreground border rounded-lg p-3 shadow-sm flex flex-col gap-2 ${highlightedId === item.id ? "ring-2 ring-primary bg-primary/5" : ""}`}
+                                className={`bg-card text-card-foreground border rounded-lg p-3 shadow-sm flex flex-col gap-2 ${highlightedId === item.id
+                                        ? "ring-2 ring-primary bg-primary/5"
+                                        : ""
+                                    }`}
                             >
-                                {/* Шапка карточки */}
                                 <div className="flex justify-between items-start gap-2 border-b pb-2">
                                     {withTooltip(
                                         <button
                                             onClick={() => onEdit(item)}
                                             className="text-left font-medium text-sm hover:underline truncate flex items-center gap-1 w-full min-w-0"
                                         >
-                                            {item.is_editing_locked && <Lock className="h-3 w-3 text-amber-500 shrink-0" />}
+                                            {item.is_editing_locked && (
+                                                <Lock className="h-3 w-3 text-amber-500 shrink-0" />
+                                            )}
                                             <span className="truncate">{item.title}</span>
                                         </button>,
-                                        item.title
+                                        item.title,
                                     )}
                                     <span className="text-xs text-muted-foreground whitespace-nowrap">
                                         {item.doc_number || "—"}
                                     </span>
                                 </div>
 
-                                {/* ✅ Данные: с truncate и тултипом */}
                                 <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                                     {visibleFields.map((field, idx) => (
                                         <span key={idx} className="flex gap-1 min-w-0">
                                             <span className="shrink-0">{field.label}:</span>
                                             {withTooltip(
                                                 <span className="truncate">{field.value}</span>,
-                                                field.value !== "—" ? field.value : undefined
+                                                field.value !== "—" ? field.value : undefined,
                                             )}
                                         </span>
                                     ))}
                                 </div>
 
-                                {/* ✅ Кнопка "Показать все" */}
                                 {hiddenCount > 0 && (
                                     <Button
                                         variant="link"
@@ -157,13 +149,13 @@ export const NotesCards = ({
                                             </>
                                         ) : (
                                             <>
-                                                Показать все ({hiddenCount}) <ChevronDown className="h-3 w-3 ml-1" />
+                                                Показать все ({hiddenCount}){" "}
+                                                <ChevronDown className="h-3 w-3 ml-1" />
                                             </>
                                         )}
                                     </Button>
                                 )}
 
-                                {/* Статус и действия */}
                                 <div className="flex justify-between items-center mt-2 border-t pt-2">
                                     <Badge variant="secondary" className="text-xs">
                                         {DOC_STATUS_LABELS[item.doc_status] ?? item.doc_status}
@@ -184,7 +176,6 @@ export const NotesCards = ({
                                                 <p>Копировать</p>
                                             </TooltipContent>
                                         </Tooltip>
-
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <Button

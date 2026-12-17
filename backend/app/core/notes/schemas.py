@@ -58,9 +58,9 @@ class NoteResponseSchema(BaseModel):
     or_tags: list[str] | None = None
     and_tags: list[str] | None = None
 
-    # ✅ ПРАВИЛО №42: Денормализованные имена связанных сущностей для ReferenceSelect
+    # ✅ ПРАВИЛО №42: Денормализованные имена связанных сущностей
     section_name: str | None = None
-    author_name: str | None = None   # ← (для будущего использования)
+    author_name: str | None = None
 
     # Жизненный цикл
     doc_status: str
@@ -97,8 +97,11 @@ class NoteSortField(str, Enum):
     AUTHOR_NAME = "author_name"
 
 
-# class SortOrder(str, Enum):
-#     """Направление сортировки."""
+class NotePositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
 
-#     ASC = "asc"
-#     DESC = "desc"
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

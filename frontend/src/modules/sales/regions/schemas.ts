@@ -1,3 +1,4 @@
+// frontend/src/modules/sales/regions/schemas.ts
 import { z } from "zod";
 
 export const regionFormSchema = z.object({

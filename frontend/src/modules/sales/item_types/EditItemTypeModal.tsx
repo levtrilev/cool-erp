@@ -24,8 +24,8 @@ import {
   joinTags,
   parseTags,
 } from "@/lib/document-form/documentFormHelpers";
-import { FormTabs, FormTabPanel } from "@/lib/form-blocks/FormTabs";
-import { FormSection } from "@/lib/form-blocks/FormSection";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FormTabs, FormTabPanel, FormSection } from "@/lib/form-blocks";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ItemTypeCustomFields } from "./ItemTypeCustomFields";
@@ -35,12 +35,13 @@ import {
   CREATE_DEFAULTS,
   type ItemTypeFormData,
 } from "./schemas";
+import type { SalesItemTypeResponseWithNames } from "./item-types.utils";
 
 /** Геометрия окна определяется конкретной модалкой (не шаблоном). */
 const ITEM_TYPE_DIALOG_SIZE: DocumentDialogSize = {
   width: 860,
-  minWidth: 0,    // ✅ Убрали жесткий минимум
-  minHeight: 0,   // ✅ Убрали жесткий минимум
+  minWidth: 0,
+  minHeight: 0,
   maxWidth: "92vw",
   maxHeight: "90vh",
 };
@@ -49,9 +50,11 @@ interface EditItemTypeModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: SalesItemTypeResponseSchema | null;
+  /** ✅ Единая сигнатура (гайд п.14): (id, name?) */
   onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
+  /** ✅ Единое имя пропа (гайд п.21): copyFromEntity, не copyFromData */
   copyFromItemType?: SalesItemTypeResponseSchema | null;
 }
 
@@ -65,7 +68,8 @@ export const EditItemTypeModal = ({
   copyFromItemType = null,
 }: EditItemTypeModalProps) => {
   const createMutation = useCreateSalesItemTypeSalesItemTypesPost();
-  const updateMutation = useUpdateSalesItemTypeSalesItemTypesItemTypeIdPut();
+  const updateMutation =
+    useUpdateSalesItemTypeSalesItemTypesItemTypeIdPut();
 
   const docForm = useDocumentSave<
     ItemTypeFormData,
@@ -90,7 +94,7 @@ export const EditItemTypeModal = ({
       name: isCopy ? `${source.name} (копия)` : source.name,
       description: source.description ?? "",
       item_class: isCopy
-        ? source.item_class
+        ? mapEnumByValue(source.item_class, SalesItemTypeUpdateSchemaItemClass)
         : mapEnumByValue(source.item_class, SalesItemTypeUpdateSchemaItemClass),
       serial_tracking: source.serial_tracking,
       expiration_tracking: source.expiration_tracking,
@@ -164,8 +168,13 @@ export const EditItemTypeModal = ({
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.name,
     getEntityVersion: (entity) => entity.version,
-    buildCopyTitle: (source) => `Копирование типа: ${source.name}`,
+    buildCopyTitle: (source) => `${source.name} (копия)`,
   });
+
+  const sourceItemTypeWithNames =
+    (copyFromItemType ?? initialData ?? null) as
+    | SalesItemTypeResponseWithNames
+    | null;
 
   return (
     <DocumentFormShell
@@ -178,13 +187,7 @@ export const EditItemTypeModal = ({
       readOnlyReason={readOnlyReason}
       version={initialData?.version}
       isEditingLocked={initialData?.is_editing_locked}
-      sectionName={
-        (
-          initialData as
-          | (SalesItemTypeResponseSchema & { section_name?: string })
-          | null
-        )?.section_name
-      }
+      sectionName={sourceItemTypeWithNames?.section_name}
       // ✅ Номер, дата и тэги рендерятся на вкладке «Прочее», поэтому
       // типовые поля оболочки скрыты (без дублирования контроллеров).
       visibility={{
@@ -208,7 +211,6 @@ export const EditItemTypeModal = ({
         </FormTabPanel>
 
         <FormTabPanel value="other" label="Прочее">
-          {/* ✅ Сетка на мобилке в 1 колонку, на десктопе в 2 */}
           <FormSection title="Документ" columns={2}>
             <div className="space-y-2">
               <Label htmlFor={`${docForm.formId}-doc_number`}>
@@ -235,7 +237,9 @@ export const EditItemTypeModal = ({
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${docForm.formId}-doc_date`}>Дата документа</Label>
+              <Label htmlFor={`${docForm.formId}-doc_date`}>
+                Дата документа
+              </Label>
               <Controller
                 name="doc_date"
                 control={docForm.control}

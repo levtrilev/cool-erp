@@ -21,13 +21,14 @@ import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
 
 import {
   useGetSalesOrdersSalesOrdersGet,
   useDeleteSalesOrderSalesOrdersOrderIdDelete,
   useAcquireSalesOrderLockSalesOrdersOrderIdLockPost,
   useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete,
+  getSalesOrderPositionSalesOrdersOrderIdPositionGet,
 } from "@/api/generated/sales-orders/sales-orders";
 import {
   SalesOrderResponseSchema,
@@ -47,7 +48,6 @@ import {
   COLUMNS,
   SORT_FIELD_BY_COLUMN,
   type ColumnId,
-  type TableColumnId,
 } from "./orders.constants";
 import {
   type OrdersTableViewState,
@@ -55,8 +55,12 @@ import {
   ORDERS_TABLE_DEFAULT_STATE,
   toStoredOrders,
   fromStoredOrders,
-  locateRecord,
 } from "./orders.utils";
+
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18)
+type OrderPositionParams = NonNullable<
+  Parameters<typeof getSalesOrderPositionSalesOrdersOrderIdPositionGet>[1]
+>;
 
 export function OrdersPage() {
   const queryClient = useQueryClient();
@@ -91,6 +95,9 @@ export function OrdersPage() {
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
   // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
+  //    widths: Record<TableColumnId, number>, handleMouseDown: (columnId: TableColumnId, e) => void
+  //    Совместимо с DocumentTable (Record<TId | "actions", number> = Record<TableColumnId, number>).
+  //    Касты не нужны — проверено по типам хука (generic TId из COLUMNS).
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "orders-table-widths",
@@ -276,8 +283,19 @@ export function OrdersPage() {
       }
 
       try {
-        const location = await locateRecord(id, queryFilters, pageSize);
-        if (location === null) {
+        // ✅ Позиционные аргументы: orderId, затем query-параметры.
+        // Явная аннотация проверяет на этапе компиляции, что набор параметров
+        // позиции совпадает с набором параметров списка (инвариант №18).
+        const positionParams: OrderPositionParams = queryFilters;
+        const res = await getSalesOrderPositionSalesOrdersOrderIdPositionGet(
+          id,
+          positionParams,
+        );
+
+        const position: number | null = res.data?.position ?? null;
+        const totalFromPos: number = res.data?.total ?? 0;
+
+        if (position === null) {
           toast({
             title: "Сохранено",
             description:
@@ -288,15 +306,20 @@ export function OrdersPage() {
           return;
         }
 
+        const targetPage: number = Math.floor(position / pageSize) + 1;
+        const totalPagesFromPos: number = Math.max(
+          1,
+          Math.ceil(totalFromPos / pageSize),
+        );
         toast({
           title: "Сохранено",
-          description: `Запись «${name ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
+          description: `Заказ «${name ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
           action: (
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
-                setPage(location.page);
+                setPage(targetPage);
                 setHighlightedOrderId(id);
               }}
             >
@@ -305,13 +328,17 @@ export function OrdersPage() {
           ),
         });
       } catch (error: unknown) {
-        const err = error as { response?: { data?: { detail?: string } } };
+        const err = error as {
+          response?: { status?: number; data?: { detail?: string } };
+        };
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
           description:
-            err?.response?.data?.detail ||
-            "Не удалось определить страницу записи",
+            err?.response?.status === 404
+              ? "Запись не найдена или недоступна."
+              : err?.response?.data?.detail ||
+              "Не удалось определить страницу записи",
         });
       }
     },
@@ -426,13 +453,8 @@ export function OrdersPage() {
               <OrdersTable
                 items={items}
                 isFetching={isFetching}
-                widths={widths as Record<TableColumnId, number>}
-                handleMouseDown={
-                  handleMouseDown as (
-                    columnId: TableColumnId,
-                    e: React.MouseEvent,
-                  ) => void
-                }
+                widths={widths}
+                handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedOrderId}
@@ -443,7 +465,9 @@ export function OrdersPage() {
                 emptyState={emptyState}
               />
             </div>
-            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
+            {/* ✅ overflow-hidden: скроллится только OrdersCards (max-h + overflow-y-auto внутри),
+                иначе двойной скролл-контейнер (гайд п.6, п.31) */}
+            <div className="block lg:hidden flex-1 min-h-0 overflow-hidden">
               {items.length ? (
                 <OrdersCards
                   items={items}

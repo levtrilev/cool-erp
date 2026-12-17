@@ -1,13 +1,22 @@
 // frontend/src/core/notes/NotesPage.tsx
-
-import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+    useState,
+    useEffect,
+    useCallback,
+    useMemo,
+} from "react";
 import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
-import { startOfDay, endOfDay } from "date-fns";
 import {
-    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
@@ -16,31 +25,46 @@ import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
-
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
+import { startOfDay, endOfDay } from "date-fns";
 import {
     useGetNotesNotesGet,
     useDeleteNoteNotesNoteIdDelete,
     useAcquireNoteLockNotesNoteIdLockPost,
     useReleaseNoteLockNotesNoteIdLockDelete,
+    getNotePositionNotesNoteIdPositionGet,
 } from "@/api/generated/notes/notes";
-import { NoteResponseSchema, SortOrder } from "@/api/generated/coolERP.schemas";
-import { type ColumnState, type ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import {
+    NoteResponseSchema,
+    SortOrder,
+} from "@/api/generated/coolERP.schemas";
+import type {
+    ColumnState,
+    ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 
 import { EditNoteModal } from "./EditNoteModalLite";
 import { NotesHeader } from "./NotesHeader";
 import { NotesTable } from "./components/NotesTable";
 import { NotesCards } from "./components/NotesCards";
-import { COLUMNS, SORT_FIELD_BY_COLUMN } from "./notes.constants";
+import {
+    COLUMNS,
+    SORT_FIELD_BY_COLUMN,
+    type ColumnId,
+} from "./notes.constants";
 import {
     type NotesTableViewState,
     type NotesQueryFilters,
     NOTES_TABLE_DEFAULT_STATE,
     toStoredNotes,
     fromStoredNotes,
-    locateRecord,
 } from "./notes.utils";
+
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18)
+type NotePositionParams = NonNullable<
+    Parameters<typeof getNotePositionNotesNoteIdPositionGet>[1]
+>;
 
 export const NotesPage = () => {
     const queryClient = useQueryClient();
@@ -58,7 +82,7 @@ export const NotesPage = () => {
         fromStored: fromStoredNotes,
     });
 
-    const columnStates: ColumnStates = viewState.columnStates;
+    const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
     const search: string = viewState.search;
     const page: number = viewState.page;
     const pageSize = viewState.pageSize;
@@ -68,9 +92,12 @@ export const NotesPage = () => {
 
     const [deleteNoteId, setDeleteNoteId] = useState<string | null>(null);
     const [highlightedId, setHighlightedNoteId] = useState<string | null>(null);
-    const [copyingNote, setCopyingNote] = useState<NoteResponseSchema | null>(null);
+    const [copyingNote, setCopyingNote] = useState<NoteResponseSchema | null>(
+        null,
+    );
     const [isCopyOpen, setIsCopyOpen] = useState(false);
 
+    // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
     const { widths, handleMouseDown, resetWidths } = useResizableColumns(
         COLUMNS,
         "notes-table-widths",
@@ -81,7 +108,6 @@ export const NotesPage = () => {
         [setViewState],
     );
 
-    // ✅ Универсальный хук для фильтров и поиска
     const {
         searchInput,
         setSearchInput,
@@ -94,7 +120,8 @@ export const NotesPage = () => {
         defaultColumnStates: NOTES_TABLE_DEFAULT_STATE.columnStates,
         search,
         onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
-        onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+        onColumnStatesChange: (states) =>
+            setViewState((prev) => ({ ...prev, columnStates: states })),
         onPageReset: () => setPage(1),
         onResetAll: () => setViewState(NOTES_TABLE_DEFAULT_STATE),
         storageKey: "notes",
@@ -102,33 +129,41 @@ export const NotesPage = () => {
 
     // ✅ Без any — типизированный сеттер (гайд п.3)
     const setColumnStates = useCallback(
-        (action: ColumnStates | ((prev: ColumnStates) => ColumnStates)) => {
+        (
+            action:
+                | ColumnStates<ColumnId>
+                | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+        ) => {
             setViewState((prev) => ({
                 ...prev,
-                columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+                columnStates:
+                    typeof action === "function" ? action(prev.columnStates) : action,
             }));
         },
         [setViewState],
     );
 
+    // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
     const sortColumnId = useMemo(
-        () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+        () =>
+            (Object.keys(columnStates) as ColumnId[]).find(
+                (id) => columnStates[id].sort !== null,
+            ) ?? null,
         [columnStates],
     );
     const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
+    // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
     const handleColumnChange = useCallback(
-        (columnId: string, patch: Partial<ColumnState>) => {
-            setColumnStates((prev: ColumnStates) => {
-                const next: ColumnStates = {
+        (columnId: ColumnId, patch: Partial<ColumnState>) => {
+            setColumnStates((prev: ColumnStates<ColumnId>) => {
+                const next: ColumnStates<ColumnId> = {
                     ...prev,
                     [columnId]: { ...prev[columnId], ...patch },
                 };
                 if (patch.sort !== undefined && patch.sort !== null) {
-                    for (const key of Object.keys(next)) {
-                        if (key !== columnId) {
-                            next[key] = { ...next[key], sort: null };
-                        }
+                    for (const key of Object.keys(next) as ColumnId[]) {
+                        if (key !== columnId) next[key] = { ...next[key], sort: null };
                     }
                 }
                 return next;
@@ -138,11 +173,15 @@ export const NotesPage = () => {
         [setColumnStates, setPage],
     );
 
-    // ✅ Фильтры только из шапки (колоночных фильтров нет — только сортировка)
     const queryFilters: NotesQueryFilters = useMemo(
         () => ({
             search: search || undefined,
-            sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+            // ✅ Точечный каст, без as any (гайд п.10)
+            sort_by: sortColumnId
+                ? (SORT_FIELD_BY_COLUMN[
+                    sortColumnId
+                ] as NotesQueryFilters["sort_by"])
+                : undefined,
             sort_order: sortColumnId
                 ? sortDirection === "desc"
                     ? SortOrder.desc
@@ -163,24 +202,14 @@ export const NotesPage = () => {
     );
 
     const { data, isLoading, isFetching, refetch } = useGetNotesNotesGet(
-        {
-            skip: (page - 1) * pageSize,
-            limit: pageSize,
-            ...queryFilters,
-        },
-        {
-            query: {
-                enabled: isRestored,
-                placeholderData: keepPreviousData,
-            },
-        },
+        { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+        { query: { enabled: isRestored, placeholderData: keepPreviousData } },
     );
 
     const deleteMutation = useDeleteNoteNotesNoteIdDelete();
     const acquireLockMutation = useAcquireNoteLockNotesNoteIdLockPost();
     const releaseLockMutation = useReleaseNoteLockNotesNoteIdLockDelete();
 
-    // ✅ Универсальный хук для модалки и блокировок
     const {
         isModalOpen,
         editingItem: editingNote,
@@ -191,11 +220,12 @@ export const NotesPage = () => {
         handleModalClose,
     } = useDocumentModal<NoteResponseSchema>({
         entityName: "Заметка",
-        acquireLockFn: (args) => acquireLockMutation.mutateAsync({ noteId: args.id }),
-        releaseLockFn: (args) => releaseLockMutation.mutateAsync({ noteId: args.id }),
+        acquireLockFn: (args) =>
+            acquireLockMutation.mutateAsync({ noteId: args.id }),
+        releaseLockFn: (args) =>
+            releaseLockMutation.mutateAsync({ noteId: args.id }),
     });
 
-    // ✅ Снятие блокировки при закрытии вкладки
     useReleaseLockOnUnload({
         isOpen: isModalOpen,
         docId: editingNote?.id,
@@ -219,15 +249,17 @@ export const NotesPage = () => {
         }
     }, [highlightedId]);
 
+    // ✅ handleSaved(id, title?) — серверная позиция (ревизия №18)
     const handleSaved = useCallback(
-        async (id: string, title?: string) => {
+        async (id: string, title?: string): Promise<void> => {
             await queryClient.invalidateQueries({ queryKey: ["notes"] });
+
             const refreshed = await refetch();
-            const currentItems = refreshed.data?.data?.items ?? [];
+            const currentItems: NoteResponseSchema[] =
+                refreshed.data?.data?.items ?? [];
 
             if (currentItems.some((item) => item.id === id)) {
                 setHighlightedNoteId(id);
-                // ✅ тост с title (гайд п.14)
                 toast({
                     title: "Сохранено",
                     description: title ? `Заметка «${title}» сохранена` : undefined,
@@ -236,22 +268,37 @@ export const NotesPage = () => {
             }
 
             try {
-                const location = await locateRecord(id, queryFilters, pageSize);
-                if (location === null) {
+                // ✅ Позиционные аргументы: noteId, затем query-параметры.
+                // Явная аннотация проверяет на этапе компиляции, что набор параметров
+                // позиции совпадает с набором параметров списка (инвариант №18).
+                const positionParams: NotePositionParams = queryFilters;
+                const res = await getNotePositionNotesNoteIdPositionGet(
+                    id,
+                    positionParams,
+                );
+
+                const position: number | null = res.data?.position ?? null;
+                const totalFromPos: number = res.data?.total ?? 0;
+
+                if (position === null) {
                     toast({
                         title: "Сохранено",
                         description:
                             totalActiveFilters > 0 || search
-                                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
-                                : "Запись не найдена в списке. Обновите страницу.",
+                                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                                : "Запись не найдена в списке. Обновите страницу",
                     });
                     return;
                 }
 
-                const targetPage: number = location.page;
+                const targetPage: number = Math.floor(position / pageSize) + 1;
+                const totalPagesFromPos: number = Math.max(
+                    1,
+                    Math.ceil(totalFromPos / pageSize),
+                );
                 toast({
                     title: "Сохранено",
-                    description: `Запись «${title ?? ""}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+                    description: `Запись «${title ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
                     action: (
                         <Button
                             variant="outline"
@@ -266,26 +313,40 @@ export const NotesPage = () => {
                     ),
                 });
             } catch (error: unknown) {
-                const err = error as { response?: { data?: { detail?: string } } };
+                const err = error as {
+                    response?: { status?: number; data?: { detail?: string } };
+                };
                 toast({
                     variant: "destructive",
                     title: "Ошибка навигации",
-                    description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+                    description:
+                        err?.response?.status === 404
+                            ? "Запись не найдена или недоступна."
+                            : err?.response?.data?.detail ||
+                            "Не удалось определить страницу записи",
                 });
             }
         },
-        [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
+        [
+            queryClient,
+            refetch,
+            queryFilters,
+            pageSize,
+            setPage,
+            toast,
+            totalActiveFilters,
+            search,
+        ],
     );
 
-    const handleDelete = async (): Promise<void> => {
+    // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+    const handleDelete = useCallback(async () => {
         if (!deleteNoteId) return;
         try {
             await deleteMutation.mutateAsync({ noteId: deleteNoteId });
             await refetch();
-            setDeleteNoteId(null);
             toast({ title: "Заметка удалена" });
         } catch (error: unknown) {
-            // ✅ 423 (Locked) — отдельный текст (гайд п.18)
             const err = error as {
                 response?: { status?: number; data?: { detail?: string } };
             };
@@ -297,18 +358,45 @@ export const NotesPage = () => {
                         ? "Заметка заблокирована другим пользователем и не может быть удалена"
                         : err?.response?.data?.detail || "Не удалось удалить заметку",
             });
+        } finally {
+            // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+            setDeleteNoteId(null);
         }
-    };
+    }, [deleteNoteId, deleteMutation, refetch, toast]);
 
-    const openCopy = (item: NoteResponseSchema) => {
+    // ✅ openCopy(item) — единое имя (гайд п.17)
+    const openCopy = useCallback((item: NoteResponseSchema) => {
         setCopyingNote(item);
         setIsCopyOpen(true);
-    };
+    }, []);
 
-    const handleCopyModalClose = (open: boolean) => {
+    const handleCopyModalClose = useCallback((open: boolean) => {
         setIsCopyOpen(open);
         if (!open) setCopyingNote(null);
-    };
+    }, []);
+
+    // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в NotesTable.emptyState
+    //    и в мобильной ветке (NotesCards не имеет emptyState)
+    const emptyState = (
+        <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+            <p className="text-lg font-medium">
+                {totalActiveFilters > 0 || search
+                    ? "По вашему запросу ничего не найдено"
+                    : "Заметок пока нет"}
+            </p>
+            <p className="text-sm mb-4">
+                {totalActiveFilters > 0 || search
+                    ? "Попробуйте изменить параметры поиска или фильтры"
+                    : "Как только появятся заметки, они отобразятся здесь"}
+            </p>
+            {(totalActiveFilters > 0 || search) && (
+                <Button variant="outline" onClick={resetAllFilters}>
+                    <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+                </Button>
+            )}
+        </div>
+    );
 
     return (
         <div className="flex flex-col h-full gap-4 overflow-hidden">
@@ -337,60 +425,40 @@ export const NotesPage = () => {
                 />
             </div>
 
-            <div className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0 overflow-hidden">
                 {!isRestored || isLoading ? (
                     <DocumentListSkeleton rows={5} />
-                ) : items.length ? (
-                    <>
-                        <div className="hidden lg:block w-full h-full">
-                            <NotesTable
-                                items={items}
-                                isFetching={isFetching}
-                                isLoading={isLoading}
-                                widths={widths}
-                                handleMouseDown={handleMouseDown}
-                                columnStates={columnStates}
-                                handleColumnChange={handleColumnChange}
-                                highlightedId={highlightedId}
-                                onEdit={openEdit}
-                                onCopy={openCopy}
-                                onDelete={setDeleteNoteId}
-                                sortColumnId={sortColumnId}
-                            />
+                ) : isMobile ? (
+                    items.length ? (
+                        <NotesCards
+                            items={items}
+                            onEdit={openEdit}
+                            onCopy={openCopy}
+                            onDelete={setDeleteNoteId}
+                            highlightedId={highlightedId}
+                            isFetching={isFetching}
+                            sortColumnId={sortColumnId}
+                        />
+                    ) : (
+                        <div className="h-full flex items-center justify-center">
+                            {emptyState}
                         </div>
-
-                        <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
-                            <NotesCards
-                                items={items}
-                                onEdit={openEdit}
-                                onCopy={openCopy}
-                                onDelete={setDeleteNoteId}
-                                highlightedId={highlightedId}
-                                isFetching={isFetching}
-                                isLoading={isLoading}
-                                sortColumnId={sortColumnId}
-                            />
-                        </div>
-                    </>
+                    )
                 ) : (
-                    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
-                        <ListFilter className="h-12 w-12 mb-4 opacity-20" />
-                        <p className="text-lg font-medium">
-                            {totalActiveFilters > 0 || search
-                                ? "По вашему запросу ничего не найдено"
-                                : "Заметок пока нет"}
-                        </p>
-                        <p className="text-sm mb-4">
-                            {totalActiveFilters > 0 || search
-                                ? "Попробуйте изменить параметры поиска или фильтры"
-                                : "Как только появятся заметки, они отобразятся здесь"}
-                        </p>
-                        {(totalActiveFilters > 0 || search) && (
-                            <Button variant="outline" onClick={resetAllFilters}>
-                                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
-                            </Button>
-                        )}
-                    </div>
+                    <NotesTable
+                        items={items}
+                        isFetching={isFetching}
+                        widths={widths}
+                        handleMouseDown={handleMouseDown}
+                        columnStates={columnStates}
+                        handleColumnChange={handleColumnChange}
+                        highlightedId={highlightedId}
+                        onEdit={openEdit}
+                        onCopy={openCopy}
+                        onDelete={setDeleteNoteId}
+                        sortColumnId={sortColumnId}
+                        emptyState={emptyState}
+                    />
                 )}
             </div>
 
@@ -402,13 +470,13 @@ export const NotesPage = () => {
                     isFetching={isFetching}
                     jumpInput={jumpInput}
                     onPageChange={setPage}
-                    onPageSizeChange={(val) => {
+                    onPageSizeChange={(val) =>
                         setViewState((prev) => ({
                             ...prev,
                             pageSize: Number(val),
                             page: 1,
-                        }));
-                    }}
+                        }))
+                    }
                     onJumpInputChange={setJumpInput}
                 />
             </div>
@@ -442,8 +510,8 @@ export const NotesPage = () => {
                     <AlertDialogHeader>
                         <AlertDialogTitle>Удалить заметку?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            Заметка будет помечена как удалённая (мягкое удаление). Запись
-                            останется в БД для аудита, но перестанет отображаться в списках.
+                            Заметка будет помечена как удалённая (мягкое удаление). Останется
+                            в БД для аудита, но перестанет отображаться в списках.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

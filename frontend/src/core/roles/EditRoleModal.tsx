@@ -40,29 +40,22 @@ import {
   type ReferenceItem,
 } from "@/lib/reusable/ReferenceSelect";
 import { ReferenceMultiSelectChips } from "@/lib/reusable/ReferenceMultiSelectChips";
-// ✅ Импорт из ./schemas (гайд п.9, без дублирования)
 import { roleSchema, CREATE_DEFAULTS, type RoleFormData } from "./schemas";
+import type { UserResponseWithRoles, UserWithRoles } from "./roles.utils";
 
 interface EditRoleModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   role?: RoleResponseSchema | null;
-  onRoleSaved: (id: string, name: string) => void;
+  onSaved: (id: string, name?: string) => Promise<void> | void;
   copyFromRole?: RoleResponseSchema | null;
-}
-
-interface UserWithRoles {
-  id: string;
-  name: string;
-  email?: string | null;
-  role_ids?: string[];
 }
 
 export function EditRoleModal({
   open,
   onOpenChange,
   role,
-  onRoleSaved,
+  onSaved,
   copyFromRole,
 }: EditRoleModalProps) {
   const queryClient = useQueryClient();
@@ -85,6 +78,7 @@ export function EditRoleModal({
     useState<RoleResponseSchema | null>(null);
   const effectiveRole: RoleResponseSchema | null =
     savedRoleOverride ?? sourceRole ?? null;
+
   const [, setUsersResyncKey] = useState(0);
 
   const { data: tenantsData } = useReadTenantsTenantsGet({
@@ -177,12 +171,12 @@ export function EditRoleModal({
     skip: 0,
   });
 
-  const allUsers = useMemo(() => {
-    return (usersData?.data?.items ?? []).map((u) => ({
+  const allUsers = useMemo<UserWithRoles[]>(() => {
+    return ((usersData?.data?.items ?? []) as UserResponseWithRoles[]).map((u) => ({
       id: u.id,
       name: u.name,
       email: u.email,
-      role_ids: (u as unknown as UserWithRoles).role_ids || [],
+      role_ids: u.role_ids || [],
     }));
   }, [usersData]);
 
@@ -230,7 +224,6 @@ export function EditRoleModal({
 
   useEffect(() => {
     if (!open) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setUsersDraft([]);
       lastInitializedRoleId.current = null;
       return;
@@ -347,7 +340,6 @@ export function EditRoleModal({
 
   const saveMutation = useSaveRoleRolesSavePost();
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const onSubmit = async (data: RoleFormData) => {
     if (!effectiveTenantId) {
       toast({
@@ -437,7 +429,7 @@ export function EditRoleModal({
           lastInitializedRoleId.current = null;
           setUsersResyncKey((prev) => prev + 1);
 
-          await onRoleSaved(savedRole.id, savedRole.name);
+          await onSaved(savedRole.id, savedRole.name);
 
           onOpenChange(false);
 
@@ -456,7 +448,6 @@ export function EditRoleModal({
     });
   };
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const onInvalid = (formErrors: FieldErrors<RoleFormData>) => {
     console.warn("Ошибки валидации формы:", formErrors);
     toast({
@@ -497,7 +488,6 @@ export function EditRoleModal({
       access_by_tags: p.access_by_tags ?? false,
     }));
 
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPermissions(perms);
     setInitialPermissionsSnapshot(JSON.stringify(perms));
   }, [open, sourceRole, isCopy]);
@@ -508,6 +498,14 @@ export function EditRoleModal({
     },
     [handleSubmit, onSubmit, onInvalid],
   );
+
+  const titleCreate = isCopy && copyFromRole
+    ? `${copyFromRole.name} (копия)`
+    : "Новая роль";
+
+  const titleEdit = isCopy
+    ? titleCreate
+    : `Редактировать роль: ${role?.name ?? ""}`;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -524,13 +522,7 @@ export function EditRoleModal({
         className="p-4 sm:p-6 w-[95vw] sm:w-[800px] sm:max-w-[800px] max-h-[90dvh] sm:h-[600px] flex flex-col"
       >
         <DialogHeader>
-          <DialogTitle>
-            {isEdit
-              ? `Редактировать роль: ${effectiveRole?.name}`
-              : isCopy
-                ? `Копирование роли: ${copyFromRole?.name}`
-                : "Создание новой роли"}
-          </DialogTitle>
+          <DialogTitle>{titleEdit || titleCreate}</DialogTitle>
         </DialogHeader>
 
         <form
@@ -710,7 +702,6 @@ export function EditRoleModal({
                   permissions={permissions}
                   onPermissionsChange={setPermissions}
                   tenantId={effectiveTenantId}
-                  // ✅ roleName из формы (гайд п.19)
                   roleName={watchedName || effectiveRole?.name || ""}
                 />
               </TabsContent>
@@ -724,9 +715,7 @@ export function EditRoleModal({
                   <UsersTab
                     users={usersDraft}
                     onUsersChange={setUsersDraft}
-                    allUsers={
-                      allUsers as unknown as import("@/api/generated/coolERP.schemas").UserResponseSchema[]
-                    }
+                    allUsers={allUsers}
                     initialUserIds={initialUserIds}
                   />
                 )}

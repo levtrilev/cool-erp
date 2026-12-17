@@ -5,8 +5,8 @@ src/modules/sales/orders/
 ├── SalesOrderMainTab.tsx        (Вкладка «Заказ»: основные поля + спецификация)
 ├── SalesOrderDeliveryTab.tsx    (Вкладка «Доставка»)
 ├── schemas.ts                   (Zod-схемы, типы и дефолтные значения)
-├── orders.constants.ts          (Константы: COLUMNS, ORDERS_SORT_COLUMNS, SORT_FIELD_BY_COLUMN)
-├── orders.utils.ts              (Утилиты: toStoredOrders, fromStoredOrders, locateRecord, типы)
+├── orders.constants.ts          (Константы: COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── orders.utils.ts              (Утилиты: toStoredOrders, fromStoredOrders, getOrderGroupDate, типы)
 │
 └── components/                  (Папка с UI-компонентами)
     ├── OrdersTable.tsx          (Таблица списка заказов — десктоп)

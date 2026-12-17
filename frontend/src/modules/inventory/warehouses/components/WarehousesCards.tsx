@@ -1,5 +1,5 @@
 // frontend/src/modules/inventory/warehouses/components/WarehousesCards.tsx
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Lock, Trash2, Copy, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,21 +9,37 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { InvWarehouseResponseSchema } from "@/api/generated/coolERP.schemas";
+import {
+    getWarehouseGroupDate,
+    type WarehouseResponseWithNames,
+} from "../warehouses.utils";
+import { withTooltip } from "@/lib/reusable/withTooltip";
+
+const VISIBLE_FIELDS_COUNT = 3;
+
+const EMPTY_WAREHOUSES: InvWarehouseResponseSchema[] = [];
+
+const DATE_FORMATTER = new Intl.DateTimeFormat("ru-RU");
+const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+});
 
 interface WarehousesCardsProps {
     items: InvWarehouseResponseSchema[];
-    isLoading: boolean;
     isFetching?: boolean;
     highlightedId: string | null;
     onEdit: (item: InvWarehouseResponseSchema) => void;
-    onCopy?: (item: InvWarehouseResponseSchema) => void;
+    onCopy: (item: InvWarehouseResponseSchema) => void;
     onDelete: (id: string) => void;
-    sortColumnId?: string | null;
+    sortColumnId: string | null;
 }
 
 export function WarehousesCards({
-    items,
-    isLoading,
+    items = EMPTY_WAREHOUSES,
     isFetching,
     highlightedId,
     onEdit,
@@ -37,59 +53,46 @@ export function WarehousesCards({
         setExpandedCards((prev) => ({ ...prev, [id]: !prev[id] }));
     };
 
-    const getGroupDate = (item: InvWarehouseResponseSchema) => {
-        if (sortColumnId === "updated_at") {
-            return item.updated_at
-                ? new Date(item.updated_at).toLocaleDateString("ru-RU", {
-                    day: "numeric", month: "long", year: "numeric",
-                })
-                : "Без даты";
-        }
-        return null;
-    };
-
-    // Вспомогательная функция для обертки в тултип
-    const withTooltip = (content: React.ReactNode, tooltipText: string | null | undefined) => {
-        if (!tooltipText || tooltipText === "—") return content;
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    {content}
-                </TooltipTrigger>
-                <TooltipContent className="w-max max-w-[280px]">
-                    <p className="break-words">{tooltipText}</p>
-                </TooltipContent>
-            </Tooltip>
-        );
-    };
+    const groupKeys = useMemo(
+        () => items.map((item) => getWarehouseGroupDate(item, sortColumnId)),
+        [items, sortColumnId],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <div
-                className={`w-full overflow-y-auto max-h-[calc(100dvh-420px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching && !isLoading ? "opacity-60 transition-opacity" : ""}`}
+                className={`w-full h-full overflow-y-auto max-h-[calc(100dvh-340px)] min-h-[300px] rounded-md space-y-3 pb-4 ${isFetching ? "opacity-60 transition-opacity" : ""
+                    }`}
             >
-                {items.map((item, index, array) => {
-                    const currentGroupDate = getGroupDate(item);
-                    const prevGroupDate = index > 0 ? getGroupDate(array[index - 1]) : null;
-                    const showDateHeader = currentGroupDate !== null && currentGroupDate !== prevGroupDate;
+                {items.map((item, index) => {
+                    const withNames = item as WarehouseResponseWithNames;
+                    const currentGroupDate = groupKeys[index];
+                    const prevGroupDate = index > 0 ? groupKeys[index - 1] : null;
+                    const showDateHeader =
+                        currentGroupDate !== null && currentGroupDate !== prevGroupDate;
 
                     const allFields = [
-                        { label: "Раздел", value: item.section_name || "—" },
-                        { label: "Автор", value: item.author_name || "—" },
+                        { label: "Раздел", value: withNames.section_name || "—" },
+                        { label: "Автор", value: withNames.author_name || "—" },
                         {
-                            label: "Обновлено", value: new Date(item.updated_at).toLocaleString("ru-RU", {
-                                day: '2-digit', month: '2-digit', year: 'numeric',
-                                hour: '2-digit', minute: '2-digit'
-                            })
+                            label: "Обновлено",
+                            value: item.updated_at
+                                ? DATE_TIME_FORMATTER.format(new Date(item.updated_at))
+                                : "—",
                         },
                         {
-                            label: "Дата док.", value: item.doc_date ? new Date(item.doc_date).toLocaleDateString("ru-RU") : "—"
+                            label: "Дата док.",
+                            value: item.doc_date
+                                ? DATE_FORMATTER.format(new Date(item.doc_date))
+                                : "—",
                         },
                     ];
 
                     const isExpanded = expandedCards[item.id];
-                    const visibleFields = isExpanded ? allFields : allFields.slice(0, 3);
-                    const hiddenCount = allFields.length - 3;
+                    const visibleFields = isExpanded
+                        ? allFields
+                        : allFields.slice(0, VISIBLE_FIELDS_COUNT);
+                    const hiddenCount = allFields.length - VISIBLE_FIELDS_COUNT;
 
                     return (
                         <React.Fragment key={item.id}>
@@ -98,28 +101,37 @@ export function WarehousesCards({
                                     {currentGroupDate}
                                 </div>
                             )}
-                            <div className={`bg-card text-card-foreground border rounded-lg p-3 shadow-sm flex flex-col gap-2 ${highlightedId === item.id ? "ring-2 ring-primary bg-primary/5" : ""}`}>
+                            <div
+                                className={`bg-card text-card-foreground border rounded-lg p-3 shadow-sm flex flex-col gap-2 ${highlightedId === item.id
+                                    ? "ring-2 ring-primary bg-primary/5"
+                                    : ""
+                                    }`}
+                            >
                                 <div className="flex justify-between items-start gap-2 border-b pb-2">
                                     {withTooltip(
-                                        <button onClick={() => onEdit(item)} className="text-left font-medium text-sm hover:underline truncate flex items-center gap-1 w-full min-w-0">
-                                            {item.is_editing_locked && <Lock className="h-3 w-3 text-amber-500 shrink-0" />}
+                                        <button
+                                            onClick={() => onEdit(item)}
+                                            className="text-left font-medium text-sm hover:underline truncate flex items-center gap-1 w-full min-w-0"
+                                        >
+                                            {item.is_editing_locked && (
+                                                <Lock className="h-3 w-3 text-amber-500 shrink-0" />
+                                            )}
                                             <span className="truncate">{item.name}</span>
                                         </button>,
-                                        item.name
+                                        item.name,
                                     )}
                                     <span className="text-xs text-muted-foreground whitespace-nowrap">
                                         {item.doc_number || "—"}
                                     </span>
                                 </div>
 
-                                {/* ✅ Данные: с truncate и тултипом */}
                                 <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                                     {visibleFields.map((field, idx) => (
                                         <span key={idx} className="flex gap-1 min-w-0">
                                             <span className="shrink-0">{field.label}:</span>
                                             {withTooltip(
                                                 <span className="truncate">{field.value}</span>,
-                                                field.value !== "—" ? field.value : undefined
+                                                field.value !== "—" ? field.value : undefined,
                                             )}
                                         </span>
                                     ))}
@@ -133,29 +145,42 @@ export function WarehousesCards({
                                         onClick={() => toggleCard(item.id)}
                                     >
                                         {isExpanded ? (
-                                            <>Свернуть <ChevronUp className="h-3 w-3 ml-1" /></>
+                                            <>
+                                                Свернуть <ChevronUp className="h-3 w-3 ml-1" />
+                                            </>
                                         ) : (
-                                            <>Показать все ({hiddenCount}) <ChevronDown className="h-3 w-3 ml-1" /></>
+                                            <>
+                                                Показать все ({hiddenCount}){" "}
+                                                <ChevronDown className="h-3 w-3 ml-1" />
+                                            </>
                                         )}
                                     </Button>
                                 )}
 
                                 <div className="flex justify-end mt-2 border-t pt-2 gap-1">
-                                    {onCopy && (
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onCopy(item)}>
-                                                    <Copy className="h-3.5 w-3.5" />
-                                                </Button>
-                                            </TooltipTrigger>
-                                            <TooltipContent>
-                                                <p>Копировать</p>
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    )}
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => onDelete(item.id)}>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7"
+                                                onClick={() => onCopy(item)}
+                                            >
+                                                <Copy className="h-3.5 w-3.5" />
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent>
+                                            <p>Копировать</p>
+                                        </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7 text-destructive hover:text-destructive"
+                                                onClick={() => onDelete(item.id)}
+                                            >
                                                 <Trash2 className="h-3.5 w-3.5" />
                                             </Button>
                                         </TooltipTrigger>

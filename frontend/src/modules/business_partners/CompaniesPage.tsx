@@ -1,13 +1,18 @@
 // frontend/src/modules/business_partners/companies/CompaniesPage.tsx
-
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { startOfDay, endOfDay } from "date-fns";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/Pagination";
@@ -16,9 +21,8 @@ import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentListSkeleton";
 import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
-import { useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
 
-// ✅ Orval-хуки
 import {
   useListCompaniesBusinessPartnersCompaniesGet,
   useDeleteCompanyBusinessPartnersCompaniesCompanyIdDelete,
@@ -27,15 +31,21 @@ import {
 } from "@/api/generated/business-partners-companies/business-partners-companies";
 import type { BpCompanyResponseSchema } from "@/api/generated/coolERP.schemas";
 import { SortOrder } from "@/api/generated/coolERP.schemas";
-import { type ColumnState, type ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
+import {
+  type ColumnState,
+  type ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 
-// ✅ Наши компоненты
 import { EditCompanyModal } from "./EditCompanyModal";
 import { CompaniesTable } from "./components/CompaniesTable";
 import { CompaniesCards } from "./components/CompaniesCards";
 import { CompaniesHeader } from "./CompaniesHeader";
-import { COLUMNS } from "./companies.constants";
+import {
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+} from "./companies.constants";
 import {
   type CompaniesTableViewState,
   type CompaniesQueryFilters,
@@ -61,7 +71,7 @@ export function CompaniesPage() {
     fromStored: fromStoredCompanies,
   });
 
-  const columnStates: ColumnStates = viewState.columnStates;
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
   const pageSize = viewState.pageSize;
@@ -70,10 +80,14 @@ export function CompaniesPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [deleteCompanyId, setDeleteCompanyId] = useState<string | null>(null);
-  const [highlightedCompanyId, setHighlightedCompanyId] = useState<string | null>(null);
-  const [copyingCompany, setCopyingCompany] = useState<BpCompanyResponseSchema | null>(null);
+  const [highlightedId, setHighlightedCompanyId] = useState<string | null>(
+    null,
+  );
+  const [copyingCompany, setCopyingCompany] =
+    useState<BpCompanyResponseSchema | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
   const { widths, handleMouseDown, resetWidths } = useResizableColumns(
     COLUMNS,
     "companies-table-widths",
@@ -84,7 +98,6 @@ export function CompaniesPage() {
     [setViewState],
   );
 
-  // ✅ Универсальный хук для фильтров и поиска
   const {
     searchInput,
     setSearchInput,
@@ -97,41 +110,50 @@ export function CompaniesPage() {
     defaultColumnStates: COMPANIES_TABLE_DEFAULT_STATE.columnStates,
     search,
     onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
-    onColumnStatesChange: (states) => setViewState((prev) => ({ ...prev, columnStates: states })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
     onPageReset: () => setPage(1),
-    // ✅ Сбрасываем ВСЁ состояние (включая pageSize) при клике на «Сбросить фильтры»
     onResetAll: () => setViewState(COMPANIES_TABLE_DEFAULT_STATE),
     storageKey: "companies",
   });
 
+  // ✅ Без any — типизированный сеттер (гайд п.3)
   const setColumnStates = useCallback(
-    (action: any) => {
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
       setViewState((prev) => ({
         ...prev,
-        columnStates: typeof action === "function" ? action(prev.columnStates) : action,
+        columnStates:
+          typeof action === "function" ? action(prev.columnStates) : action,
       }));
     },
     [setViewState],
   );
 
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
   const sortColumnId = useMemo(
-    () => Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ?? null,
+    () =>
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
     [columnStates],
   );
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
   const handleColumnChange = useCallback(
-    (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev: ColumnStates) => {
-        const next: ColumnStates = {
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
           ...prev,
           [columnId]: { ...prev[columnId], ...patch },
         };
         if (patch.sort !== undefined && patch.sort !== null) {
-          for (const key of Object.keys(next)) {
-            if (key !== columnId) {
-              next[key] = { ...next[key], sort: null };
-            }
+          for (const key of Object.keys(next) as ColumnId[]) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
           }
         }
         return next;
@@ -141,21 +163,25 @@ export function CompaniesPage() {
     [setColumnStates, setPage],
   );
 
-  // ✅ Фильтры только из шапки (колоночных фильтров нет — только сортировка)
   const queryFilters: CompaniesQueryFilters = useMemo(
     () => ({
       search: search || undefined,
-      sort_by: (sortColumnId as CompaniesQueryFilters["sort_by"]) || undefined,
-      sort_order:
-        sortDirection === "desc"
+      // ✅ Точечный каст, без as any (гайд п.10)
+      sort_by: sortColumnId
+        ? (SORT_FIELD_BY_COLUMN[
+          sortColumnId
+        ] as CompaniesQueryFilters["sort_by"])
+        : undefined,
+      sort_order: sortColumnId
+        ? sortDirection === "desc"
           ? SortOrder.desc
-          : sortDirection === "asc"
-            ? SortOrder.asc
-            : undefined,
+          : SortOrder.asc
+        : undefined,
       filter_section_id: headerFilters.sectionId,
       filter_region_id: headerFilters.regionId,
       filter_is_customer: headerFilters.status === "customer" ? true : undefined,
       filter_is_supplier: headerFilters.status === "supplier" ? true : undefined,
+      // ✅ Отправляем ISO-строки (UTC)
       filter_updated_from: headerFilters.dateRange?.from
         ? startOfDay(headerFilters.dateRange.from).toISOString()
         : undefined,
@@ -166,25 +192,19 @@ export function CompaniesPage() {
     [search, sortColumnId, sortDirection, headerFilters],
   );
 
-  const { data, isLoading, isFetching, refetch } = useListCompaniesBusinessPartnersCompaniesGet(
-    {
-      skip: (page - 1) * pageSize,
-      limit: pageSize,
-      ...queryFilters,
-    },
-    {
-      query: {
-        enabled: isRestored,
-        placeholderData: keepPreviousData,
-      },
-    },
-  );
+  const { data, isLoading, isFetching, refetch } =
+    useListCompaniesBusinessPartnersCompaniesGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
 
-  const deleteMutation = useDeleteCompanyBusinessPartnersCompaniesCompanyIdDelete();
-  const acquireLockMutation = useAcquireCompanyLockBusinessPartnersCompaniesCompanyIdLockPost();
-  const releaseLockMutation = useReleaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete();
+  const deleteMutation =
+    useDeleteCompanyBusinessPartnersCompaniesCompanyIdDelete();
+  const acquireLockMutation =
+    useAcquireCompanyLockBusinessPartnersCompaniesCompanyIdLockPost();
+  const releaseLockMutation =
+    useReleaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete();
 
-  // ✅ Универсальный хук для модалки и блокировок
   const {
     isModalOpen,
     editingItem: editingCompany,
@@ -195,11 +215,12 @@ export function CompaniesPage() {
     handleModalClose,
   } = useDocumentModal<BpCompanyResponseSchema>({
     entityName: "Компания",
-    acquireLockFn: (args) => acquireLockMutation.mutateAsync({ companyId: args.id }),
-    releaseLockFn: (args) => releaseLockMutation.mutateAsync({ companyId: args.id }),
+    acquireLockFn: (args) =>
+      acquireLockMutation.mutateAsync({ companyId: args.id }),
+    releaseLockFn: (args) =>
+      releaseLockMutation.mutateAsync({ companyId: args.id }),
   });
 
-  // ✅ Снятие блокировки при закрытии вкладки
   useReleaseLockOnUnload({
     isOpen: isModalOpen,
     docId: editingCompany?.id,
@@ -217,21 +238,27 @@ export function CompaniesPage() {
   }, [isRestored, data, page, totalPages, setPage]);
 
   useEffect(() => {
-    if (highlightedCompanyId) {
+    if (highlightedId) {
       const timer = setTimeout(() => setHighlightedCompanyId(null), 3000);
       return () => clearTimeout(timer);
     }
-  }, [highlightedCompanyId]);
+  }, [highlightedId]);
 
-  const handleCompanySaved = useCallback(
-    async (newId: string, newName: string) => {
-      await queryClient.invalidateQueries({ queryKey: ["business-partners-companies"] });
+  // ✅ handleSaved(id, name?) — единое имя, полные тексты (гайд п.14)
+  const handleSaved = useCallback(
+    async (newId: string, newName?: string) => {
+      await queryClient.invalidateQueries({
+        queryKey: ["business-partners-companies"],
+      });
       const refreshed = await refetch();
       const currentItems = refreshed.data?.data?.items ?? [];
 
       if (currentItems.some((item) => item.id === newId)) {
         setHighlightedCompanyId(newId);
-        toast({ title: "Сохранено", description: `Компания "${newName}" обновлена` });
+        toast({
+          title: "Сохранено",
+          description: newName ? `Компания «${newName}» сохранена` : undefined,
+        });
         return;
       }
 
@@ -242,22 +269,21 @@ export function CompaniesPage() {
             title: "Сохранено",
             description:
               totalActiveFilters > 0 || search
-                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска."
-                : "Запись не найдена в списке. Обновите страницу.",
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
           });
           return;
         }
 
-        const targetPage: number = location.page;
         toast({
           title: "Сохранено",
-          description: `Запись «${newName}» теперь на странице ${targetPage} (позиция ${location.position}).`,
+          description: `Запись «${newName ?? "—"}» теперь на странице ${location.page} (позиция ${location.position})`,
           action: (
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
-                setPage(targetPage);
+                setPage(location.page);
                 setHighlightedCompanyId(newId);
               }}
             >
@@ -270,41 +296,85 @@ export function CompaniesPage() {
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
-          description: err?.response?.data?.detail || "Не удалось определить страницу записи",
+          description:
+            err?.response?.data?.detail ||
+            "Не удалось определить страницу записи",
         });
       }
     },
-    [queryClient, refetch, queryFilters, pageSize, setPage, toast, totalActiveFilters, search],
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
   );
 
-  const handleDelete = async (): Promise<void> => {
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
     if (!deleteCompanyId) return;
     try {
       await deleteMutation.mutateAsync({ companyId: deleteCompanyId });
+      await queryClient.invalidateQueries({
+        queryKey: ["business-partners-companies"],
+      });
       await refetch();
-      setDeleteCompanyId(null);
       toast({ title: "Компания удалена" });
     } catch (error: unknown) {
-      const err = error as { response?: { status?: number; data?: { detail?: string } } };
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
       toast({
         variant: "destructive",
         title: "Ошибка удаления",
-        description: err?.response?.status === 423
-          ? "Компания заблокирована другим пользователем и не может быть удалена"
-          : err?.response?.data?.detail || "Не удалось удалить компанию",
+        description:
+          err?.response?.status === 423
+            ? "Компания заблокирована другим пользователем и не может быть удалена"
+            : err?.response?.data?.detail || "Не удалось удалить компанию",
       });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteCompanyId(null);
     }
-  };
+  }, [deleteCompanyId, deleteMutation, queryClient, refetch, toast]);
 
-  const openCopy = (item: BpCompanyResponseSchema) => {
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: BpCompanyResponseSchema) => {
     setCopyingCompany(item);
     setIsCopyOpen(true);
-  };
+  }, []);
 
-  const handleCopyModalOpenChange = (open: boolean) => {
+  const handleCopyModalOpenChange = useCallback((open: boolean) => {
     setIsCopyOpen(open);
     if (!open) setCopyingCompany(null);
-  };
+  }, []);
+
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в CompaniesTable.emptyState
+  //    и в мобильной ветке (CompaniesCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Контрагентов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся контрагенты, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex flex-col h-full gap-4 overflow-hidden">
@@ -319,7 +389,6 @@ export function CompaniesPage() {
           activeFiltersCount={totalActiveFilters}
           onResetFilters={resetAllFilters}
           onResetWidths={resetWidths}
-
           sectionIdFilter={headerFilters.sectionId}
           onSectionIdFilterChange={(v) => setFilter("sectionId", v)}
           regionIdFilter={headerFilters.regionId}
@@ -328,63 +397,46 @@ export function CompaniesPage() {
           onStatusFilterChange={(v) => setFilter("status", v)}
           dateRange={headerFilters.dateRange}
           onDateRangeChange={(r) => setFilter("dateRange", r)}
-
           isMobile={isMobile}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
         />
       </div>
 
-      <div className="flex-1 min-h-0">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {!isRestored || isLoading ? (
           <DocumentListSkeleton rows={5} />
-        ) : companies.length ? (
-          <>
-            <div className="hidden lg:block w-full h-full">
-              <CompaniesTable
-                items={companies}
-                isFetching={isFetching}
-                isLoading={isLoading}
-                widths={widths}
-                handleMouseDown={handleMouseDown}
-                columnStates={columnStates}
-                handleColumnChange={handleColumnChange}
-                highlightedId={highlightedCompanyId}
-                onEdit={openEdit}
-                onCopy={openCopy}
-                onDelete={setDeleteCompanyId}
-                sortColumnId={sortColumnId}
-              />
+        ) : isMobile ? (
+          companies.length ? (
+            <CompaniesCards
+              items={companies}
+              isFetching={isFetching}
+              highlightedId={highlightedId}
+              onEdit={openEdit}
+              onCopy={openCopy}
+              onDelete={setDeleteCompanyId}
+              sortColumnId={sortColumnId}
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              {emptyState}
             </div>
-
-            <div className="block lg:hidden flex-1 min-h-0 overflow-y-auto">
-              <CompaniesCards
-                items={companies}
-                onEdit={openEdit}
-                onCopy={openCopy}
-                onDelete={setDeleteCompanyId}
-                highlightedId={highlightedCompanyId}
-                isFetching={isFetching}
-                isLoading={isLoading}
-                sortColumnId={sortColumnId}
-              />
-            </div>
-          </>
+          )
         ) : (
-          <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4 h-full">
-            <ListFilter className="h-12 w-12 mb-4 opacity-20" />
-            <p className="text-lg font-medium">
-              {totalActiveFilters > 0 || search ? "По вашему запросу ничего не найдено" : "Контрагентов пока нет"}
-            </p>
-            <p className="text-sm mb-4">
-              {totalActiveFilters > 0 || search ? "Попробуйте изменить параметры поиска или фильтры" : "Как только появятся контрагенты, они отобразятся здесь"}
-            </p>
-            {(totalActiveFilters > 0 || search) && (
-              <Button variant="outline" onClick={resetAllFilters}>
-                <X className="h-4 w-4 mr-2" /> Сбросить фильтры
-              </Button>
-            )}
-          </div>
+          <CompaniesTable
+            items={companies}
+            isFetching={isFetching}
+            widths={widths}
+            handleMouseDown={handleMouseDown}
+            columnStates={columnStates}
+            handleColumnChange={handleColumnChange}
+            highlightedId={highlightedId}
+            onEdit={openEdit}
+            onCopy={openCopy}
+            onDelete={setDeleteCompanyId}
+            sortColumnId={sortColumnId}
+            emptyState={emptyState}
+          />
         )}
       </div>
 
@@ -396,9 +448,13 @@ export function CompaniesPage() {
           isFetching={isFetching}
           jumpInput={jumpInput}
           onPageChange={setPage}
-          onPageSizeChange={(val) => {
-            setViewState((prev) => ({ ...prev, pageSize: Number(val), page: 1 }));
-          }}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
           onJumpInputChange={setJumpInput}
         />
       </div>
@@ -407,7 +463,7 @@ export function CompaniesPage() {
         open={isModalOpen}
         onOpenChange={handleModalClose}
         initialData={editingCompany}
-        onSaved={handleCompanySaved}
+        onSaved={handleSaved}
         readOnly={readOnly}
         readOnlyReason={readOnlyReason}
       />
@@ -418,24 +474,32 @@ export function CompaniesPage() {
           open={isCopyOpen}
           onOpenChange={handleCopyModalOpenChange}
           initialData={null}
-          copyFromData={copyingCompany}
-          onSaved={handleCompanySaved}
+          copyFromCompany={copyingCompany}
+          onSaved={handleSaved}
           readOnly={false}
         />
       )}
 
-      <AlertDialog open={!!deleteCompanyId} onOpenChange={(open) => !open && setDeleteCompanyId(null)}>
+      <AlertDialog
+        open={!!deleteCompanyId}
+        onOpenChange={(open) => !open && setDeleteCompanyId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить компанию?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
             <AlertDialogDescription>
-              Компания будет удалена. Связанные документы могут быть затронуты.
-              Это действие нельзя отменить.
+              Компания будет помечена как удалённая (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleteMutation.isPending} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
               {deleteMutation.isPending ? (
                 <Loader2 className="animate-spin mr-2 h-4 w-4" />
               ) : (

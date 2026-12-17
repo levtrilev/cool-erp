@@ -1,150 +1,215 @@
 // frontend/src/core/sections/components/SectionsTable.tsx
+import { useCallback, useMemo } from "react";
 import { Trash2, ShieldCheck, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { SectionResponseSchema } from "@/api/generated/coolERP.schemas";
-import { DocumentTable, type DocumentTableColumn } from "@/lib/reusable/DocumentTable";
-import { SORT_FILTER_COLUMNS } from "../sections.constants";
+import {
+    DocumentTable,
+    type DocumentTableColumn,
+} from "@/lib/reusable/DocumentTable";
+import {
+    DocumentNameCell,
+    NullableTextCell,
+    DateCell,
+} from "@/lib/reusable/cells";
+import {
+    SORT_FILTER_COLUMNS,
+    type ColumnId,
+    type TableColumnId,
+} from "../sections.constants";
 import { SECTION_TYPE_LABELS } from "../schemas";
-import type { ColumnState, ColumnStates } from "@/lib/reusable/ColumnHeaderMenu";
-import type { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import {
+    getSectionGroupDate,
+} from "../sections.utils";
+import type {
+    ColumnState,
+    ColumnStates,
+} from "@/lib/reusable/ColumnHeaderMenu";
 
 interface SectionsTableProps {
     items: SectionResponseSchema[];
     isFetching: boolean;
-    isLoading: boolean;
-    widths: ReturnType<typeof useResizableColumns>["widths"];
-    handleMouseDown: ReturnType<typeof useResizableColumns>["handleMouseDown"];
-    columnStates: ColumnStates;
-    handleColumnChange: (id: string, patch: Partial<ColumnState>) => void;
+    // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentListSkeleton
+    widths: Record<TableColumnId, number>;
+    handleMouseDown: (
+        columnId: TableColumnId,
+        e: React.MouseEvent,
+    ) => void;
+    columnStates: ColumnStates<ColumnId>;
+    handleColumnChange: (
+        id: ColumnId,
+        patch: Partial<ColumnState>,
+    ) => void;
     highlightedId: string | null;
     onEdit: (item: SectionResponseSchema) => void;
     onDelete: (id: string) => void;
     onCopy: (item: SectionResponseSchema) => void;
     canManageSections: boolean;
-    sortColumnId: string | null;
+    sortColumnId: ColumnId | null;
+    /** ✅ Прокидывается в DocumentTable.emptyState (гайд п.5) */
+    emptyState?: React.ReactNode;
 }
 
+/** ✅ Визуальные классы колонок — при производном columns (гайд п.30.7). */
+const COLUMN_CLASSNAMES: Partial<Record<ColumnId, string>> = {
+    name: "overflow-hidden",
+    section_type: "",
+    tenant_name: "overflow-hidden text-muted-foreground",
+    description: "overflow-hidden text-muted-foreground",
+    updated_at: "text-xs text-muted-foreground",
+};
+
 export const SectionsTable = ({
-    items, isFetching, isLoading, widths, handleMouseDown,
-    columnStates, handleColumnChange, highlightedId, onEdit, onDelete, onCopy, canManageSections, sortColumnId,
+    items,
+    isFetching,
+    widths,
+    handleMouseDown,
+    columnStates,
+    handleColumnChange,
+    highlightedId,
+    onEdit,
+    onDelete,
+    onCopy,
+    canManageSections,
+    sortColumnId,
+    emptyState,
 }: SectionsTableProps) => {
-    const formatDate = (iso: string | null | undefined) => {
-        if (!iso) return "—";
-        return new Date(iso).toLocaleString("ru-RU", { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    };
-
-    const columns: DocumentTableColumn<SectionResponseSchema>[] = [
-        {
-            id: "name",
-            className: "overflow-hidden",
-            renderCell: (item) => (
-                <div className="truncate font-medium">
-                    {item.is_protected || !canManageSections ? (
-                        item.name
-                    ) : (
-                        <button type="button" onClick={() => onEdit(item)} className="text-left text-link hover:underline truncate block w-full">
-                            {item.name}
-                        </button>
-                    )}
-                </div>
-            ),
-        },
-        {
-            id: "section_type",
-            renderCell: (item) => {
-                const type = item.section_type;
-                let dotColor = "bg-muted-foreground/30"; // По умолчанию (custom)
-                let label = item.section_type_label || SECTION_TYPE_LABELS[type] || type;
-
-                if (type === "platform") {
-                    dotColor = "bg-purple-500"; // Платформенный — фиолетовый
-                } else if (type === "tenant_default") {
-                    dotColor = "bg-blue-500"; // Общий для организации — синий
-                } else if (type === "custom") {
-                    dotColor = "bg-emerald-500"; // Произвольный — зеленый
+    // ✅ RENDER_BY_ID — useMemo (React Compiler не подключён — гайд п.30.1)
+    const RENDER_BY_ID = useMemo<
+        Record<ColumnId, (item: SectionResponseSchema) => React.ReactNode>
+    >(
+        () => ({
+            name: (item) => {
+                if (item.is_protected || !canManageSections) {
+                    return <span className="truncate font-medium">{item.name}</span>;
                 }
-
+                return (
+                    <DocumentNameCell
+                        value={item.name}
+                        onEdit={() => onEdit(item)}
+                    />
+                );
+            },
+            section_type: (item) => {
+                const type = item.section_type;
+                let dotColor = "bg-muted-foreground/30";
+                const label =
+                    item.section_type_label || SECTION_TYPE_LABELS[type] || type;
+                if (type === "platform") dotColor = "bg-purple-500";
+                else if (type === "tenant_default") dotColor = "bg-blue-500";
+                else if (type === "custom") dotColor = "bg-emerald-500";
                 return (
                     <div className="flex items-center gap-2">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`} />
-                        <span className="text-sm text-muted-foreground truncate">{label}</span>
+                        <span className="text-sm text-muted-foreground truncate">
+                            {label}
+                        </span>
                     </div>
                 );
             },
-        },
-        {
-            id: "tenant_name",
-            className: "overflow-hidden text-muted-foreground",
-            renderCell: (item) => <div className="truncate">{(item as any).tenant_name ?? "—"}</div>,
-        },
-        {
-            id: "description",
-            className: "overflow-hidden text-muted-foreground",
-            renderCell: (item) => <div className="truncate">{item.description ?? "—"}</div>,
-        },
-        { id: "updated_at", className: "text-xs text-muted-foreground", renderCell: (item) => formatDate(item.updated_at) },
-    ];
+            tenant_name: (item) => (
+                <NullableTextCell value={(item as { tenant_name?: string }).tenant_name} />
+            ),
+            description: (item) => <NullableTextCell value={item.description} />,
+            updated_at: (item) => <DateCell iso={item.updated_at} withTime />,
+        }),
+        [onEdit, canManageSections],
+    );
 
-    const getGroupDate = (item: SectionResponseSchema) => {
-        if (sortColumnId === "updated_at") {
-            return item.updated_at ? new Date(item.updated_at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "Без даты";
-        }
-        return null;
-    };
+    // ✅ columns — производный, useMemo (гайд п.30.1, п.30.7)
+    const columns = useMemo<
+        DocumentTableColumn<SectionResponseSchema, ColumnId>[]
+    >(
+        () =>
+            SORT_FILTER_COLUMNS.map((def) => ({
+                ...def,
+                className: COLUMN_CLASSNAMES[def.id],
+                renderCell: RENDER_BY_ID[def.id],
+            })),
+        [RENDER_BY_ID],
+    );
+
+    // ✅ actions — useCallback (гайд п.30.1)
+    const actions = useCallback(
+        (item: SectionResponseSchema) => (
+            <>
+                {item.is_protected ? (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <div className="flex items-center gap-1 text-muted-foreground">
+                                <ShieldCheck className="h-4 w-4 text-blue-500" />
+                            </div>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            Защищённый раздел: редактирование запрещено
+                        </TooltipContent>
+                    </Tooltip>
+                ) : canManageSections ? (
+                    <>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    onClick={() => onCopy(item)}
+                                >
+                                    <Copy className="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Копировать</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-destructive"
+                                    onClick={() => onDelete(item.id)}
+                                >
+                                    <Trash2 className="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Удалить</TooltipContent>
+                        </Tooltip>
+                    </>
+                ) : (
+                    <span className="text-xs text-muted-foreground">—</span>
+                )}
+            </>
+        ),
+        [onCopy, onDelete, canManageSections],
+    );
+
+    // ✅ getGroupDate — useCallback, гейтинг внутри getSectionGroupDate (п.16)
+    const getGroupDate = useCallback(
+        (item: SectionResponseSchema) =>
+            getSectionGroupDate(item, sortColumnId),
+        [sortColumnId],
+    );
 
     return (
         <TooltipProvider delayDuration={300}>
             <DocumentTable
                 items={items}
                 columns={columns}
-                columnDefs={SORT_FILTER_COLUMNS}
                 widths={widths}
                 handleMouseDown={handleMouseDown}
                 columnStates={columnStates}
                 handleColumnChange={handleColumnChange}
                 highlightedId={highlightedId}
                 isFetching={isFetching}
-                isLoading={isLoading}
+                // ✅ isLoading не передаётся (гайд п.30.5): Page показывает DocumentListSkeleton
                 getGroupDate={getGroupDate}
+                actions={actions}
                 minWidthClass="min-w-[1000px]"
-                actions={(item) => (
-                    <>
-                        {item.is_protected ? (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <div className="flex items-center gap-1 text-muted-foreground">
-                                        <ShieldCheck className="h-4 w-4 text-blue-500" />
-                                    </div>
-                                </TooltipTrigger>
-                                <TooltipContent>Защищённый раздел: редактирование запрещено</TooltipContent>
-                            </Tooltip>
-                        ) : canManageSections ? (
-                            <>
-                                {/* ✅ Кнопка копирования */}
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onCopy(item)}>
-                                            <Copy className="h-4 w-4" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Копировать</TooltipContent>
-                                </Tooltip>
-                                {/* ✅ Кнопка удаления */}
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => onDelete(item.id)}>
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Удалить</TooltipContent>
-                                </Tooltip>
-                            </>
-                        ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                    </>
-                )}
+                emptyState={emptyState}
             />
         </TooltipProvider>
     );
