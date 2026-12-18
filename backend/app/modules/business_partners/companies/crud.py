@@ -5,9 +5,8 @@ from typing import TYPE_CHECKING, Any # pyright: ignore[reportUnusedImport]
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
-from typing import cast as typing_cast
 
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.modules.business_partners.companies.exceptions import (
@@ -21,11 +20,24 @@ from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
     BpCompanyUpdateSchema,
 )
-from app.core.access.schemas import AccessResult, UserProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 
 # ✅ Избегаем циклического импорта — UserModel нужен только для типизации
 # if TYPE_CHECKING:
 #     from app.core.users.models import UserModel
+
+
+def _access_view(company: BpCompanyModel) -> DocumentAccessView:
+    """Явный маппинг компании в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=company.id,
+        tenant_id=company.tenant_id,
+        section_id=company.section_id,
+        author_id=company.author_id,
+        or_tags=company.or_tags,
+        and_tags=company.and_tags,
+        doctype=company.__tablename__,
+    )
 
 
 class CRUDCompany(
@@ -49,12 +61,7 @@ class CRUDCompany(
         'запись не существует для пользователя').
         """
         access_service = AccessService(db)
-        # ✅ Правило №45: typing_cast в точке вызова resolve_access.
-        # Статический анализатор не сопоставляет дескрипторы Mapped[...]
-        # модели с аннотациями значений протокола. В рантайме совместимость
-        # гарантирована миксинами DocumentAccessMixin + DocumentLifecycleMixin.
-        company_doc: DocumentProtocol = typing_cast("DocumentProtocol", company)
-        access = await access_service.resolve_access(user, company_doc)
+        access = await access_service.resolve_access(user, _access_view(company))
         if not access.visible:
             raise CompanyNotFoundError("Компания не найдена")
 
@@ -145,8 +152,7 @@ class CRUDCompany(
 
         # ✅ Проверка доступа через AccessService (все 5 слоёв)
         access_service = AccessService(db)
-        company_doc: DocumentProtocol = typing_cast("DocumentProtocol", company)
-        access = await access_service.resolve_access(user, company_doc)
+        access = await access_service.resolve_access(user, _access_view(company))
         if not access.visible:
             # ТЗ §2.6: запись не существует для пользователя
             return None
@@ -183,8 +189,9 @@ class CRUDCompany(
 
         # 2. ✅ КРИТИЧНО: Проверяем уровень доступа для блокировки (требуется >= 2)
         access_service = AccessService(db)
-        company_doc: DocumentProtocol = typing_cast("DocumentProtocol", company)
-        access: AccessResult = await access_service.resolve_access(user, company_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(company)
+        )
 
         if access.level < 2:
             # raise PermissionError("Недостаточно прав для редактирования Компании")
@@ -309,8 +316,7 @@ class CRUDCompany(
         # уровень — запрашиваем повторно (кэш AccessService не кэширует
         # между вызовами, но запросы дешёвые и идут в одной транзакции).
         access_service = AccessService(db)
-        company_doc: DocumentProtocol = typing_cast("DocumentProtocol", company)
-        access = await access_service.resolve_access(user, company_doc)
+        access = await access_service.resolve_access(user, _access_view(company))
         # level >= 2 означает «автор своей записи» или выше.
         # ТЗ §5.1: автор (2) может изменять только свои, редактор (3) — любые.
         if access.level < 2:
@@ -392,8 +398,7 @@ class CRUDCompany(
         # ТЗ §5.2.4: can_delete = (флаг из роли) OR (level >= 2).
         # AccessService уже вычислил can_delete в resolve_access.
         access_service = AccessService(db)
-        company_doc: DocumentProtocol = typing_cast("DocumentProtocol", company)
-        access = await access_service.resolve_access(user, company_doc)
+        access = await access_service.resolve_access(user, _access_view(company))
         if not access.can_delete:
             raise CompanyNotFoundError("Компания не найдена")
 

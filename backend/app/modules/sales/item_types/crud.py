@@ -13,8 +13,8 @@ from typing import Any, cast as typing_cast
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access.schemas import AccessResult, UserProtocol
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
+from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.schemas import SortOrder
@@ -32,6 +32,19 @@ from app.modules.sales.item_types.schemas import (
     SalesItemTypeSortField,
     SalesItemTypeUpdateSchema,
 )
+
+
+def _access_view(row: SalesItemTypeModel) -> DocumentAccessView:
+    """Явный маппинг типа номенклатуры в контракт resolve_access (без cast)."""
+    return DocumentAccessView(
+        id=row.id,
+        tenant_id=row.tenant_id,
+        section_id=row.section_id,
+        author_id=row.author_id,
+        or_tags=row.or_tags,
+        and_tags=row.and_tags,
+        doctype=row.__tablename__,
+    )
 
 
 class CRUDSalesItemType(
@@ -174,11 +187,9 @@ class CRUDSalesItemType(
         if row is None:
             return None
         access_service = AccessService(db)
-        # ✅ typing_cast: анализатор не сопоставляет дескрипторы Mapped[...]
-        # модели с аннотациями значений протокола; в рантайме совместимость
-        # гарантирована миксинами (Правило №47).
-        row_doc: DocumentProtocol = typing_cast("DocumentProtocol", row)
-        access: AccessResult = await access_service.resolve_access(user, row_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(row)
+        )
         if not access.visible:
             return None
         return row
@@ -236,8 +247,9 @@ class CRUDSalesItemType(
             has_variants=obj_in.has_variants,
         )
         access_service = AccessService(db)
-        row_doc: DocumentProtocol = typing_cast("DocumentProtocol", row)
-        access: AccessResult = await access_service.resolve_access(user, row_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(row)
+        )
         if access.level < 2:
             raise SalesItemTypePermissionError(
                 "Нет права на создание типа номенклатуры"
@@ -271,8 +283,9 @@ class CRUDSalesItemType(
         if row is None:
             raise SalesItemTypeNotFoundError("Тип номенклатуры не найден")
         access_service = AccessService(db)
-        row_doc: DocumentProtocol = typing_cast("DocumentProtocol", row)
-        access: AccessResult = await access_service.resolve_access(user, row_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(row)
+        )
         if access.level < 2:
             raise SalesItemTypePermissionError(
                 "Недостаточно прав для редактирования типа номенклатуры"
@@ -371,8 +384,9 @@ class CRUDSalesItemType(
         if row is None:
             raise SalesItemTypeNotFoundError("Тип номенклатуры не найден")
         access_service = AccessService(db)
-        row_doc: DocumentProtocol = typing_cast("DocumentProtocol", row)
-        access: AccessResult = await access_service.resolve_access(user, row_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(row)
+        )
         if access.level < 2:
             raise SalesItemTypeNotFoundError("Тип номенклатуры не найден")
         if (
@@ -451,8 +465,9 @@ class CRUDSalesItemType(
         if row is None:
             raise SalesItemTypeNotFoundError("Тип номенклатуры не найден")
         access_service = AccessService(db)
-        row_doc: DocumentProtocol = typing_cast("DocumentProtocol", row)
-        access: AccessResult = await access_service.resolve_access(user, row_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(row)
+        )
         if not access.can_delete:
             raise SalesItemTypeNotFoundError("Тип номенклатуры не найден")
         if (

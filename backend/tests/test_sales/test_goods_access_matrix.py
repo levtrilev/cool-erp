@@ -1,16 +1,18 @@
 """Characterization-тесты матрицы решений AccessService (ТЗ §8.2/§8.3) для goods.
 
-Фиксируют ПОВЕДЕНИЕ текущего кода до рефакторинга (DocumentAccessView).
-Матрица строится по ТЗ, а не по коду: каждый кейс — строка таблицы решений.
+Фиксируют ПОВЕДЕНИЕ кода до и после рефакторинга контракта входа:
+матрица строится по ТЗ, а не по коду — каждый кейс строка таблицы решений.
 """
-
-from typing import cast
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access.schemas import AccessResult, AccessSource
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.schemas import (
+    AccessResult,
+    AccessSource,
+    DocumentAccessView,
+)
+from app.core.access.service import AccessService
 from app.core.users.models import UserModel
 from app.modules.sales.goods.crud import crud_goods
 from app.modules.sales.goods.models import SalesGoodsModel
@@ -21,8 +23,17 @@ from tests.test_sales.conftest import create_goods
 async def resolve(
     db: AsyncSession, user: UserModel, doc: SalesGoodsModel
 ) -> AccessResult:
+    view = DocumentAccessView(
+        id=doc.id,
+        tenant_id=doc.tenant_id,
+        section_id=doc.section_id,
+        author_id=doc.author_id,
+        or_tags=doc.or_tags,
+        and_tags=doc.and_tags,
+        doctype=doc.__tablename__,
+    )
     service = AccessService(db)
-    return await service.resolve_access(user, cast(DocumentProtocol, doc))
+    return await service.resolve_access(user, view)
 
 
 # ======================================================================

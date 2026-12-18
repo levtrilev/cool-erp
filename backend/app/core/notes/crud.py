@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any  # pyright: ignore[reportUnusedImport]
 from sqlalchemy import func, or_, select, update, Select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
-from typing import TypeVar, cast as typing_cast
+from typing import TypeVar
 
 # from typing import TypeVar
 # from sqlalchemy import Select
@@ -14,8 +14,8 @@ from sqlalchemy.orm.attributes import InstrumentedAttribute
 
 from app.core.schemas import SortOrder
 from app.core.users.models import UserModel
-from app.core.access.service import AccessService, DocumentProtocol
-from app.core.access.schemas import AccessResult, UserProtocol
+from app.core.access.service import AccessService
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.notes.exceptions import (
@@ -39,6 +39,19 @@ from app.core.notes.schemas import NoteSortField
 _T = TypeVar("_T")
 
 
+def _access_view(note: NotesModel) -> DocumentAccessView:
+    """Явный маппинг заметки в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=note.id,
+        tenant_id=note.tenant_id,
+        section_id=note.section_id,
+        author_id=note.author_id,
+        or_tags=note.or_tags,
+        and_tags=note.and_tags,
+        doctype=note.__tablename__,
+    )
+
+
 class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
     """CRUD для заметок с блокировками и контролем доступа."""
 
@@ -58,8 +71,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         'запись не существует для пользователя').
         """
         access_service = AccessService(db)
-        note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-        access = await access_service.resolve_access(user, note_doc)
+        access = await access_service.resolve_access(user, _access_view(note))
         if not access.visible:
             raise NoteNotFoundError("Заметка не найдена")
 
@@ -230,7 +242,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
     #     # ✅ Проверка доступа через AccessService (все 5 слоёв)
     #     access_service = AccessService(db)
     #     note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-    #     access = await access_service.resolve_access(user, note_doc)
+    #     access = await access_service.resolve_access(user, _access_view(note))
     #     if not access.visible:
     #         return None
     #     return note
@@ -323,8 +335,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
 
         # ✅ Проверка права на создание через AccessService
         access_service = AccessService(db)
-        note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-        access: AccessResult = await access_service.resolve_access(user, note_doc)
+        access: AccessResult = await access_service.resolve_access(user, _access_view(note))
         if access.level < 2:
             raise NotePermissionError("Нет права на создание заметки")
 
@@ -362,8 +373,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
 
         # 2. ✅ КРИТИЧНО: Проверяем уровень доступа для блокировки (требуется >= 2)
         access_service = AccessService(db)
-        note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-        access: AccessResult = await access_service.resolve_access(user, note_doc)
+        access: AccessResult = await access_service.resolve_access(user, _access_view(note))
         if access.level < 2:
             raise NotePermissionError("Недостаточно прав для редактирования заметки")
 
@@ -480,8 +490,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
 
         # ✅ Проверка уровня доступа: изменение требует минимум level >= 2
         access_service = AccessService(db)
-        note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-        access = await access_service.resolve_access(user, note_doc)
+        access = await access_service.resolve_access(user, _access_view(note))
 
         # level >= 2 означает «автор своей записи» или выше.
         # ТЗ §5.1: автор (2) может изменять только свои, редактор (3) — любые.
@@ -572,8 +581,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
 
         # ✅ Проверка права на удаление
         access_service = AccessService(db)
-        note_doc: DocumentProtocol = typing_cast("DocumentProtocol", note)
-        access = await access_service.resolve_access(user, note_doc)
+        access = await access_service.resolve_access(user, _access_view(note))
         if not access.can_delete:
             raise NoteNotFoundError("Заметка не найдена")
 

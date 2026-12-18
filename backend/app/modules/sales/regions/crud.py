@@ -14,7 +14,7 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, cast as typing_cast
+from typing import Any
 
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,9 +23,10 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.access.schemas import (
     ACCESS_LEVEL_AUTHOR,  # pyright: ignore[reportUnusedImport]
     AccessResult,
+    DocumentAccessView,
     UserProtocol,
 )
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.modules.sales.regions.exceptions import (
@@ -38,6 +39,19 @@ from app.modules.sales.regions.schemas import (
     SalesRegionCreateSchema,
     SalesRegionUpdateSchema,
 )
+
+
+def _access_view(region: SalesRegionModel) -> DocumentAccessView:
+    """Явный маппинг региона в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=region.id,
+        tenant_id=region.tenant_id,
+        section_id=region.section_id,
+        author_id=region.author_id,
+        or_tags=region.or_tags,
+        and_tags=region.and_tags,
+        doctype=region.__tablename__,
+    )
 
 
 class CRUDRegion(
@@ -173,9 +187,8 @@ class CRUDRegion(
         """
         Получение одного региона с полной проверкой доступа.
 
-        ✅ Использует AccessService.resolve_access() с DocumentProtocolV2.
-        typing.cast не требуется — протокол с @property совместим
-        с дескрипторами Mapped[...] модели.
+        ✅ Использует AccessService.resolve_access() с явным
+        DocumentAccessView (без Protocol и cast).
         """
         model: type[SalesRegionModel] = self.model
 
@@ -189,10 +202,10 @@ class CRUDRegion(
         if region is None:
             return None
 
-        # ✅ Передаём модель напрямую — она совместима с DocumentProtocolV2
         access_service = AccessService(db)
-        region_doc: DocumentProtocol = typing_cast(DocumentProtocol, region)
-        access_result: AccessResult = await access_service.resolve_access(user, region_doc)
+        access_result: AccessResult = await access_service.resolve_access(
+            user, _access_view(region)
+        )
 
         # ТЗ §2.3: нет права на чтение ⇒ запись не существует
         if not access_result.visible:
@@ -260,9 +273,7 @@ class CRUDRegion(
             return None
 
         access_service = AccessService(db)
-        # ✅ typing.cast — обход ограничения типизации протоколов с дескрипторами
-        region_doc: DocumentProtocol = typing_cast("DocumentProtocol", region)
-        return await access_service.resolve_access(user, region_doc)
+        return await access_service.resolve_access(user, _access_view(region))
 
     # ==================================================================
     # БЛОКИРОВКИ (Правило №40, часть 3-4) — без изменений

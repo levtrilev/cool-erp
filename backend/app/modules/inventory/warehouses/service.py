@@ -2,18 +2,18 @@
 
 import uuid
 import logging
-from typing import TYPE_CHECKING, cast as typing_cast # pyright: ignore[reportUnusedImport]
+from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.outbox import outbox
-from app.modules.inventory.warehouses.crud import crud_warehouse
+from app.modules.inventory.warehouses.crud import _access_view, crud_warehouse
 from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
     InvWarehouseUpdateSchema,
 )
 from app.core.access.schemas import AccessResult, UserProtocol
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.service import AccessService
 
 # ✅ Избегаем циклического импорта — UserModel нужен только для типизации
 # if TYPE_CHECKING:
@@ -47,10 +47,12 @@ class WarehouseService:
         warehouse = InvWarehouseModel(**data_dict)
 
         # ✅ КРИТИЧНО: Проверка права на создание через AccessService
+        # Экземпляр новый, ещё не сохранён в БД (id=None).
 
         access_service = AccessService(db)
-        wh_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
-        access: AccessResult = await access_service.resolve_access(user, wh_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(warehouse)
+        )
 
         if not access.visible or access.level < 2:
             raise PermissionError("Нет права на создание склада")
