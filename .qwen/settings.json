@@ -1,0 +1,65 @@
+{
+  "modelProviders": {
+    "openai": [
+      {
+        "id": "qwen4-35b-nvfp4",
+        "name": "qwen4-35b-nvfp4",
+        "baseUrl": "http://psp25.ms-admin.ru:30000/v1",
+        "envKey": "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_30000_V1_CA52B59D9730",
+        "generationConfig": {
+          "reasoning": {
+            "effort": "medium"
+          }
+        },
+        "wireApi": "responses"
+      },
+      {
+        "id": "qwen3.8:27b-256k",
+        "name": "qwen3.8:27b-256k",
+        "baseUrl": "http://psp25.ms-admin.ru:11434/v1",
+        "envKey": "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_11434_V1_6A8E30FA260A",
+        "generationConfig": {
+          "reasoning": {
+            "effort": "medium"
+          }
+        },
+        "wireApi": "responses"
+      },
+      {
+        "id": "qwen3.8:27b-256k",
+        "name": "ollama/qwen3.8:27b-256k",
+        "baseUrl": "http://psp25.ms-admin.ru:11434/v1"
+      }
+    ]
+  },
+  "$version": 4,
+  "env": {
+    "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_11434_V1_6A8E30FA260A": "123",
+    "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_30000_V1_CA52B59D9730": "123"
+  },
+  "security": {
+    "auth": {
+      "selectedType": "openai-responses"
+    }
+  },
+  "model": {
+    "name": "qwen4-35b-nvfp4",
+    "baseUrl": "http://psp25.ms-admin.ru:30000/v1",
+    "reasoningEffort": "low"
+  },
+    "tools": {
+    "approvalMode": "default"
+  },
+  "permissions": {
+    "ask": [
+      "Edit(**)",
+      "Write(**)",
+      "Bash(*)",
+      "PowerShell(*)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(./secrets/**)"
+    ]
+  }
+}

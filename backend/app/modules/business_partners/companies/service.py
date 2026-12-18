@@ -5,14 +5,14 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.outbox import outbox
-from app.modules.business_partners.companies.crud import crud_company
+from app.modules.business_partners.companies.crud import _access_view, crud_company
 from app.modules.business_partners.companies.models import BpCompanyModel
 from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
     BpCompanyUpdateSchema,
 )
 from app.core.access.schemas import UserProtocol
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.service import AccessService
 
 # ✅ Избегаем циклического импорта — UserModel нужен только для типизации
 if TYPE_CHECKING:
@@ -59,10 +59,9 @@ class CompanyService:
         company = BpCompanyModel(**data_dict)
 
         # ✅ Проверка права на создание через AccessService
+        # Экземпляр новый, ещё не сохранён в БД (id=None).
         access_service = AccessService(db)
-        # Правило №45: typing_cast в точке вызова
-        company_doc: DocumentProtocol = cast("DocumentProtocol", company)
-        access = await access_service.resolve_access(user, company_doc)
+        access = await access_service.resolve_access(user, _access_view(company))
         
         # Для создания требуется минимум уровень 2 (Автор своей записи) или выше
         if access.level < 2:

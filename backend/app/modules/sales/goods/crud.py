@@ -1,14 +1,13 @@
 """CRUD для товаров с блокировками (Правило №40) и контролем доступа."""
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from typing import cast as typing_cast
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.access.schemas import AccessResult, UserProtocol
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
+from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.schemas import SortOrder
@@ -25,6 +24,19 @@ from app.modules.sales.goods.schemas import (
     SalesGoodsUpdateSchema,
 )
 from app.modules.sales.item_types.models import SalesItemTypeModel
+
+
+def _access_view(goods: SalesGoodsModel) -> DocumentAccessView:
+    """Явный маппинг товара в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=goods.id,
+        tenant_id=goods.tenant_id,
+        section_id=goods.section_id,
+        author_id=goods.author_id,
+        or_tags=goods.or_tags,
+        and_tags=goods.and_tags,
+        doctype=goods.__tablename__,
+    )
 
 
 class CRUDSalesGoods(
@@ -166,12 +178,9 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра модели к DocumentProtocol в точке вызова.
-        # Причина: Pyright не сопоставляет SQLAlchemy Mapped[...] дескрипторы
-        # с аннотациями значений протокола. Runtime-совместимость обеспечена
-        # миксинами документного контракта.
-        goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
-        access: AccessResult = await access_service.resolve_access(user, goods_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(goods)
+        )
 
         if not access.visible:
             return None
@@ -203,9 +212,9 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст нужен только для экземпляра документа.
-        goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
-        access: AccessResult = await access_service.resolve_access(user, goods_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(goods)
+        )
 
         # Блокировка нужна только для редактирования.
         # Пользователь с read-only доступом не должен захватывать lock.
@@ -325,9 +334,9 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра модели к DocumentProtocol.
-        goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
-        access: AccessResult = await access_service.resolve_access(user, goods_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(goods)
+        )
 
         # Изменение разрешено только при уровне >= 2.
         if access.level < 2:
@@ -405,9 +414,9 @@ class CRUDSalesGoods(
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра модели к DocumentProtocol.
-        goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
-        access: AccessResult = await access_service.resolve_access(user, goods_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(goods)
+        )
 
         if not access.can_delete:
             raise GoodsNotFoundError("Товар не найден")

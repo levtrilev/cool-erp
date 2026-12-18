@@ -2,7 +2,7 @@
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, cast as typing_cast
+from typing import Any
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import aliased
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.schemas import SortOrder
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.modules.inventory.warehouses.models import InvWarehouseModel
@@ -19,9 +19,22 @@ from app.modules.inventory.warehouses.schemas import (
     InvWarehouseUpdateSchema,
     WarehouseSortField,
 )
-from app.core.access.schemas import AccessResult, UserProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 from app.core.sections.models import SectionModel
 from app.core.users.models import UserModel
+
+
+def _access_view(warehouse: InvWarehouseModel) -> DocumentAccessView:
+    """Явный маппинг склада в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=warehouse.id,
+        tenant_id=warehouse.tenant_id,
+        section_id=warehouse.section_id,
+        author_id=warehouse.author_id,
+        or_tags=warehouse.or_tags,
+        and_tags=warehouse.and_tags,
+        doctype=warehouse.__tablename__,
+    )
 
 
 class WarehouseNotFoundError(Exception):
@@ -485,8 +498,10 @@ class CRUDInvWarehouse(
             return None
 
         access_service = AccessService(db)
-        warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
-        access = await access_service.resolve_access(user, warehouse_doc)
+        # ✅ Правило №45: статический анализатор не сопоставляет
+        # дескрипторы Mapped[... модели] с аннотациями значений протокола.
+        # В рантайме совместимость гарантирована миксинами.
+        access = await access_service.resolve_access(user, _access_view(warehouse))
         if not access.visible:
             return None
         return warehouse
@@ -518,8 +533,9 @@ class CRUDInvWarehouse(
             raise WarehouseNotFoundError("Склад не найден")
 
         access_service = AccessService(db)
-        warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
-        access: AccessResult = await access_service.resolve_access(user, warehouse_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(warehouse)
+        )
         if access.level < 2:
             raise WarehousePermissionError(
                 "Недостаточно прав для редактирования этого склада"
@@ -637,8 +653,7 @@ class CRUDInvWarehouse(
             raise WarehouseNotFoundError("Склад не найден")
 
         access_service = AccessService(db)
-        warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
-        access = await access_service.resolve_access(user, warehouse_doc)
+        access = await access_service.resolve_access(user, _access_view(warehouse))
         if access.level < 2:
             raise WarehouseNotFoundError("Склад не найден")
 
@@ -712,8 +727,7 @@ class CRUDInvWarehouse(
             raise WarehouseNotFoundError("Склад не найден")
 
         access_service = AccessService(db)
-        warehouse_doc: DocumentProtocol = typing_cast("DocumentProtocol", warehouse)
-        access = await access_service.resolve_access(user, warehouse_doc)
+        access = await access_service.resolve_access(user, _access_view(warehouse))
         if not access.can_delete:
             raise WarehouseNotFoundError("Склад не найден")
 

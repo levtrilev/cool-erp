@@ -318,6 +318,9 @@ async def acquire_goods_lock(
     except GoodsEditingLockedError as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+    except GoodsPermissionError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except Exception as exc:
         await db.rollback()
         logger.error("Ошибка захвата блокировки товара %s: %s", goods_id, str(exc), exc_info=True)

@@ -1,13 +1,12 @@
 """Сервис товаров с публикацией событий репликации и контролем доступа."""
 import uuid
-from typing import cast as typing_cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access.schemas import AccessResult, UserProtocol
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.service import AccessService
 from app.core.events.outbox import outbox
-from app.modules.sales.goods.crud import crud_goods
+from app.modules.sales.goods.crud import _access_view, crud_goods
 from app.modules.sales.goods.models import SalesGoodsModel
 from app.modules.sales.goods.schemas import (
     SalesGoodsCreateSchema,
@@ -53,11 +52,11 @@ class GoodsService:
 
         access_service = AccessService(db)
 
-        # Правило №45: каст экземпляра документа к DocumentProtocol.
-        # Экземпляр новый, ещё не сохранён в БД, но уже содержит контракт доступа:
-        # tenant_id, section_id, author_id, or_tags, and_tags.
-        goods_doc: DocumentProtocol = typing_cast("DocumentProtocol", goods)
-        access: AccessResult = await access_service.resolve_access(user, goods_doc)
+        # Экземпляр новый, ещё не сохранён в БД (id=None), но уже содержит
+        # контракт доступа: tenant_id, section_id, author_id, or/and_tags.
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(goods)
+        )
 
         if not access.visible or access.level < 2:
             raise PermissionError("Нет права на создание товара")

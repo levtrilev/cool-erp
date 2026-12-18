@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, timezone # pyright: ignore[reportUnusedImport]
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 from collections.abc import Sequence
 
 from sqlalchemy import ColumnElement, select, and_, or_
@@ -16,6 +16,7 @@ from app.core.access.schemas import (
     ACCESS_LEVEL_EDITOR,
     ACCESS_LEVEL_AUTHOR,
     ACCESS_LEVEL_FULL,
+    DocumentAccessView,
     UserProtocol,
 )
 from app.core.doctypes.models import DoctypeModel
@@ -40,32 +41,6 @@ from sqlalchemy.dialects.postgresql import ARRAY
 
 from app.core.sections.models import SectionModel, SectionType
 
-
-# ✅ Protocol описывает контракт полей документа (миксины DocumentAccessMixin + DocumentLifecycleMixin)
-# Это позволяет типизировать параметр без наследования и intersection types
-@runtime_checkable
-class DocumentProtocol(Protocol):
-    """Контракт документа для AccessService (миксины §3.3 + жизненный цикл)."""
-    __tablename__: str
-    
-    # DocumentAccessMixin (ТЗ §3.3)
-    tenant_id: uuid.UUID
-    section_id: uuid.UUID
-    author_id: uuid.UUID
-    or_tags: list[str] | None
-    and_tags: list[str] | None
-    
-    # DocumentLifecycleMixin
-    version: int
-    editing_by_user_id: uuid.UUID | None
-    editing_since: datetime | None
-    doc_status: str
-    doc_number: str | None
-    doc_date: datetime | None
-    deleted_at: datetime | None
-    
-    # Первичный ключ
-    id: uuid.UUID
 
 # ✅ Protocol для КЛАССА модели документа
 # Описывает дескрипторы SQLAlchemy (Mapped-колонки) на уровне класса,
@@ -113,14 +88,18 @@ class AccessService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-# == new 22.10.2026 ========    
+# == new 22.10.2026 ========
     async def resolve_access(
         self,
         user: UserProtocol,
-        document: DocumentProtocol,
+        view: DocumentAccessView,
         now: datetime | None = None,
     ) -> AccessResult:
-        """Вычисление доступа по ТЗ §8.2 с учётом Варианта D."""
+        """Вычисление доступа по ТЗ §8.2 с учётом Варианта D.
+
+        Вход — явный DocumentAccessView (без Protocol и cast): поля
+        проверяются при конструировании в точке вызова.
+        """
 
         denied = AccessResult(
             visible=False,
@@ -130,7 +109,7 @@ class AccessService:
         )
 
         # --- Раздел документа -------------------------------------------------
-        section: SectionModel | None = await self._get_section(document.section_id)
+        section: SectionModel | None = await self._get_section(view.section_id)
         if section is None:
             return denied
 
@@ -138,14 +117,14 @@ class AccessService:
 
         # --- ШАГ 1. ТЕНАНТ (§3.1) + исключение platform (Вариант D) -------------
         if (
-            document.tenant_id != user.tenant_id
+            view.tenant_id != user.tenant_id
             and not user.is_superadmin
             and not is_platform
         ):
             return denied
 
         # --- ШАГ 2–3. РОЛИ / РАЗДЕЛЫ / PERMISSION ------------------------------
-        doctype: str = self._get_doctype(document)
+        doctype: str = view.doctype
         candidates: list[tuple[RoleModel, PermissionModel]] = (
             await self._load_candidates(user, doctype)
         )
@@ -157,11 +136,11 @@ class AccessService:
         can_delete: bool = False
 
         for role, permission in candidates:
-            if document.section_id not in (role.section_ids or []):
+            if view.section_id not in (role.section_ids or []):
                 continue  # §3.2.5
 
             level: int = self._role_level(
-                permission, is_author=(document.author_id == user.id)
+                permission, is_author=(view.author_id == user.id)
             )
             max_level = max(max_level, level)
             can_delete = can_delete or permission.can_delete  # §5.2.3
@@ -179,8 +158,8 @@ class AccessService:
         and_enforced: bool = doctype_model.apply_and_tags
 
         # --- ШАГ 6. ПРАВИЛО «НЕТ ТЕГОВ» (§6.6) ----------------------------------
-        doc_or_tags: list[str] = list(document.or_tags or [])
-        doc_and_tags: list[str] = list(document.and_tags or [])
+        doc_or_tags: list[str] = list(view.or_tags or [])
+        doc_and_tags: list[str] = list(view.and_tags or [])
 
         untagged: bool = (or_enforced and not doc_or_tags) or (
             and_enforced and not doc_and_tags
@@ -234,10 +213,6 @@ class AccessService:
                 return False
         
         return True
-    
-    def _get_doctype(self, document: DocumentProtocol) -> str:
-        """Получает код типа документа из модели."""
-        return document.__tablename__
     
     async def _get_doctype_model(self, doctype: str) -> DoctypeModel | None:
         """Загружает модель типа документа из БД."""

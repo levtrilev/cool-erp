@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from typing import Any, cast as typing_cast
+from typing import Any
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,8 +22,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.schemas import SortOrder
 
 from app.modules.business_partners.companies.models import BpCompanyModel
-from app.core.access.schemas import AccessResult, UserProtocol
-from app.core.access.service import AccessService, DocumentProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
+from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
 from app.core.sections.models import SectionModel, SectionType
@@ -47,6 +47,19 @@ from app.modules.sales.orders.schemas import (
     SalesOrderSortField,
     SalesOrderUpdateSchema,
 )
+
+
+def _access_view(order: SalesOrderModel) -> DocumentAccessView:
+    """Явный маппинг заказа в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=order.id,
+        tenant_id=order.tenant_id,
+        section_id=order.section_id,
+        author_id=order.author_id,
+        or_tags=order.or_tags,
+        and_tags=order.and_tags,
+        doctype=order.__tablename__,
+    )
 
 
 class CRUDSalesOrder(
@@ -360,12 +373,10 @@ class CRUDSalesOrder(
             return None
 
         # ✅ Проверка доступа через AccessService (все 5 слоёв).
-        # typing_cast необходим: анализатор не сопоставляет дескрипторы
-        # Mapped[...] модели с аннотациями значений протокола.
-        # В рантайме совместимость гарантирована миксинами (Правило №47).
         access_service = AccessService(db)
-        order_doc: DocumentProtocol = typing_cast("DocumentProtocol", order)
-        access: AccessResult = await access_service.resolve_access(user, order_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(order)
+        )
         if not access.visible:
             return None
         return order
@@ -437,8 +448,9 @@ class CRUDSalesOrder(
 
         # ✅ Проверка права на создание через AccessService
         access_service = AccessService(db)
-        order_doc: DocumentProtocol = typing_cast("DocumentProtocol", order)
-        access: AccessResult = await access_service.resolve_access(user, order_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(order)
+        )
         if access.level < 2:
             raise SalesOrderPermissionError("Нет права на создание заказа")
 
@@ -492,8 +504,9 @@ class CRUDSalesOrder(
 
         # 2. ✅ Уровень доступа для блокировки: требуется >= 2
         access_service = AccessService(db)
-        order_doc: DocumentProtocol = typing_cast("DocumentProtocol", order)
-        access: AccessResult = await access_service.resolve_access(user, order_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(order)
+        )
         if access.level < 2:
             raise SalesOrderPermissionError(
                 "Недостаточно прав для редактирования заказа"
@@ -615,8 +628,9 @@ class CRUDSalesOrder(
         # ✅ Уровень доступа: изменение требует level >= 2
         # ТЗ §5.1: автор (2) — только свои, редактор (3) — любые.
         access_service = AccessService(db)
-        order_doc: DocumentProtocol = typing_cast("DocumentProtocol", order)
-        access: AccessResult = await access_service.resolve_access(user, order_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(order)
+        )
         if access.level < 2:
             raise SalesOrderNotFoundError("Заказ не найден")
 
@@ -723,8 +737,9 @@ class CRUDSalesOrder(
 
         # ✅ Проверка права на удаление (ТЗ §5.2)
         access_service = AccessService(db)
-        order_doc: DocumentProtocol = typing_cast("DocumentProtocol", order)
-        access: AccessResult = await access_service.resolve_access(user, order_doc)
+        access: AccessResult = await access_service.resolve_access(
+            user, _access_view(order)
+        )
         if not access.can_delete:
             raise SalesOrderNotFoundError("Заказ не найден")
 

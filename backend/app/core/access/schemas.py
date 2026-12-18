@@ -1,7 +1,31 @@
 from enum import Enum
 from typing import Protocol
 import uuid
+from dataclasses import dataclass
 from pydantic import BaseModel
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentAccessView:
+    """
+    Явный входной контракт AccessService.resolve_access (ТЗ §8.2).
+
+    Заменяет structural Protocol + typing.cast: каждое поле проверяется
+    при конструировании (пропущено/неверный тип → ошибка компиляции),
+    точка вызова явно показывает, какие атрибуты документа требуются.
+
+    section_type намеренно отсутствует: тип раздела загружается внутри
+    resolve_access по section_id — это работает и для ещё не сохранённых
+    документов, у которых relationship section не загружен.
+    """
+
+    id: uuid.UUID | None  # ШАГ 8 (делегирование): None для несохранённых документов
+    tenant_id: uuid.UUID  # ШАГ 1
+    section_id: uuid.UUID  # ШАГ 3
+    author_id: uuid.UUID  # ШАГ 4
+    or_tags: list[str] | None  # ШАГИ 6-7
+    and_tags: list[str] | None
+    doctype: str  # ШАГИ 2-3, 5
 
 
 class AccessSource(str, Enum):
