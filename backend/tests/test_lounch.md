@@ -17,3 +17,6 @@ pytest tests/ -v -s
 
 pytest tests/test_registration/ -v --tb=short
 pytest tests/test_access_control/ -v --tb=short
+pytest tests/test_sales/ -v --tb=short
+pytest tests/test_business_partners/ -v --tb=short
+
