@@ -89,6 +89,7 @@ class NoteSortField(str, Enum):
     """
 
     TITLE = "title"
+    AUTHOR_NAME = "author_name" 
     DOC_NUMBER = "doc_number"
     DOC_DATE = "doc_date"
     DOC_STATUS = "doc_status"

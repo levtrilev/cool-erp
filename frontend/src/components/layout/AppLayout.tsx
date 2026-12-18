@@ -1,5 +1,4 @@
-// frontend/src/components/layout/AppLayout.tsx
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Outlet, Link, useNavigate } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { TopNav } from "./TopNav";
@@ -13,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { UserCircle, LogOut, Loader2 } from "lucide-react";
+import { UserCircle, LogOut, Loader2, Menu } from "lucide-react";
 import {
   useGetCurrentUserAuthUserGet,
   useLogoutAuthLogoutPost,
@@ -25,32 +24,17 @@ import { UiPreferencesProvider } from "@/lib/ui-preferences/UiPreferencesProvide
 import { useNavigationPreference } from "@/lib/ui-preferences/useNavigationPreference";
 import { readNavigationLayoutCookie } from "@/lib/ui-preferences/browserAppearance";
 import type { NavigationLayout } from "@/lib/ui-preferences/types";
+import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 
-interface PositionSwitcherProps {
-  current: NavigationLayout;
-  onChange: (layout: NavigationLayout) => void;
-  disabled: boolean;
-}
-
-/** Переключатель раскладки меню. Пишет в серверные настройки пользователя. */
-const PositionSwitcher = ({
-  current,
-  onChange,
-  disabled,
-}: PositionSwitcherProps) => (
-  <div className="fixed bottom-4 right-4 bg-background border border-border rounded-lg shadow-lg p-2 z-50">
+const PositionSwitcher = ({ current, onChange, disabled }: { current: NavigationLayout; onChange: (layout: NavigationLayout) => void; disabled: boolean }) => (
+  <div className="hidden lg:block fixed bottom-4 right-4 bg-background border border-border rounded-lg shadow-lg p-2 z-50">
     <div className="flex items-center gap-2">
       <span className="text-xs text-muted-foreground mr-1">Меню:</span>
       <button
         type="button"
         disabled={disabled}
         onClick={() => onChange(NavigationPreferenceSchemaLayout.sidebar)}
-        className={cn(
-          "px-2 py-1 text-xs rounded transition-colors disabled:opacity-50 disabled:pointer-events-none",
-          current === NavigationPreferenceSchemaLayout.sidebar
-            ? "bg-primary text-primary-foreground"
-            : "hover:bg-accent",
-        )}
+        className={cn("px-2 py-1 text-xs rounded transition-colors disabled:opacity-50", current === NavigationPreferenceSchemaLayout.sidebar ? "bg-primary text-primary-foreground" : "hover:bg-accent")}
       >
         Слева
       </button>
@@ -58,12 +42,7 @@ const PositionSwitcher = ({
         type="button"
         disabled={disabled}
         onClick={() => onChange(NavigationPreferenceSchemaLayout.topbar)}
-        className={cn(
-          "px-2 py-1 text-xs rounded transition-colors disabled:opacity-50 disabled:pointer-events-none",
-          current === NavigationPreferenceSchemaLayout.topbar
-            ? "bg-primary text-primary-foreground"
-            : "hover:bg-accent",
-        )}
+        className={cn("px-2 py-1 text-xs rounded transition-colors disabled:opacity-50", current === NavigationPreferenceSchemaLayout.topbar ? "bg-primary text-primary-foreground" : "hover:bg-accent")}
       >
         Сверху
       </button>
@@ -71,7 +50,6 @@ const PositionSwitcher = ({
   </div>
 );
 
-/** Профиль пользователя с выходом. */
 const UserOnLayout = () => {
   const { data: user, isLoading } = useGetCurrentUserAuthUserGet();
   const navigate = useNavigate();
@@ -81,7 +59,6 @@ const UserOnLayout = () => {
   const handleLogout = () => {
     logoutMutation.mutate(undefined, {
       onSuccess: async () => {
-        // Настройки интерфейса НЕ удаляются: они хранятся в БД за пользователем.
         queryClient.clear();
         await new Promise((resolve) => setTimeout(resolve, 50));
         navigate("/auth/login", { replace: true });
@@ -107,10 +84,7 @@ const UserOnLayout = () => {
     <div className="flex items-center gap-4">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            className="relative h-10 w-auto px-3 justify-start gap-2"
-          >
+          <Button variant="ghost" className="relative h-10 w-auto px-3 justify-start gap-2">
             <UserCircle className="h-5 w-5" />
             <span className="hidden md:inline-block font-medium">
               {user?.data?.email || "Пользователь"}
@@ -120,25 +94,16 @@ const UserOnLayout = () => {
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuLabel className="font-normal">
             <div className="flex flex-col space-y-1">
-              <p className="text-sm font-medium leading-none">
-                {user?.data?.name || "Пользователь"}
-              </p>
-              <p className="text-xs leading-none text-muted-foreground">
-                {user?.data?.email || "email@example.com"}
-              </p>
+              <p className="text-sm font-medium leading-none">{user?.data?.name || "Пользователь"}</p>
+              <p className="text-xs leading-none text-muted-foreground">{user?.data?.email || "email@example.com"}</p>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
-            <Link to="/profile" className="cursor-pointer">
-              Профиль
-            </Link>
+            <Link to="/profile" className="cursor-pointer">Профиль</Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={handleLogout}
-            className="cursor-pointer text-destructive focus:text-destructive"
-          >
+          <DropdownMenuItem onClick={handleLogout} className="cursor-pointer text-destructive focus:text-destructive">
             <LogOut className="mr-2 h-4 w-4" />
             <span>Выйти</span>
           </DropdownMenuItem>
@@ -148,25 +113,24 @@ const UserOnLayout = () => {
   );
 };
 
-/**
- * Внутренний макет. Находится ВНУТРИ провайдера, поэтому и шапка
- * (ThemeToggle, PositionSwitcher), и страницы видят одни настройки.
- */
 const AppLayoutInner = () => {
   const navigate = useNavigate();
-  const { isError: isAuthError, isLoading: isAuthLoading } =
-    useGetCurrentUserAuthUserGet();
+  const { isError: isAuthError, isLoading: isAuthLoading } = useGetCurrentUserAuthUserGet();
   const { layout, setLayout, isRestored } = useNavigationPreference();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // До ответа сервера — последнее известное значение из cookie,
-  // чтобы раскладка не «прыгала» при перезагрузке страницы.
-  const cookieLayout: NavigationLayout | null = useMemo(
-    () => readNavigationLayoutCookie(),
-    [],
-  );
-  const effectiveLayout: NavigationLayout = isRestored
-    ? layout
-    : (cookieLayout ?? NavigationPreferenceSchemaLayout.sidebar);
+  useEffect(() => {
+    const handleResize = () => {
+      // Если ширина экрана стала больше 1024px (десктоп), закрываем мобильное меню
+      if (window.innerWidth >= 1024) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+  const cookieLayout: NavigationLayout | null = useMemo(() => readNavigationLayoutCookie(), []);
+  const effectiveLayout: NavigationLayout = isRestored ? layout : (cookieLayout ?? NavigationPreferenceSchemaLayout.sidebar);
 
   useEffect(() => {
     if (isAuthError) {
@@ -193,58 +157,81 @@ const AppLayoutInner = () => {
     </footer>
   );
 
-  if (effectiveLayout === NavigationPreferenceSchemaLayout.topbar) {
-    return (
-      <div className="min-h-screen flex flex-col">
-        <div className="border-b bg-card shadow-sm">
-          <div className="container mx-auto px-4 h-12 flex items-center justify-between">
-            <TopNav />
-            <ThemeToggle />
-            <UserOnLayout />
-          </div>
-        </div>
-        <main className="flex-1 p-6 overflow-auto">
-          <Outlet />
-        </main>
-        <PositionSwitcher
-          current={effectiveLayout}
-          onChange={setLayout}
-          disabled={!isRestored}
-        />
-        {footer}
-      </div>
-    );
-  }
+  const isTopbar = effectiveLayout === NavigationPreferenceSchemaLayout.topbar;
 
   return (
-    <div className="min-h-screen flex">
-      <Sidebar />
-      <div className="min-h-screen flex flex-col flex-1">
-        <div className="border-b bg-card shadow-sm">
-          <div className="container mx-auto px-4 h-12 flex items-center justify-end">
-            <ThemeToggle />
-            <UserOnLayout />
+    <div className="min-h-screen flex flex-col bg-background">
+
+      {/* ✅ ЕДИНАЯ ШАПКА */}
+      <header className="border-b bg-card shadow-sm h-14 flex items-center justify-between px-4 shrink-0">
+
+        {/* Левая часть: Бургер + Логотип (ЗДЕСЬ БОЛЬШЕ НЕТ ДУБЛИРОВАНИЯ) */}
+        <div className="flex items-center gap-2 w-64 shrink-0">
+          {/* Бургер для мобилки */}
+          <div className="lg:hidden">
+            <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon">
+                  <Menu className="h-6 w-6" />
+                </Button>
+              </SheetTrigger>
+
+              {/* ✅ Красивая, узкая шторка */}
+              <SheetContent
+                side="left"
+                className="!w-[260px] !max-w-[260px] bg-card border-r border-border shadow-xl p-0 flex flex-col"
+              >
+                <SheetTitle className="sr-only">Меню навигации</SheetTitle>
+                <SheetDescription className="sr-only">Список разделов приложения</SheetDescription>
+                <Sidebar onNavigate={() => setMobileMenuOpen(false)} />
+              </SheetContent>
+            </Sheet>
           </div>
+
+          {/* Логотип всегда на одном месте */}
+          <Link to="/" className="text-lg font-bold text-primary truncate">
+            Cool ERP
+          </Link>
         </div>
-        <main className="flex-1 p-6 overflow-auto">
+
+        {/* Центральная часть: Меню (только для Topbar на ПК) */}
+        <div className="flex-1 flex items-center justify-start px-4">
+          {isTopbar && (
+            <div className="hidden lg:flex w-full">
+              <TopNav />
+            </div>
+          )}
+        </div>
+
+        {/* Правая часть: Тема и Профиль */}
+        <div className="flex items-center gap-2 shrink-0">
+          <ThemeToggle />
+          <UserOnLayout />
+        </div>
+      </header>
+
+      {/* ✅ ОСНОВНОЙ КОНТЕНТ */}
+      <div className="flex-1 flex overflow-hidden">
+
+        {/* Меню слева (только для ПК и только если выбран режим Sidebar) */}
+        {!isTopbar && (
+          <div className="hidden lg:block w-64 shrink-0 border-r border-border bg-card">
+            <Sidebar />
+          </div>
+        )}
+
+        {/* Рабочая область */}
+        <main className="flex-1 overflow-auto p-3 md:p-6">
           <Outlet />
         </main>
-        <PositionSwitcher
-          current={effectiveLayout}
-          onChange={setLayout}
-          disabled={!isRestored}
-        />
-        {footer}
       </div>
+
+      <PositionSwitcher current={effectiveLayout} onChange={setLayout} disabled={!isRestored} />
+      {footer}
     </div>
   );
 };
 
-/**
- * Провайдер настроек — ЕДИНСТВЕННЫЙ экземпляр над всем макетом.
- * Раньше он оборачивал только <Outlet />, поэтому ThemeToggle в шапке
- * работал от отдельного источника и смена темы не сохранялась в БД.
- */
 export const AppLayout = () => (
   <UiPreferencesProvider>
     <AppLayoutInner />

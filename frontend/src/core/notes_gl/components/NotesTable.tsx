@@ -20,11 +20,11 @@ import {
     SORT_FILTER_COLUMNS,
     type ColumnId,
     type TableColumnId,
-} from "./notes.constants";
+} from "../notes.constants";
 import {
     getNoteGroupDate,
     type NoteResponseWithNames,
-} from "./notes.utils";
+} from "../notes.utils";
 import type { ColumnState, ColumnStates } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
 
 interface NotesTableProps {

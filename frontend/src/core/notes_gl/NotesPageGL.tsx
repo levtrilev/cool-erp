@@ -47,19 +47,19 @@ import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
 import { EditNoteModal } from "./EditNoteModalLite";
 import { NotesHeader } from "./NotesHeader";
 import { NotesTable } from "./components/NotesTable";
-// import { NotesCards } from "./components/NotesCards";
+import { NotesCards } from "./components/NotesCards";
 import {
     COLUMNS,
     SORT_FIELD_BY_COLUMN,
     type ColumnId,
-} from "./components/notes.constants";
+} from "./notes.constants";
 import {
     type NotesTableViewState,
     type NotesQueryFilters,
     NOTES_TABLE_DEFAULT_STATE,
     toStoredNotes,
     fromStoredNotes,
-} from "./components/notes.utils";
+} from "./notes.utils";
 
 // ✅ Тип query-параметров эндпоинта позиции (ревизия №18)
 type NotePositionParams = NonNullable<
@@ -430,18 +430,16 @@ export const NotesPageGL = () => {
                     <DocumentListSkeleton rows={5} />
                 ) : isMobile ? (
                     items.length ? (
-                        // <NotesCards
-                        //     items={items}
-                        //     onEdit={openEdit}
-                        //     onCopy={openCopy}
-                        //     onDelete={setDeleteNoteId}
-                        //     highlightedId={highlightedId}
-                        //     isFetching={isFetching}
-                        //     sortColumnId={sortColumnId}
-                        // />
-                        <div className="h-full flex items-center justify-center">
-                            Нужно раскомментировать NotesCards
-                        </div>
+                        <NotesCards
+                            items={items}
+                            onEdit={openEdit}
+                            onCopy={openCopy}
+                            onDelete={setDeleteNoteId}
+                            highlightedId={highlightedId}
+                            isFetching={isFetching}
+                            sortColumnId={sortColumnId}
+                        />
+
                     ) : (
                         <div className="h-full flex items-center justify-center">
                             {emptyState}

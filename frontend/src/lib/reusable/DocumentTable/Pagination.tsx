@@ -82,8 +82,8 @@ export const Pagination = ({
     };
 
     return (
-        <div className="flex flex-col lg:flex-row flex-wrap items-center justify-center lg:justify-between gap-y-3 lg:gap-x-4 mt-4 pt-2 border-t w-full">
-            {/* ... весь твой JSX без изменений ... */}
+        <div className="grid w-full grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-center gap-y-3 lg:gap-x-4 mt-4 pt-2 border-t">
+            {/* Левая колонка: «Показано …» — как раньше слева */}
             <div className="flex items-center justify-center lg:justify-start gap-2 text-xs text-muted-foreground w-full lg:w-auto">
                 {isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />}
                 <span className="tabular-nums whitespace-nowrap">
@@ -95,7 +95,8 @@ export const Pagination = ({
                 </span>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2 md:gap-3 w-full lg:w-auto">
+            {/* Центральная колонка: пагинация + size + jump */}
+            <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3 w-full lg:w-auto">
                 <div className="flex items-center gap-2">
                     <span className="hidden sm:inline text-[10px] lg:text-xs text-muted-foreground whitespace-nowrap">
                         Строк на странице
@@ -163,6 +164,9 @@ export const Pagination = ({
                     />
                 </form>
             </div>
+
+            {/* Правая колонка — резерв, чтобы центр был ровно по середине */}
+            <div className="hidden lg:block" aria-hidden="true" />
         </div>
     );
 };

@@ -1,7 +1,7 @@
 """backend/app/core/notes/router.py"""
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import cast as typing_cast
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -50,6 +50,10 @@ async def get_notes(
     filter_doc_status: str | None = None,
     filter_section_name: str | None = None,
     filter_updated_at: date | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
 ) -> ApiResponse[PaginatedResponse[NoteResponseSchema]]:
     """Список заметок с контролем доступа, сортировкой и фильтрацией."""
     items, total = await crud_note.get_multi(
@@ -68,6 +72,10 @@ async def get_notes(
         filter_doc_status=filter_doc_status,
         filter_section_name=filter_section_name,
         filter_updated_at=filter_updated_at,
+        filter_author_id=filter_author_id,
+        filter_section_id=filter_section_id,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     paginated = PaginatedResponse[NoteResponseSchema](
         items=[NoteResponseSchema.model_validate(item) for item in items],
@@ -98,6 +106,10 @@ async def get_note_position(
     filter_doc_status: str | None = None,
     filter_section_name: str | None = None,
     filter_updated_at: date | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
 ) -> ApiResponse[NotePositionResponseSchema]:
     """Позиция записи для умной навигации (правило №18 v2). Read-only."""
     try:
@@ -116,6 +128,10 @@ async def get_note_position(
             filter_doc_status=filter_doc_status,
             filter_section_name=filter_section_name,
             filter_updated_at=filter_updated_at,
+            filter_author_id=filter_author_id,
+            filter_section_id=filter_section_id,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
         )
     except NoteNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

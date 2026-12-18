@@ -1,7 +1,7 @@
 // frontend/src/core/notes/notes.constants.ts
 import { NoteSortField } from "@/api/generated/coolERP.schemas";
 import type { ColumnDef, ColumnStates } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
-import { DOC_STATUS_LABELS } from "../schemas";
+import { DOC_STATUS_LABELS } from "./schemas";
 
 export const SORT_FIELD_BY_COLUMN: Record<string, NoteSortField> = {
     title: NoteSortField.title,

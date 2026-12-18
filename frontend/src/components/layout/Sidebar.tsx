@@ -1,19 +1,17 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
-// import { ChevronDown, ChevronRight, FileText, Database, Settings, Users, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MENU_CONFIG } from "@/components/layout/menuConfig";
 import type { MenuItem } from "@/components/layout/menuConfig";
 
 interface SidebarProps {
   className?: string;
+  onNavigate?: () => void;
 }
 
-export const Sidebar = ({ className }: SidebarProps) => {
-  const [expandedItems, setExpandedItems] = useState<Set<string>>(
-    new Set(["nsi"]),
-  );
+export const Sidebar = ({ className, onNavigate }: SidebarProps) => {
+  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set(["nsi"]));
 
   const toggleItem = (itemId: string) => {
     const newExpanded = new Set(expandedItems);
@@ -38,7 +36,7 @@ export const Sidebar = ({ className }: SidebarProps) => {
             className={cn(
               "flex items-center w-full px-3 py-2 text-sm font-medium rounded-md transition-colors",
               "hover:bg-accent hover:text-accent-foreground",
-              depth > 0 && "ml-4",
+              depth > 0 && "ml-4"
             )}
           >
             <span className="flex items-center gap-2 flex-1">
@@ -65,13 +63,14 @@ export const Sidebar = ({ className }: SidebarProps) => {
       <NavLink
         key={item.id}
         to={item.path || "#"}
+        onClick={onNavigate}
         className={({ isActive }) =>
           cn(
             "flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors",
             depth > 0 && "ml-4",
             isActive
               ? "bg-primary text-primary-foreground"
-              : "hover:bg-accent hover:text-accent-foreground",
+              : "hover:bg-accent hover:text-accent-foreground"
           )
         }
       >
@@ -84,17 +83,9 @@ export const Sidebar = ({ className }: SidebarProps) => {
   };
 
   return (
-    <aside
-      className={cn(
-        "w-64 bg-card border-r border-border flex flex-col",
-        className,
-      )}
-    >
-      <div className="p-4 border-b border-border">
-        <h1 className="text-lg font-bold text-foreground">Cool ERP</h1>
-      </div>
-
-      <nav className="flex-1 overflow-y-auto p-2">
+    <aside className={cn("h-full flex flex-col bg-card", className)}>
+      {/* ✅ Убрали заголовок "Cool ERP" отсюда, он теперь в шапке AppLayout */}
+      <nav className="flex-1 overflow-y-auto p-2 pt-4 pr-8">
         {MENU_CONFIG.map((item) => renderMenuItem(item))}
       </nav>
     </aside>

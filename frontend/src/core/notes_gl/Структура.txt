@@ -1,0 +1,11 @@
+frontend/src/core/notes_gl/
+├── NotesPageGL.tsx               # Страница: query, фильтры, сортировка, пагинация, модалки, карточки/таблица
+├── NotesHeader.tsx               # Шапка: поиск, автор, раздел, статус, период (PeriodDatePicker)
+├── EditNoteModalLite.tsx         # Модалка заметки: обёртка над DocumentFormShell
+├── NoteCustomFields.tsx          # Кастомные поля формы: Название, Содержимое (дата в DocumentFormShell)
+├── schemas.ts                    # Zod-схема, NoteFormData, CREATE_DEFAULTS, реэкспорт DOC_STATUS_LABELS
+├── notes.constants.ts            # COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN, ColumnId/TableColumnId
+├── notes.utils.ts                # NotesTableViewState, NotesQueryFilters, toStoredNotes/fromStoredNotes, getNoteGroupDate
+└── components/
+    ├── NotesTable.tsx            # Таблица (DocumentTable): колонки, renderCell, actions, getGroupDate
+    └── NotesCards.tsx            # Мобильные карточки: поля, группировка, копировать/удалить
