@@ -13,7 +13,7 @@ from typing import TypeVar, cast as typing_cast
 from sqlalchemy.orm.attributes import InstrumentedAttribute
 
 from app.core.schemas import SortOrder
-
+from app.core.users.models import UserModel
 from app.core.access.service import AccessService, DocumentProtocol
 from app.core.access.schemas import AccessResult, UserProtocol
 from app.core.crud.base import CRUDBase
@@ -612,6 +612,10 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         filter_doc_status: str | None,
         filter_section_name: str | None,
         filter_updated_at: date | None,
+        filter_author_id: uuid.UUID | None,
+        filter_section_id: uuid.UUID | None,
+        filter_updated_from: datetime | None,
+        filter_updated_to: datetime | None,
         access_filter: ColumnElement[bool],
     ) -> list[ColumnElement[bool]]:
         model = self.model
@@ -624,6 +628,14 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             conditions.append(
                 or_(model.title.ilike(pattern), model.content.ilike(pattern))
             )
+        if filter_author_id is not None:
+            conditions.append(model.author_id == filter_author_id)
+        if filter_section_id is not None:
+            conditions.append(SectionModel.id == filter_section_id)
+        if filter_updated_from is not None:
+            conditions.append(model.updated_at >= filter_updated_from)
+        if filter_updated_to is not None:
+            conditions.append(model.updated_at <= filter_updated_to)
         if filter_title:
             conditions.append(model.title.ilike(f"%{filter_title}%"))
         if filter_doc_number:
@@ -645,9 +657,20 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         return conditions
 
     def _needs_section_join(
-        self, *, sort_by: NoteSortField | None, filter_section_name: str | None
+        self,
+        *,
+        sort_by: NoteSortField | None,
+        filter_section_name: str | None,
+        filter_section_id: uuid.UUID | None,
     ) -> bool:
-        return filter_section_name is not None or sort_by == NoteSortField.SECTION_NAME
+        return (
+            filter_section_name is not None
+            or filter_section_id is not None
+            or sort_by == NoteSortField.SECTION_NAME
+        )
+
+    def _needs_user_join(self, *, sort_by: NoteSortField | None) -> bool:
+        return sort_by == NoteSortField.AUTHOR_NAME
 
     def _apply_order(
         self,
@@ -665,9 +688,11 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
                 model.doc_number.asc() if ascending else model.doc_number.desc()
             )
         elif sort_by == NoteSortField.DOC_DATE:
-            stmt = stmt.order_by(
-                model.doc_date.asc() if ascending else model.doc_date.desc()
-            )
+            # ✅ Пустые даты (NULL) всегда в конце — и при ASC, и при DESC
+            if ascending:
+                stmt = stmt.order_by(model.doc_date.asc().nullslast())
+            else:
+                stmt = stmt.order_by(model.doc_date.desc().nullslast())
         elif sort_by == NoteSortField.DOC_STATUS:
             stmt = stmt.order_by(
                 model.doc_status.asc() if ascending else model.doc_status.desc()
@@ -675,6 +700,10 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         elif sort_by == NoteSortField.SECTION_NAME:
             stmt = stmt.order_by(
                 SectionModel.name.asc() if ascending else SectionModel.name.desc()
+            )
+        elif sort_by == NoteSortField.AUTHOR_NAME:
+            stmt = stmt.order_by(
+                UserModel.name.asc() if ascending else UserModel.name.desc()
             )
         elif sort_by == NoteSortField.UPDATED_AT:
             stmt = stmt.order_by(
@@ -685,7 +714,9 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         return stmt.order_by(model.id.asc())
 
     # ── Предикат «строка строго раньше целевой», зеркалит _apply_order ──
-    # Дефолты Postgres: ASC NULLS LAST, DESC NULLS FIRST; tiebreaker id ASC.
+    # ✅ Пустые значения (NULL) всегда в конце для любого направления.
+    # Для не-NULL: при ASC — column < value, при DESC — column > value;
+    # tiebreaker id ASC.
     def _before_predicate(
         self,
         column: InstrumentedAttribute[_T],
@@ -695,20 +726,15 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         target_id: uuid.UUID,
     ) -> ColumnElement[bool]:
         model = self.model
-        if desc:
-            if value is None:
-                return and_(column.is_(None), model.id < target_id)
-            return or_(
-                column.is_(None),
-                column > value,
-                and_(column == value, model.id < target_id),
-            )
         if value is None:
+            # Целевая запись NULL: перед ней идут все непустые + NULL с id < target_id
             return or_(
                 column.is_not(None),
                 and_(column.is_(None), model.id < target_id),
             )
-        return or_(column < value, and_(column == value, model.id < target_id))
+        # Целевая запись не NULL: NULL идут позже, поэтому их не включаем
+        cmp = column > value if desc else column < value
+        return or_(cmp, and_(column == value, model.id < target_id))
 
     async def get_multi(
         self,
@@ -728,6 +754,10 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         filter_doc_status: str | None = None,
         filter_section_name: str | None = None,
         filter_updated_at: date | None = None,
+        filter_author_id: uuid.UUID | None = None,
+        filter_section_id: uuid.UUID | None = None,
+        filter_updated_from: datetime | None = None,
+        filter_updated_to: datetime | None = None,
     ) -> tuple[list[NotesModel], int]:
         model = self.model
         access_service = AccessService(db)
@@ -743,18 +773,27 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             filter_doc_status=filter_doc_status,
             filter_section_name=filter_section_name,
             filter_updated_at=filter_updated_at,
+            filter_author_id=filter_author_id,
+            filter_section_id=filter_section_id,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
             access_filter=access_filter,
         )
         stmt = select(model).where(*conditions)
         count_stmt = select(func.count()).select_from(model).where(*conditions)
 
-        if filter_section_name is not None:
+        if self._needs_section_join(
+            sort_by=sort_by,
+            filter_section_name=filter_section_name,
+            filter_section_id=filter_section_id,
+        ):
             stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
             count_stmt = count_stmt.join(
                 SectionModel, model.section_id == SectionModel.id
             )
-        elif sort_by == NoteSortField.SECTION_NAME:
-            stmt = stmt.join(SectionModel, model.section_id == SectionModel.id)
+
+        if self._needs_user_join(sort_by=sort_by):
+            stmt = stmt.join(UserModel, model.author_id == UserModel.id)
 
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
         stmt = self._apply_order(stmt, sort_by=sort_by, sort_order=sort_order)
@@ -779,6 +818,10 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         filter_doc_status: str | None = None,
         filter_section_name: str | None = None,
         filter_updated_at: date | None = None,
+        filter_author_id: uuid.UUID | None = None,
+        filter_section_id: uuid.UUID | None = None,
+        filter_updated_from: datetime | None = None,
+        filter_updated_to: datetime | None = None,
     ) -> tuple[int | None, int]:
         """0-based позиция записи в том же наборе, что и get_multi.
 
@@ -791,11 +834,14 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         if access_filter is None:
             raise NoteNotFoundError("Заметка не найдена")
 
-        # Видимость цели — как в списке (base_where + access_filter), без фильтров колонок.
+        # Видимость цели — как в списке (base_where + access_filter),
+        # без фильтров колонок.
         target = (
             await db.execute(
                 select(model).where(
-                    model.id == note_id, model.deleted_at.is_(None), access_filter
+                    model.id == note_id,
+                    model.deleted_at.is_(None),
+                    access_filter,
                 )
             )
         ).scalar_one_or_none()
@@ -810,10 +856,19 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             filter_doc_status=filter_doc_status,
             filter_section_name=filter_section_name,
             filter_updated_at=filter_updated_at,
+            filter_author_id=filter_author_id,
+            filter_section_id=filter_section_id,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
             access_filter=access_filter,
         )
-        join_for_filter: bool = filter_section_name is not None
-        join_for_sort: bool = sort_by == NoteSortField.SECTION_NAME
+        join_for_filter: bool = self._needs_section_join(
+            sort_by=sort_by,
+            filter_section_name=filter_section_name,
+            filter_section_id=filter_section_id,
+        )
+        join_for_sort_section: bool = sort_by == NoteSortField.SECTION_NAME
+        join_for_sort_user: bool = sort_by == NoteSortField.AUTHOR_NAME
 
         total_stmt = select(func.count()).select_from(model).where(*conditions)
         if join_for_filter:
@@ -822,6 +877,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             )
         total: int = (await db.execute(total_stmt)).scalar_one() or 0
 
+        # Проверка: запись входит в отфильтрованный набор?
         in_set_stmt = select(model.id).where(model.id == note_id, *conditions)
         if join_for_filter:
             in_set_stmt = in_set_stmt.join(
@@ -849,9 +905,28 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
                 model.doc_status, target.doc_status, desc=descending, target_id=note_id
             )
         elif sort_by == NoteSortField.SECTION_NAME:
-            section_name: str | None = target.section.name if target.section else None
+            # ✅ Отдельный SELECT вместо target.section.name — устраняет
+            # MissingGreenlet (lazy-load relationship в async).
+            section_name: str | None = (
+                await db.execute(
+                    select(SectionModel.name).where(
+                        SectionModel.id == target.section_id
+                    )
+                )
+            ).scalar_one_or_none()
             before = self._before_predicate(
                 SectionModel.name, section_name, desc=descending, target_id=note_id
+            )
+        elif sort_by == NoteSortField.AUTHOR_NAME:
+            # ✅ Отдельный SELECT вместо target.author.name — устраняет
+            # MissingGreenlet (lazy-load relationship в async).
+            author_name: str | None = (
+                await db.execute(
+                    select(UserModel.name).where(UserModel.id == target.author_id)
+                )
+            ).scalar_one_or_none()
+            before = self._before_predicate(
+                UserModel.name, author_name, desc=descending, target_id=note_id
             )
         elif sort_by == NoteSortField.UPDATED_AT:
             before = self._before_predicate(
@@ -862,12 +937,14 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
                 model.created_at, target.created_at, desc=True, target_id=note_id
             )
 
-        position_stmt = (
-            select(func.count()).select_from(model).where(*conditions, before)
-        )
-        if join_for_filter or join_for_sort:
+        position_stmt = select(func.count()).select_from(model).where(*conditions, before)
+        if join_for_filter or join_for_sort_section:
             position_stmt = position_stmt.join(
                 SectionModel, model.section_id == SectionModel.id
+            )
+        if join_for_sort_user:
+            position_stmt = position_stmt.join(
+                UserModel, model.author_id == UserModel.id
             )
         position: int = (await db.execute(position_stmt)).scalar_one() or 0
         return position, total

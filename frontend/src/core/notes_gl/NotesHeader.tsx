@@ -15,8 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { MobileCalendarDialog } from "@/lib/reusable/MobileCalendarDialog";
-import { DesktopCalendarPopover } from "@/lib/reusable/DesktopCalendarPopover";
+import { PeriodDatePicker } from "@/lib/reusable/PeriodDatePicker";
 import { DOC_STATUS_LABELS } from "./schemas";
 import { DocumentHeader } from "@/lib/reusable/DocumentTable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/DocumentTable/FilterField";
@@ -195,20 +194,12 @@ export const NotesHeader = ({
         onClear={() => onDateRangeChange(undefined)}
         widthClass="lg:w-[280px]"
       >
-        {isMobile ? (
-          <MobileCalendarDialog
-            dateRange={dateRange}
-            onSelect={onDateRangeChange}
-            placeholder="Обновлено..."
-          />
-        ) : (
-          <DesktopCalendarPopover
-            dateRange={dateRange}
-            onSelect={onDateRangeChange}
-            placeholder="Обновлено..."
-            triggerClassName="h-9 px-0 bg-transparent hover:bg-transparent text-sm flex items-center group-hover:text-foreground group-focus-within:text-foreground transition-colors"
-          />
-        )}
+        <PeriodDatePicker
+          dateRange={dateRange}
+          onSelect={onDateRangeChange}
+          placeholder="Обновлено..."
+          triggerClassName="h-9 px-0 bg-transparent hover:bg-transparent text-sm flex items-center group-hover:text-foreground group-focus-within:text-foreground transition-colors"
+        />
       </FilterField>
     </DocumentHeader>
   );

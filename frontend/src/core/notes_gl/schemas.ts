@@ -16,26 +16,10 @@ export const noteFormSchema = z.object({
     .max(255, "Максимум 255 символов"),
   content: z.string().optional(),
   section_id: z.string().min(1, "Раздел обязателен"),
-  // doc_status: z.enum([
-  //   "draft",
-  //   "pending",
-  //   "approved",
-  //   "active",
-  //   "archived",
-  // ]),
-  doc_status: z.nativeEnum(NoteUpdateSchemaDocStatus),
+  doc_status: z.enum(NoteUpdateSchemaDocStatus),
   doc_number: z.string().max(64).optional(),
   doc_date: z.string().optional(),
-  // or_tags: z
-  //   .array(
-  //     z.string().regex(tagPattern, "Формат тега: пространство:значение")
-  //   )
-  //   .optional(),
-  // and_tags: z
-  //   .array(
-  //     z.string().regex(tagPattern, "Формат тега: пространство:значение")
-  //   )
-  //   .optional(),
+
   // ✅ Используем переиспользуемый валидатор тегов из каркаса
   or_tags: tagsArraySchema.optional(),
   and_tags: tagsArraySchema.optional(),
@@ -55,14 +39,6 @@ export const CREATE_DEFAULTS: NoteFormData = {
   and_tags: [],
   version: undefined,
 };
-
-// export const DOC_STATUS_LABELS: Record<string, string> = {
-//   draft: "Черновик",
-//   pending: "На утверждении",
-//   approved: "Утверждён",
-//   active: "Действует",
-//   archived: "Архив",
-// };
 
 // В конец notes/schemas.ts (реэкспорт для обратной совместимости с NotesPage)
 export {
