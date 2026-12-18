@@ -24,7 +24,7 @@ from app.core.sections.models import SectionModel
 from app.core.users.models import UserModel
 
 
-def _access_view(warehouse: InvWarehouseModel) -> DocumentAccessView:
+def access_view(warehouse: InvWarehouseModel) -> DocumentAccessView:
     """Явный маппинг склада в контракт resolve_access (без Protocol и cast)."""
     return DocumentAccessView(
         id=warehouse.id,
@@ -501,7 +501,7 @@ class CRUDInvWarehouse(
         # ✅ Правило №45: статический анализатор не сопоставляет
         # дескрипторы Mapped[... модели] с аннотациями значений протокола.
         # В рантайме совместимость гарантирована миксинами.
-        access = await access_service.resolve_access(user, _access_view(warehouse))
+        access = await access_service.resolve_access(user, access_view(warehouse))
         if not access.visible:
             return None
         return warehouse
@@ -534,7 +534,7 @@ class CRUDInvWarehouse(
 
         access_service = AccessService(db)
         access: AccessResult = await access_service.resolve_access(
-            user, _access_view(warehouse)
+            user, access_view(warehouse)
         )
         if access.level < 2:
             raise WarehousePermissionError(
@@ -653,7 +653,7 @@ class CRUDInvWarehouse(
             raise WarehouseNotFoundError("Склад не найден")
 
         access_service = AccessService(db)
-        access = await access_service.resolve_access(user, _access_view(warehouse))
+        access = await access_service.resolve_access(user, access_view(warehouse))
         if access.level < 2:
             raise WarehouseNotFoundError("Склад не найден")
 
@@ -727,7 +727,7 @@ class CRUDInvWarehouse(
             raise WarehouseNotFoundError("Склад не найден")
 
         access_service = AccessService(db)
-        access = await access_service.resolve_access(user, _access_view(warehouse))
+        access = await access_service.resolve_access(user, access_view(warehouse))
         if not access.can_delete:
             raise WarehouseNotFoundError("Склад не найден")
 
