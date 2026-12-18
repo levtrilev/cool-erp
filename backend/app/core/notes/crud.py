@@ -377,6 +377,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             or_(
                 model.editing_by_user_id.is_(None),  # свободно
                 model.editing_since < cutoff,  # истекло
+                model.editing_by_user_id == user_id,   # ✅ это я же — можно перехватить/продлить
             ),
         ]
         if not is_superadmin:
@@ -389,6 +390,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
             .returning(model.id)
         )
         locked_id = (await db.execute(stmt)).scalar_one_or_none()
+
         if locked_id is None:
             # Повторная проверка
             note = await self.get_for_user(

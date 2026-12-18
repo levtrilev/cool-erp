@@ -1,15 +1,15 @@
 """FastAPI роутер для складов с блокировками (Правило №40, часть 7)
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import logging
-from typing import cast
+from typing import cast, Any
 import uuid
-
+from datetime import datetime
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.access.schemas import UserProtocol
 from app.core.audit import service as audit_service
 from app.core.auth.dependencies import DBSession, CurrentUser
-from app.core.schemas import ApiResponse, PaginatedResponse
+from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder
 from app.modules.inventory.warehouses.crud import (
     crud_warehouse,
     WarehouseNotFoundError,
@@ -21,6 +21,8 @@ from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
     InvWarehouseResponseSchema,
     InvWarehouseUpdateSchema,
+    WarehouseSortField,
+    WarehousePositionResponseSchema,
 )
 from app.modules.inventory.warehouses.service import warehouse_service
 
@@ -32,15 +34,26 @@ router = APIRouter(prefix="/inventory/warehouses", tags=["Inventory: warehouses"
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[InvWarehouseResponseSchema]],
+    operation_id="listWarehousesInventoryWarehousesGet",
 )
 async def list_warehouses(
     db: DBSession,
     session: CurrentUser,
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, gt=0, le=1000),   # ✅ защита от ZeroDivisionError
+    limit: int = Query(100, gt=0, le=1000),
     search: str | None = None,
+    # ✅ НОВЫЕ ПАРАМЕТРЫ
+    sort_by: WarehouseSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_name: str | None = None,
+    filter_description: str | None = None,
+    filter_section_name: str | None = None,
+    filter_author_name: str | None = None,
 ) -> ApiResponse[PaginatedResponse[InvWarehouseResponseSchema]]:
-    """Список складов с контролем доступа через AccessService (все 5 слоёв)."""
     items, total = await crud_warehouse.get_multi(
         db,
         user=cast(UserProtocol, session),
@@ -49,6 +62,16 @@ async def list_warehouses(
         skip=skip,
         limit=limit,
         search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_section_id=filter_section_id,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
+        filter_author_id=filter_author_id,
+        filter_name=filter_name,
+        filter_description=filter_description,
+        filter_section_name=filter_section_name,
+        filter_author_name=filter_author_name,
     )
     return ApiResponse(
         success=True,
@@ -62,9 +85,63 @@ async def list_warehouses(
     )
 
 
+# ✅ ВАЖНО: /{warehouse_id}/position ДО /{warehouse_id} (п.32)
+@router.get(
+    "/{warehouse_id}/position",
+    response_model=ApiResponse[WarehousePositionResponseSchema],
+    operation_id="getWarehousePositionInventoryWarehousesWarehouseIdPositionGet",
+)
+async def get_warehouse_position(
+    warehouse_id: uuid.UUID,
+    db: DBSession,
+    session: CurrentUser,
+    search: str | None = None,
+    sort_by: WarehouseSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_section_id: uuid.UUID | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
+    filter_author_id: uuid.UUID | None = None,
+    filter_name: str | None = None,
+    filter_description: str | None = None,
+    filter_section_name: str | None = None,
+    filter_author_name: str | None = None,
+) -> ApiResponse[WarehousePositionResponseSchema]:
+    """Позиция записи для умной навигации (ревизия №18). Read-only."""
+    try:
+        position, total = await crud_warehouse.get_position(
+            db,
+            warehouse_id=warehouse_id,
+            user=cast(UserProtocol, session),
+            tenant_id=session.tenant_id,
+            is_superadmin=bool(session.is_superadmin),
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            filter_section_id=filter_section_id,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
+            filter_author_id=filter_author_id,
+            filter_name=filter_name,
+            filter_description=filter_description,
+            filter_section_name=filter_section_name,
+            filter_author_name=filter_author_name,
+        )
+    except WarehouseNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    return ApiResponse(
+        success=True,
+        message="Позиция получена",
+        data=WarehousePositionResponseSchema(position=position, total=total),
+    )
+
+
 @router.post(
     "/",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="createWarehouseInventoryWarehousesPost",
 )
 async def create_warehouse(
     data: InvWarehouseCreateSchema,
@@ -82,7 +159,6 @@ async def create_warehouse(
             is_superadmin=bool(session.is_superadmin),
         )
 
-        # ✅ Аудит создания — в той же транзакции, через сервис
         await audit_service.log_data_create(
             db,
             tenant_id=warehouse.tenant_id,
@@ -93,15 +169,18 @@ async def create_warehouse(
             changes=data.model_dump(mode="json"),
         )
 
-
-        await db.commit()          # ✅ ОДИН коммит на всю операцию
+        await db.commit()
         await db.refresh(warehouse)
     except PermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка создания склада: %s", str(exc), exc_info=True)
+        logger.error(
+            "Ошибка создания склада: %s", str(exc), exc_info=True
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка создания склада",
@@ -117,6 +196,7 @@ async def create_warehouse(
 @router.get(
     "/{warehouse_id}",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="getWarehouseInventoryWarehousesWarehouseIdGet",
 )
 async def get_warehouse(
     warehouse_id: uuid.UUID,
@@ -132,7 +212,9 @@ async def get_warehouse(
         is_superadmin=bool(session.is_superadmin),
     )
     if warehouse is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Склад не найден")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Склад не найден"
+        )
     return ApiResponse(
         success=True,
         message="Склад получен",
@@ -143,6 +225,7 @@ async def get_warehouse(
 @router.put(
     "/{warehouse_id}",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="updateWarehouseInventoryWarehousesWarehouseIdPut",
 )
 async def update_warehouse(
     warehouse_id: uuid.UUID,
@@ -151,13 +234,12 @@ async def update_warehouse(
     session: CurrentUser,
 ) -> ApiResponse[InvWarehouseResponseSchema]:
     """Сохранение с проверкой версии (409), блокировки (423) и контроля доступа."""
-    # ✅ old_values собираем ДО warehouse_service.update — иначе diff будет old == new
     warehouse_before = await crud_warehouse.get(db, id=warehouse_id)
-    old_values: dict[str, uuid.UUID | str | None] = {}
+    old_values: dict[str, Any] = {}
     if warehouse_before:
-        for field in InvWarehouseUpdateSchema.model_fields:
-            if field in data.model_dump(exclude_unset=True):
-                old_values[field] = getattr(warehouse_before, field, None)
+        dump = data.model_dump(exclude_unset=True)
+        for field in dump:
+            old_values[field] = getattr(warehouse_before, field, None)
 
     try:
         warehouse = await warehouse_service.update(
@@ -170,7 +252,6 @@ async def update_warehouse(
             is_superadmin=bool(session.is_superadmin),
         )
 
-        # ✅ Аудит обновления — в той же транзакции, через сервис
         await audit_service.log_data_update(
             db,
             tenant_id=warehouse.tenant_id,
@@ -182,24 +263,37 @@ async def update_warehouse(
             new_values=data.model_dump(exclude_unset=True),
         )
 
-
-        await db.commit()          # ✅ ОДИН коммит на update + audit
+        await db.commit()
         await db.refresh(warehouse)
+
     except WarehouseNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except WarehouseVersionConflictError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except WarehouseEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except WarehousePermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка обновления склада %s: %s", warehouse_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка обновления склада %s: %s",
+            warehouse_id,
+            str(exc),
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка обновления склада",
@@ -215,6 +309,7 @@ async def update_warehouse(
 @router.delete(
     "/{warehouse_id}",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="deleteWarehouseInventoryWarehousesWarehouseIdDelete",
 )
 async def delete_warehouse(
     warehouse_id: uuid.UUID,
@@ -231,31 +326,30 @@ async def delete_warehouse(
             current_tenant_id=session.tenant_id,
             is_superadmin=bool(session.is_superadmin),
         )
-
-        # ✅ Аудит удаления — в той же транзакции, через сервис
-        await audit_service.log_data_delete(
-            db,
-            tenant_id=warehouse.tenant_id,
-            user_id=session.id,
-            entity_type="warehouse",
-            entity_id=warehouse.id,
-            entity_name=warehouse.name,
-        )
-
-
-        await db.commit()          # ✅ ОДИН коммит на delete + audit
+        await db.commit()
     except WarehouseNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except WarehouseEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except WarehousePermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка удаления склада %s: %s", warehouse_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка удаления склада %s: %s",
+            warehouse_id,
+            str(exc),
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка удаления склада",
@@ -272,10 +366,10 @@ async def delete_warehouse(
 # БЛОКИРОВКИ РЕДАКТИРОВАНИЯ (Правило №40, часть 7.1)
 # ================================================================
 
-
 @router.post(
     "/{warehouse_id}/lock",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="acquireWarehouseLockInventoryWarehousesWarehouseIdLockPost",
 )
 async def acquire_warehouse_lock(
     warehouse_id: uuid.UUID,
@@ -292,23 +386,31 @@ async def acquire_warehouse_lock(
             user_id=session.id,
             is_superadmin=bool(session.is_superadmin),
         )
-
-
-
         await db.commit()
         await db.refresh(warehouse)
     except WarehouseNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except WarehouseEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except WarehousePermissionError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка захвата блокировки склада %s: %s", warehouse_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка захвата блокировки склада %s: %s",
+            warehouse_id,
+            str(exc),
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка захвата блокировки",
@@ -324,6 +426,7 @@ async def acquire_warehouse_lock(
 @router.delete(
     "/{warehouse_id}/lock",
     response_model=ApiResponse[InvWarehouseResponseSchema],
+    operation_id="releaseWarehouseLockInventoryWarehousesWarehouseIdLockDelete",
 )
 async def release_warehouse_lock(
     warehouse_id: uuid.UUID,
@@ -340,20 +443,26 @@ async def release_warehouse_lock(
             user_id=session.id,
             is_superadmin=bool(session.is_superadmin),
         )
-
-
-
         await db.commit()
         await db.refresh(warehouse)
     except WarehouseNotFoundError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
     except WarehouseEditingLockedError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
     except Exception as exc:
         await db.rollback()
-        logger.error("Ошибка освобождения блокировки склада %s: %s", warehouse_id, str(exc), exc_info=True)
+        logger.error(
+            "Ошибка освобождения блокировки склада %s: %s",
+            warehouse_id,
+            str(exc),
+            exc_info=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка освобождения блокировки",

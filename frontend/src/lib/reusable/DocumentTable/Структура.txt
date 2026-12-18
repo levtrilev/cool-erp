@@ -1,0 +1,12 @@
+frontend/src/lib/reusable/DocumentTable/
+├── cells/
+│   ├── DateCell.tsx              # Дата/дата-время: iso + withTime, «—» при пустом, Intl.DateTimeFormat module-level
+│   ├── DocumentNameCell.tsx      # Название-ссылка документа: кнопка + Lock при isLocked, fallback «Без номера», withTooltip (Правило №39)
+│   ├── NullableTextCell.tsx      # Денормализованное имя/текст: value || "—" + withTooltip (Правило №42)
+│   └── index.ts                  # Barrel: DocumentNameCell, NullableTextCell, DateCell
+├── ColumnHeaderMenu.tsx          # Меню сортировки/фильтрации заголовков таблиц; generic TId, ColumnDef<TId>, ColumnStates<TId>
+├── DocumentHeader.tsx            # Универсальный каркас заголовка страницы документа: кнопки, счётчики, слот для фильтров
+├── DocumentListSkeleton.tsx      # Универсальный скелетон для таблиц и карточек во время загрузки
+├── DocumentTable.tsx             # Универсальная таблица: columns, generic TId, ресайз, sticky-заголовки, группировка, renderCell, skeleton/empty-state, stopPropagation
+├── FilterField.tsx               # Обёртка поля фильтра: иконка, рамка, кнопка очистки X
+└── Pagination.tsx                # Универсальная пагинация: grid 1fr auto 1fr («Показано» слева, навигация по центру)
