@@ -1,22 +1,32 @@
+// frontend/src/components/hooks/useResizableColumns.ts
 import { useState, useCallback, useRef, useEffect } from "react";
 
-interface ResizableColumn {
-  id: string;
+interface ResizableColumn<TId extends string = string> {
+  id: TId;
   initialWidth: number;
   minWidth?: number;
 }
 
-export function useResizableColumns(
-  columns: ResizableColumn[],
-  storageKey?: string
-) {
+/**
+ * ✅ Generic по union id колонок.
+ * `widths` типизирован Record<TId, number> — без кастов `as keyof typeof widths`.
+ */
+export function useResizableColumns<TId extends string>(
+  columns: readonly ResizableColumn<TId>[],
+  storageKey?: string,
+): {
+  widths: Record<TId, number>;
+  handleMouseDown: (columnId: TId, e: React.MouseEvent) => void;
+  resetWidths: () => void;
+} {
   // Загружаем сохранённые ширины из localStorage или используем начальные
-  const [widths, setWidths] = useState<Record<string, number>>(() => {
+  const [widths, setWidths] = useState<Record<TId, number>>(() => {
     if (storageKey) {
       try {
         const saved = localStorage.getItem(storageKey);
         if (saved) {
-          return JSON.parse(saved);
+          // ✅ Данные из localStorage — граница, один каст на входе.
+          return JSON.parse(saved) as Record<TId, number>;
         }
       } catch (e) {
         console.error("Failed to load column widths:", e);
@@ -24,13 +34,13 @@ export function useResizableColumns(
     }
     return columns.reduce(
       (acc, col) => ({ ...acc, [col.id]: col.initialWidth }),
-      {}
+      {} as Record<TId, number>,
     );
   });
 
   const isResizing = useRef(false);
-  const currentColumn = useRef<string | null>(null);
-  const nextColumn = useRef<string | null>(null);
+  const currentColumn = useRef<TId | null>(null);
+  const nextColumn = useRef<TId | null>(null);
   const startX = useRef(0);
   const startWidth = useRef(0);
   const startNextWidth = useRef(0);
@@ -47,15 +57,15 @@ export function useResizableColumns(
   }, [widths, storageKey]);
 
   const handleMouseDown = useCallback(
-    (columnId: string, e: React.MouseEvent) => {
+    (columnId: TId, e: React.MouseEvent) => {
       e.preventDefault();
-      
+
       // Находим индекс текущей колонки и следующей
       const currentIndex = columns.findIndex((c) => c.id === columnId);
       const nextIndex = currentIndex + 1;
-      
+
       if (nextIndex >= columns.length) return; // Нельзя тянуть последнюю колонку
-      
+
       isResizing.current = true;
       currentColumn.current = columnId;
       nextColumn.current = columns[nextIndex].id;
@@ -66,26 +76,28 @@ export function useResizableColumns(
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
     },
-    [columns, widths]
+    [columns, widths],
   );
 
   const handleMouseMove = useCallback((e: MouseEvent) => {
     if (!isResizing.current || !currentColumn.current || !nextColumn.current) return;
 
     const deltaX = e.clientX - startX.current;
-    
+
     const currentMinWidth = columns.find((c) => c.id === currentColumn.current)?.minWidth || 50;
     const nextMinWidth = columns.find((c) => c.id === nextColumn.current)?.minWidth || 50;
-    
+
     const newCurrentWidth = startWidth.current + deltaX;
     const newNextWidth = startNextWidth.current - deltaX;
-    
+
     // Проверяем минимальные ширины для обеих колонок
     if (newCurrentWidth >= currentMinWidth && newNextWidth >= nextMinWidth) {
+      const cur = currentColumn.current;
+      const nxt = nextColumn.current;
       setWidths((prev) => ({
         ...prev,
-        [currentColumn.current!]: newCurrentWidth,
-        [nextColumn.current!]: newNextWidth,
+        [cur]: newCurrentWidth,
+        [nxt]: newNextWidth,
       }));
     }
   }, [columns]);
@@ -114,7 +126,7 @@ export function useResizableColumns(
   const resetWidths = useCallback(() => {
     const defaultWidths = columns.reduce(
       (acc, col) => ({ ...acc, [col.id]: col.initialWidth }),
-      {}
+      {} as Record<TId, number>,
     );
     setWidths(defaultWidths);
     if (storageKey) {

@@ -33,6 +33,12 @@ export const MENU_CONFIG: MenuItem[] = [
         path: "/notes",
         icon: FileText,
       },
+            {
+        id: "notes-gl",
+        label: "Заметки GL",
+        path: "/notes-gl",
+        icon: FileText,
+      },
       {
         id: "warehouses",
         label: "Склады",

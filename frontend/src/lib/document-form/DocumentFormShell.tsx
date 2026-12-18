@@ -50,6 +50,7 @@ import type {
   DocumentFormState,
 } from "./documentFormTypes";
 import { DOC_STATUS_LABELS, parseTags, joinTags } from "./documentFormHelpers";
+import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
 
 /**
  * Геометрия окна документа (секция `dialog` задания cool-erp-form v1.2).
@@ -465,11 +466,10 @@ export function DocumentFormShell<
                       name={"doc_date" as Path<TFormData>}
                       control={control}
                       render={({ field }) => (
-                        <Input
-                          id={`${formId}-doc_date`}
-                          type="date"
-                          {...field}
-                          value={(field.value as string) ?? ""}
+                        <SingleDatePicker
+                          value={(field.value as string) || undefined}
+                          onChange={(val) => field.onChange(val ?? "")}
+                          placeholder="Выберите дату"
                           disabled={readOnly}
                         />
                       )}
