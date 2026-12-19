@@ -2,11 +2,10 @@
 
 import uuid
 import logging
-from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.outbox import outbox
-from app.modules.inventory.warehouses.crud import _access_view, crud_warehouse
+from app.modules.inventory.warehouses.crud import access_view, crud_warehouse
 from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
@@ -14,10 +13,6 @@ from app.modules.inventory.warehouses.schemas import (
 )
 from app.core.access.schemas import AccessResult, UserProtocol
 from app.core.access.service import AccessService
-
-# ✅ Избегаем циклического импорта — UserModel нужен только для типизации
-# if TYPE_CHECKING:
-#     from app.core.users.models import UserModel
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +46,7 @@ class WarehouseService:
 
         access_service = AccessService(db)
         access: AccessResult = await access_service.resolve_access(
-            user, _access_view(warehouse)
+            user, access_view(warehouse)
         )
 
         if not access.visible or access.level < 2:
@@ -102,7 +97,7 @@ class WarehouseService:
         deleted = await crud_warehouse.mark_deleted(
             db,
             warehouse_id=warehouse_id,
-            user=user,  # ✅ НОВОЕ: передача user для контроля доступа
+            user=user,  # ✅ передача user для контроля доступа
             tenant_id=current_tenant_id,
             user_id=user_id,
             is_superadmin=is_superadmin,

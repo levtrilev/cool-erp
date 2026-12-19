@@ -231,6 +231,7 @@ export const NotesPageGL = () => {
         docId: editingNote?.id,
         readOnly: readOnly,
         apiBaseUrl: "/api/v1/notes",
+
     });
 
     const items = data?.data?.items ?? [];

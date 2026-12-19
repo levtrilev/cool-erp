@@ -12,6 +12,7 @@ import {
 import type { NoteResponseSchema } from "@/api/generated/coolERP.schemas";
 import { DOC_STATUS_LABELS } from "../schemas";
 import { getNoteGroupDate, type NoteResponseWithNames } from "../notes.utils";
+import type { ColumnId } from "../notes.constants";
 import { withTooltip } from "@/lib/reusable/withTooltip";
 
 const VISIBLE_FIELDS_COUNT = 3;
@@ -34,7 +35,7 @@ interface NotesCardsProps {
     onDelete: (id: string) => void;
     highlightedId: string | null;
     isFetching?: boolean;
-    sortColumnId: string | null;
+    sortColumnId: ColumnId | null;
 }
 
 export const NotesCards = ({

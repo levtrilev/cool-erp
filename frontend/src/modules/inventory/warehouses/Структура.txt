@@ -1,0 +1,12 @@
+src/modules/inventory/warehouses/
+├── WarehousesPage.tsx          (Главный файл: запрос, стейты, вызов таблицы)
+├── WarehousesHeader.tsx        (Тонкая обертка над DocumentHeader)
+├── schemas.ts                  (Zod-схема и дефолты)
+├── EditWarehouseModal.tsx      (Тонкая обертка над DocumentFormShell)
+├── WarehouseCustomFields.tsx   (Кастомные поля: Название, Описание)
+├── warehouses.constants.ts     (COLUMNS, SORT_FILTER_COLUMNS)
+├── warehouses.utils.ts         (toStoredWarehouses, fromStoredWarehouses, locateRecord)
+│
+└── components/
+    ├── WarehousesTable.tsx     (Тонкая обертка над DocumentTable)
+    └── WarehousesCards.tsx     (Карточки для мобилки)

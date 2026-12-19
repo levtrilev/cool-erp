@@ -11,15 +11,15 @@ import { useDocumentSave, mapStatusForCreate } from "@/lib/document-form/useDocu
 import {
   DocumentFormShell,
   type DocumentDialogSize,
-} from "@/lib/document-form/DocumentFormShell";import { NoteCustomFields } from "./NoteCustomFields";
+} from "@/lib/document-form/DocumentFormShell"; import { NoteCustomFields } from "./NoteCustomFields";
 import { noteFormSchema, CREATE_DEFAULTS, type NoteFormData } from "./schemas";
 import { mapEnumByValue } from "@/lib/document-form/documentFormHelpers";
 
 // Константа геометрии этого типа документа (вне компонента):
 const NOTE_DIALOG_SIZE: DocumentDialogSize = {
   width: 720,
-  minWidth: 560,
-  minHeight: 420,
+  minWidth: 0,
+  minHeight: 0,
   maxWidth: "92vw",
   maxHeight: "90vh",
 };

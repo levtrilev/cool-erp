@@ -1,8 +1,9 @@
 // frontend/src/core/notes/notes.utils.ts
 import { getNotesNotesGet } from "@/api/generated/notes/notes";
-import type {
-  NoteResponseSchema,
-  TablePreferenceSchema,
+import {
+  NoteSortField,
+  type NoteResponseSchema,
+  type TablePreferenceSchema,
 } from "@/api/generated/coolERP.schemas";
 import {
   columnStatesToStored,
@@ -76,9 +77,13 @@ const formatGroupDate = (iso: string | null | undefined): string =>
 
 export const getNoteGroupDate = (
   item: NoteResponseSchema,
-  sortColumnId: string | null,
+  sortColumnId: ColumnId | null,
 ): string | null => {
-  if (sortColumnId === "doc_date") return formatGroupDate(item.doc_date);
-  if (sortColumnId === "updated_at") return formatGroupDate(item.updated_at);
+  if (sortColumnId === NoteSortField.doc_date) {
+    return formatGroupDate(item.doc_date);
+  }
+  if (sortColumnId === NoteSortField.updated_at) {
+    return formatGroupDate(item.updated_at);
+  }
   return null;
 };
