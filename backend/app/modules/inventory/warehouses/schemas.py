@@ -1,7 +1,7 @@
 """Pydantic-схемы для складов."""
 import uuid
 from datetime import date, datetime
-
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -62,3 +62,22 @@ class InvWarehouseResponseSchema(BaseModel):
     updated_by_user_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
     deleted_by_user_id: uuid.UUID | None = None
+
+
+class WarehouseSortField(str, Enum):
+    """Whitelist колонок для сортировки."""
+    NAME = "name"
+    DESCRIPTION = "description"
+    SECTION_NAME = "section_name"
+    AUTHOR_NAME = "author_name"
+    UPDATED_AT = "updated_at"
+
+
+class WarehousePositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)
