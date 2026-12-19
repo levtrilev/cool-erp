@@ -1,10 +1,11 @@
-"""Фиксация SQL build_access_filter (compile(literal_binds=True)) — шаг 0 плана.
+"""Фиксация SQL build_access_filter (compile(literal_binds=True)) — шаг 0 плана, итог №44.
 
 Цель (doc/concepts/pyright_mode_revision.md, §4): зафиксировать структуру
-SQL-фильтра видимости так, чтобы будущий рефакторинг №44 (идиоматический
-SQLAlchemy вместо or_(is_(None), op("=")(cast([], ARRAY)))) дал дифф
-не более чем в одном предикате — любое смещение структуры становится
-явным падением теста.
+SQL-фильтра видимости так, чтобы любое смещение алгоритма стало явным
+падением теста. №44 (ред. 2) сдержал обещание: дифф получился ровно
+в одном предикате пустоты тегов — `or_(is_(None), op("=")(cast([], ARRAY)))`
+заменён на `coalesce(cardinality(col), 0) = 0`; остальной SQL байт-в-байт
+прежний (тенант с исключением platform, разделы, `&&`, `<@`).
 
 Дополнительно — прогон на фикстуре: NULL, [], непустой, смешанный (§6.6/§6.7)
 на уровне SQL через crud_goods.get_multi.
@@ -26,9 +27,9 @@ from tests.test_sales.conftest import create_goods
 TENANT_PREDICATE = "public.sales_goods.tenant_id ="
 PLATFORM_SUBQUERY = "public.sections.section_type = 'platform'"
 SECTION_IN = "public.sales_goods.section_id IN ("
-EMPTY_ARRAY = "CAST(ARRAY[] AS VARCHAR[])"
-OR_IS_NULL = "public.sales_goods.or_tags IS NULL"
-AND_IS_NULL = "public.sales_goods.and_tags IS NULL"
+# Предикат «тегов нет» после №44 (func.coalesce + func.cardinality)
+EMPTY_TAGS_OR = "coalesce(cardinality(public.sales_goods.or_tags), 0) = 0"
+EMPTY_TAGS_AND = "coalesce(cardinality(public.sales_goods.and_tags), 0) = 0"
 
 
 def _compile_sql(expr: ColumnElement[bool]) -> str:
@@ -62,6 +63,7 @@ class TestSqlPinning:
         assert "&&" not in sql
         assert "<@" not in sql
         assert "IS NULL" not in sql
+        assert "coalesce" not in sql  # теговая логика не строится вовсе
 
     async def test_or_switch_empty_tags_predicate(
         self,
@@ -79,11 +81,14 @@ class TestSqlPinning:
         assert expr is not None
 
         sql = _compile_sql(expr)
-        assert OR_IS_NULL in sql
-        assert f"public.sales_goods.or_tags = {EMPTY_ARRAY}" in sql
+        # №44: предикат пустоты через coalesce(cardinality(...), 0) = 0
+        assert EMPTY_TAGS_OR in sql
         # Пользователь без тегов → оператор пересечения не добавляется
         assert "&&" not in sql
         assert "<@" not in sql
+        # Старый рендер (обход из правила №44 ред. 1) полностью ушёл
+        assert "IS NULL" not in sql
+        assert "CAST(ARRAY[]" not in sql
 
     async def test_tagged_user_gets_intersection_and_subset_operators(
         self,
@@ -104,8 +109,8 @@ class TestSqlPinning:
         assert "public.sales_goods.or_tags && ARRAY['red']" in sql
         assert "public.sales_goods.and_tags <@ ARRAY['red']" in sql
         # «Нет тегов» (§6.6) присутствует в обоих измерениях
-        assert OR_IS_NULL in sql
-        assert AND_IS_NULL in sql
+        assert EMPTY_TAGS_OR in sql
+        assert EMPTY_TAGS_AND in sql
 
     async def test_superadmin_has_no_tenant_predicate(
         self, db_session: AsyncSession, goods_env: dict

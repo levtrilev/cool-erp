@@ -29,8 +29,8 @@ from sqlalchemy import (
     ColumnElement,
     String,
     and_,
-    cast as sql_cast,   # ✅ Алиас, чтобы не конфликтовать с typing.cast
     false,
+    func,
     literal,
     not_,
     or_,
@@ -651,20 +651,13 @@ class AccessService:
         NULL и пустой массив трактуются одинаково: тегов нет.
 
         Используется в SQL-фильтре для проверки правила «нет тегов» (§6.6).
+
+        №44 (ред. 2): идиоматический SQLAlchemy — cardinality(NULL) = NULL,
+        coalesce сворачивает его в 0. Динамические атрибуты func.* дают
+        Unknown внутри выражения; граница закрыта аннотацией
+        ColumnElement[bool] на возврате.
         """
-        empty_tags: list[str] = []
-        # ✅ Аннотация изменена на ColumnElement[Sequence[str]]
-        # sql_cast возвращает Cast[Sequence[str]], потому что в тайп-стабах
-        # SQLAlchemy тип ARRAY имеет параметр Sequence, а не list.
-        # ColumnElement инвариантен, поэтому типы должны совпадать точно.
-        empty_array: ColumnElement[Sequence[str]] = sql_cast(
-            empty_tags,
-            ARRAY(String),
-        )
-        return or_(
-            column.is_(None),            # массив равен NULL
-            column.op("=")(empty_array), # массив равен []
-        )
+        return func.coalesce(func.cardinality(column), 0) == 0
 # ====================================
 
 
