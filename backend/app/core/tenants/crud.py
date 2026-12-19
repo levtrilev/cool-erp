@@ -1,7 +1,8 @@
-# backend/app/core/tenant/crud.py
+# backend/app/core/tenants/crud.py
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, or_, func
+from sqlalchemy.sql.elements import ColumnElement
 from app.core.tenants.models import TenantModel
 from app.core.users.models import UserModel
 from typing import Optional
@@ -112,24 +113,24 @@ class CRUDTenant:
             count_query = select(func.count(TenantModel.id)).where(TenantModel.id == user_tenant_id)
 
         # Базовые фильтры
-        filters = []
+        filters: list[ColumnElement[bool]] = []
         
         if active_only:
-            filters.append(TenantModel.active == True) # pyright: ignore[reportUnknownMemberType]
-        
+            filters.append(TenantModel.active == True)
+
         if search:
             search_pattern = f"%{search}%"
-            filters.append( # pyright: ignore[reportUnknownMemberType]
+            filters.append(
                 or_(
                     TenantModel.name.ilike(search_pattern),
                     TenantModel.description.ilike(search_pattern)
                 )
             )
-        
+
         # Применяем фильтры
         if filters:
-            query = query.where(*filters) # pyright: ignore[reportUnknownArgumentType]
-            count_query = count_query.where(*filters) # pyright: ignore[reportUnknownArgumentType]
+            query = query.where(*filters)
+            count_query = count_query.where(*filters)
             
         # Получаем общее количество
         total_result = await db.execute(count_query)

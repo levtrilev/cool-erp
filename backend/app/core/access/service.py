@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timezone # pyright: ignore[reportUnusedImport]
+from datetime import datetime
 from typing import Protocol
 from collections.abc import Sequence
 

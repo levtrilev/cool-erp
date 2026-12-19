@@ -5,7 +5,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.outbox import outbox
-from app.modules.inventory.warehouses.crud import access_view, crud_warehouse
+from app.modules.inventory.warehouses.crud import _access_view, crud_warehouse
 from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
@@ -46,7 +46,7 @@ class WarehouseService:
 
         access_service = AccessService(db)
         access: AccessResult = await access_service.resolve_access(
-            user, access_view(warehouse)
+            user, _access_view(warehouse)
         )
 
         if not access.visible or access.level < 2:

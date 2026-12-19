@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.modules import register_all_replication_handlers
 
 from app.core.events.replicator import replicator
-import app.core.user_preferences.models  # pyright: ignore[reportUnusedImport] # регистрация модели
+import app.core.user_preferences.models  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация модели
 
 # Импорт модулей с обработчиками для регистрации
 # import app.operations.replica.handlers  # noqa: F401
@@ -19,7 +19,7 @@ import app.core.user_preferences.models  # pyright: ignore[reportUnusedImport] #
 
 # ✅ ЭТО ДОЛЖНО БЫТЬ В САМОМ ВЕРХУ, до создания app
 # import app.core - это запустит __init__.py и импортирует все модели
-import app.core  # pyright: ignore[reportUnusedImport]  # импорт для инициализации моделей (обязательно для Alembic)
+import app.core  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация моделей ядра в SQLAlchemy Base (мапперы relationship)
 from app.core.auth.router import router as auth_router
 from app.core.audit.router import router as audit_router
 from app.core.config import settings

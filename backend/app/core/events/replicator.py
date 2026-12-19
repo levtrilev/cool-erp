@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, text, update # pyright: ignore[reportUnusedImport]
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import async_session
@@ -21,7 +21,6 @@ from app.core.events.models import (
     CoreReplicationTaskModel,
 )
 from app.core.events.handlers import (
-    REPLICATION_HANDLERS, # pyright: ignore[reportUnusedImport]
     SequenceGapError,
     get_handler,
     get_subscribed_domains,

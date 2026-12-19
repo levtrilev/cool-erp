@@ -2,10 +2,7 @@
 
 """Тесты регистрации новой организации с полной структурой доступа."""
 
-import uuid # pyright: ignore[reportUnusedImport]
-
 import pytest
-import pytest_asyncio # pyright: ignore[reportUnusedImport]
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

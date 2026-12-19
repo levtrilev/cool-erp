@@ -29,9 +29,10 @@ class SalesRegionModel(DocumentAccessMixin, DocumentLifecycleMixin, Base):
     - DocumentAccessMixin   → контракт доступа (ТЗ §3.3)
     - DocumentLifecycleMixin → состояние, блокировки, аудит времени
 
-    Модель реализует DocumentProtocol и DocumentClassProtocol
-    из core/access/service.py, что позволяет использовать
-    AccessService.resolve_access() и AccessService.build_access_filter().
+    Модель реализует DocumentClassProtocol из core/access/service.py
+    (контракт КЛАССА для build_access_filter()). Контракт экземпляра —
+    DocumentAccessView: он собирается хелпером _access_view() в
+    modules/sales/regions/crud.py для resolve_access() (Правило №47 ред. 2).
     """
 
     __tablename__ = "sales_regions"
@@ -96,7 +97,7 @@ class SalesRegionModel(DocumentAccessMixin, DocumentLifecycleMixin, Base):
         """Раздел документа является платформенным (ТЗ §4.3)."""
         from app.core.sections.models import SectionType
 
-        if self.section is None: # pyright: ignore[reportUnnecessaryComparison]
+        if self.section is None:  # pyright: ignore[reportUnnecessaryComparison]  # защита для несохранённых экземпляров; у сохранённых section_id NOT NULL
             return False
         return self.section.section_type == SectionType.PLATFORM
 

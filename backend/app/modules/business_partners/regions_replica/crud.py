@@ -105,9 +105,9 @@ class CRUDBpSalesRegionsReplica:
         """
         Получение реплики региона по ID оригинала.
 
-        ✅ Проверяет доступ через AccessService.resolve_access.
-        Реплика не реализует DocumentProtocol, поэтому используется
-        ручная проверка через _build_filter_core.
+        ✅ Доступ проверяется через AccessService.build_replica_access_filter():
+        реплика не является документом домена, поэтому doctype оригинала
+        ("sales_regions") передаётся явно; контракт модели — ReplicaClassProtocol.
         """
         model: type[BpSalesRegionsReplicaModel] = self.model
 

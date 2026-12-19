@@ -341,11 +341,57 @@ SQL-пиннинг сработал как tripwire: при переходе н�
 
 Итоговый аудит `doc/Rules`: упоминания `DocumentProtocol`/`ReplicaAccessView`/«нетипизируемые `func.*`» остались только в замороженных снимках (`backend_rules_261102.md`, `domains_architecture_replication_1.1.md`, `bak/`) и в легитимных исторических/запретительных формулировках ред. 2.
 
+## Чистка `pyright: ignore` и docstring-ов — выполнена 2026-12-19
+
+Пункт 6 плана. Объём: `pyright: ignore` + врущие docstring-и/комментарии в рабочих файлах; «copy»-файлы — на стороне пользователя (2026-12-19); мёртвые комментарии-блоки не тронуты (вынесены в «Наблюдения»).
+
+**Метод:** каждый `pyright: ignore` проверен эмпирически (удалён → pyright по файлу → diagnostics есть/нет). В текущей конфигурации (strict + починенный venv) активны `reportUnusedImport`, `reportUnknownMemberType`/`reportUnknownArgumentType`, `reportUnnecessaryComparison`, `reportPrivateUsage`.
+
+**Удалено/легитимизировано — 17 ignore в 11 файлах:**
+
+| Файл | Что сделано |
+|---|---|
+| `core/access/service.py` | неиспользуемые `date`, `timezone` удалены из datetime-импорта (ignore снят) |
+| `core/notes/crud.py`, `companies/crud.py` | `TYPE_CHECKING` не использовался → `from typing import Any` (Any используется); в companies снят мёртвый закомментированный TYPE_CHECKING-блок |
+| `core/events/replicator.py` | `update` не использовался → `select, text`; `REPLICATION_HANDLERS` не использовался → удалён из импорта |
+| `regions/crud.py` | `ACCESS_LEVEL_AUTHOR` не использовался → удалён из импорта |
+| `companies/models.py` | `String` не использовался → удалён; **починка типизацией**: `region: Mapped[Optional["BpSalesRegionsReplicaModel"]]` — `region_id` nullable=True, старый не-Optional annotation был ложью; ignore `reportUnnecessaryComparison` снят (проверка `is None` стала легитимной) |
+| `core/tenants/crud.py` | **починка типизацией**: `filters: list[ColumnElement[bool]] = []` — 4 Unknown-ignore сняты; истинная причина была не в `TenantModel.*` (он типизирован), а нетипизированном списке |
+| `tests/test_registration/test_new_tenant_registration.py` | неиспользуемые `uuid`, `pytest_asyncio` удалены |
+
+**Оставлено с обоснованием — 6 ignore:**
+- `modules/__init__.py` ×3 и `main.py` ×2 — side-effect-импорты (регистрация обработчиков репликации / моделей ядра в Base.metadata); `reportUnusedImport` активен, ignore — единственный механизм; добавлены явные комментарии «side-effect».
+- `regions/models.py` — `self.section is None`: `section_id` NOT NULL (тип честный), проверка — защита для несохранённых экземпляров; обоснование записано в комментарии к ignore.
+
+**Врущие docstring-и/комментарии исправлены:**
+- `regions/models.py` (docstring класса): «реализует DocumentProtocol» → DocumentClassProtocol (контракт КЛАССА для `build_access_filter`) + DocumentAccessView через `_access_view()` (Правило №47 ред. 2);
+- `regions_replica/crud.py`: «resolve_access + ручная проверка через _build_filter_core» → фактически `build_replica_access_filter()` с явным doctype оригинала, контракт `ReplicaClassProtocol`;
+- `main.py`: «(обязательно для Alembic)» → регистрация моделей ядра в SQLAlchemy Base (проект использует ручные SQL-скрипты, Alembic не применяется);
+- `warehouses/crud.py`: устаревший комментарий «Правило №45» про касты к протоколу → явный маппинг в DocumentAccessView;
+- `tenants/crud.py`, `tenants/models.py`: путь в шапке `core/tenant/` → `core/tenants/`.
+
+**Merge-коллизия (решение пользователя — вернуть конвенцию):** коммит shuvahind `eb3deff` («собрал 2», приехал через merge origin/main) переименовал `_access_view` → `access_view` в warehouses, потому что `service.py` импортирует хелпер из `crud.py` между модулями (→ `reportPrivateUsage`). По решению пользователя возвращено `_access_view` (конвенция Правила №47 ред. 2 и остальных 6 модулей; тест `test_view_mapping.py` снова собирается). Следствие: +1 диагностика `reportPrivateUsage` в `warehouses/service.py` — того же класса, что уже существующая в `goods/service.py` (долг, разрешение — на этапе debt-стадии).
+
+**Верификация:**
+
+| Прогон | Результат |
+|---|---|
+| pyright `backend/app/core/access` | **0 diagnostics** — инвариант №44 сохранён (правка импортов service.py безопасна) |
+| pyright `backend/app` | **142 → 143**: дельта ровно +1 ожидаемый `reportPrivateUsage` (warehouses/service.py); регрессий нет |
+| tests ×4 набора | **196 passed** (5:02) — поведение не изменилось; прогон после restore `_access_view` в warehouses, включает обновлённый `test_registration` |
+
+**Наблюдения для debt-стадии (НЕ тронуты в этой задаче):**
+- file-level `# type: ignore` в `test_new_tenant_registration.py` скрывает ~44 диагностики (нетипизированные фикстуры `client`, `login_and_get_cookie`, `db_session`);
+- сирота `main_custom.py` (ни на что не ссылается) и крупные мёртвые комментарии-блоки: `notes/crud.py` (~100 строк старой реализации), `app/core/__init__.py` (~20 строк), `main.py` (3 строки), `regions/crud.py` (закомментированные методы);
+- `service.py`: дублирующий импорт `SectionModel` с `# type: ignore` (строка 30) + закомментированный импорт `UserProtocol` (строка 25);
+- семья `cast(UserProtocol, session)` есть во всех роутерах (goods, regions, warehouses, orders, item_types, notes, user_preferences, users, companies) — не только в companies; реестр долга №47v2 §5.2, возможно, требует расширения;
+- `reportPrivateUsage` в `goods/service.py` и `warehouses/service.py` — конфликт конвенции `_access_view` с межмодульным импортом; нужно решение на debt-стадии (либо публичные имена там, где хелпер используется cross-module, либо принятые ignore).
+
 ## Дальше по плану
 3. ~~**№44**~~ — **выполнен 2026-12-19** (см. выше): идиоматический `func.*` + исправленная конфигурация Pyright; зона послабления не потребовалась
 4. ~~**№47 ред. 2 + №49**~~ — **выполнены 2026-12-19**: `Rule_47v2.md` + `Rule_49.md`; ред. 1 №47 → `bak/`
 5. ~~**Синхронизация документов**~~ — **выполнена 2026-12-19**: `backend_rules_261219.md`; №18 (`frontend_rules` + `Rule_18v2.md`); ТЗ репликации ред. 1.2; `knol_rules`
-6. **Чистка**: `pyright: ignore`, мёртвый код, врущие docstring-и (чистка «copy»-файлов передана пользователю — 2026-12-19)
-7. **Погасить pyright-долг** replica-crud/роутеров (~144 diagnostics) — типизацией generic-хелперов, не ослаблением
+6. ~~**Чистка**~~ — **выполнена 2026-12-19** (см. выше): `pyright: ignore` и врущие docstring-и; «copy»-файлы — на стороне пользователя; мёртвые блоки — в наблюдениях
+7. **Погасить pyright-долг** replica-crud/роутеров (143 diagnostics в `backend/app`) — типизацией generic-хелперов, не ослаблением
 
-Продолжить с чисткой (`pyright: ignore`/мёртвый код/docstring-и) или pyright-долгом?
+Продолжить с pyright-долгом? (чистка выполнена; «copy»-файлы и мёртвые блоки — на стороне пользователя)

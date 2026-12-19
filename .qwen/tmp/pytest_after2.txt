@@ -1,0 +1,39 @@
+C:\21\coolerp\backend\.venv\lib\site-packages\pytest_asyncio\plugin.py:300: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the "fixture" caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.10.11, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\21\coolerp\backend
+configfile: pytest.ini
+plugins: anyio-4.14.2, asyncio-1.4.1.post1
+asyncio: mode=strict, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 182 items / 1 error
+
+=================================== ERRORS ====================================
+_______ ERROR collecting tests/test_access_control/test_view_mapping.py _______
+ImportError while importing test module 'C:\21\coolerp\backend\tests\test_access_control\test_view_mapping.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+C:\Users\Lev\AppData\Local\Programs\Python\Python310\lib\importlib\__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+tests\test_access_control\test_view_mapping.py:21: in <module>
+    from app.modules.inventory.warehouses.crud import (
+E   ImportError: cannot import name '_access_view' from 'app.modules.inventory.warehouses.crud' (C:\21\coolerp\backend\app\modules\inventory\warehouses\crud.py)
+============================== warnings summary ===============================
+.venv\lib\site-packages\anyio\pytest_plugin.py:14
+  C:\21\coolerp\backend\.venv\lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+app\core\access\schemas.py:38
+  C:\21\coolerp\backend\app\core\access\schemas.py:38: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class AccessResult(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+ERROR tests/test_access_control/test_view_mapping.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+======================== 2 warnings, 1 error in 0.94s =========================

@@ -1,9 +1,9 @@
 """Модель компании — мастер-таблица домена business_partners."""
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, String, Text, text # pyright: ignore[reportUnusedImport]
+from sqlalchemy import Boolean, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -60,8 +60,9 @@ class BpCompanyModel(DocumentAccessMixin, DocumentLifecycleMixin, Base):
     )
     # ──────────────────────────────────────────────
     # ✅ Связь на РЕПЛИКУ регионов (не на оригинал — изоляция доменов)
+    # region_id nullable=True ⇒ связь может отсутствовать
     # ──────────────────────────────────────────────
-    region: Mapped["BpSalesRegionsReplicaModel"] = relationship(
+    region: Mapped[Optional["BpSalesRegionsReplicaModel"]] = relationship(
         "BpSalesRegionsReplicaModel",
         primaryjoin="BpCompanyModel.region_id == BpSalesRegionsReplicaModel.region_id",
         foreign_keys="BpCompanyModel.region_id",
@@ -106,7 +107,7 @@ class BpCompanyModel(DocumentAccessMixin, DocumentLifecycleMixin, Base):
     @property
     def region_name(self) -> str | None:
         """Название региона из реплики для ReferenceSelect (Правило №42)."""
-        if self.region is None: # pyright: ignore[reportUnnecessaryComparison]
+        if self.region is None:
             return None
         if self.region.is_deleted:
             return None

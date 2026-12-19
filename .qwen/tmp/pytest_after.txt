@@ -1,0 +1,28 @@
+ImportError while loading conftest 'C:\21\coolerp\backend\tests\conftest.py'.
+tests\conftest.py:26: in <module>
+    from app.main import app
+app\main.py:38: in <module>
+    from app.modules.business_partners.companies.router import router as companies_router
+app\modules\business_partners\__init__.py:11: in <module>
+    from app.modules.business_partners.companies.service import company_service
+app\modules\business_partners\companies\service.py:8: in <module>
+    from app.modules.business_partners.companies.crud import _access_view, crud_company
+app\modules\business_partners\companies\crud.py:18: in <module>
+    from app.modules.business_partners.companies.models import BpCompanyModel
+app\modules\business_partners\companies\models.py:24: in <module>
+    class BpCompanyModel(DocumentAccessMixin, DocumentLifecycleMixin, Base):
+.venv\lib\site-packages\sqlalchemy\orm\decl_api.py:849: in __init_subclass__
+    _as_declarative(cls._sa_registry, cls, cls.__dict__)
+.venv\lib\site-packages\sqlalchemy\orm\decl_base.py:245: in _as_declarative
+    return _MapperConfig.setup_mapping(registry, cls, dict_, None, {})
+.venv\lib\site-packages\sqlalchemy\orm\decl_base.py:326: in setup_mapping
+    return _ClassScanMapperConfig(
+.venv\lib\site-packages\sqlalchemy\orm\decl_base.py:562: in __init__
+    self._scan_attributes()
+.venv\lib\site-packages\sqlalchemy\orm\decl_base.py:1022: in _scan_attributes
+    collected_annotation = self._collect_annotation(
+.venv\lib\site-packages\sqlalchemy\orm\decl_base.py:1316: in _collect_annotation
+    extracted = _extract_mapped_subtype(
+.venv\lib\site-packages\sqlalchemy\orm\util.py:2373: in _extract_mapped_subtype
+    raise orm_exc.MappedAnnotationError(
+E   sqlalchemy.orm.exc.MappedAnnotationError: Type annotation for "BpCompanyModel.region" can't be correctly interpreted for Annotated Declarative Table form.  ORM annotations should normally make use of the ``Mapped[]`` generic type, or other ORM-compatible generic type, as a container for the actual type, which indicates the intent that the attribute is mapped. Class variables that are not intended to be mapped by the ORM should use ClassVar[].  To allow Annotated Declarative to disregard legacy annotations which don't use Mapped[] to pass, set "__allow_unmapped__ = True" on the class or a superclass this class. (Background on this error at: https://sqlalche.me/e/20/zlpr)

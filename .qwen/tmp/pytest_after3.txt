@@ -1,0 +1,64 @@
+C:\21\coolerp\backend\.venv\lib\site-packages\pytest_asyncio\plugin.py:300: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the "fixture" caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.10.11, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\21\coolerp\backend
+configfile: pytest.ini
+plugins: anyio-4.14.2, asyncio-1.4.1.post1
+asyncio: mode=strict, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 196 items
+
+tests\test_sales\test_goods_access_matrix.py ........................    [ 12%]
+tests\test_sales\test_goods_crud.py .................                    [ 20%]
+tests\test_sales\test_goods_service_create.py .........                  [ 25%]
+tests\test_sales\test_goods_sql_pinning.py ......                        [ 28%]
+tests\test_business_partners\test_company_access_matrix.py ............. [ 35%]
+...........                                                              [ 40%]
+tests\test_business_partners\test_company_crud.py .................      [ 49%]
+tests\test_business_partners\test_company_service_create.py ........     [ 53%]
+tests\test_access_control\test_document_access.py ...................... [ 64%]
+....................                                                     [ 75%]
+tests\test_access_control\test_view_contract.py .....                    [ 77%]
+tests\test_access_control\test_view_mapping.py ..............            [ 84%]
+tests\test_registration\test_access_control.py ........                  [ 88%]
+tests\test_registration\test_existing_tenant_registration.py .........   [ 93%]
+tests\test_registration\test_new_tenant_registration.py .............    [100%]
+
+============================== warnings summary ===============================
+.venv\lib\site-packages\anyio\pytest_plugin.py:14
+  C:\21\coolerp\backend\.venv\lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+app\core\access\schemas.py:38
+  C:\21\coolerp\backend\app\core\access\schemas.py:38: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class AccessResult(BaseModel):
+
+tests/test_registration/test_existing_tenant_registration.py::TestExistingTenantRegistration::test_regular_user_can_read_own_tenant
+tests/test_registration/test_existing_tenant_registration.py::TestExistingTenantRegistration::test_regular_user_cannot_update_tenants
+tests/test_registration/test_existing_tenant_registration.py::TestExistingTenantRegistration::test_regular_user_cannot_delete_tenants
+tests/test_registration/test_new_tenant_registration.py::TestNewTenantRegistration::test_admin_can_read_tenants
+tests/test_registration/test_new_tenant_registration.py::TestNewTenantRegistration::test_admin_can_read_users
+tests/test_registration/test_new_tenant_registration.py::TestNewTenantRegistration::test_admin_can_read_roles
+tests/test_registration/test_new_tenant_registration.py::TestNewTenantRegistration::test_admin_can_read_sections
+  C:\21\coolerp\backend\.venv\lib\site-packages\httpx\_client.py:1768: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await self.request(
+
+tests/test_registration/test_existing_tenant_registration.py::TestExistingTenantRegistration::test_regular_user_cannot_create_tenants
+  C:\21\coolerp\backend\.venv\lib\site-packages\httpx\_client.py:1859: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await self.request(
+
+tests/test_registration/test_existing_tenant_registration.py::TestExistingTenantRegistration::test_regular_user_cannot_update_tenants
+  C:\21\coolerp\backend\.venv\lib\site-packages\httpx\_client.py:1896: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await self.request(
+
+tests/test_registration/test_existing_tenant_registration.py::TestExistingTenantRegistration::test_regular_user_cannot_delete_tenants
+  C:\21\coolerp\backend\.venv\lib\site-packages\httpx\_client.py:1966: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await self.request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================ 196 passed, 12 warnings in 302.70s (0:05:02) =================

@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.access.schemas import (
-    ACCESS_LEVEL_AUTHOR,  # pyright: ignore[reportUnusedImport]
     AccessResult,
     DocumentAccessView,
     UserProtocol,

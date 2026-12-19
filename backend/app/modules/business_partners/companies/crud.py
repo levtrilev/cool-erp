@@ -1,7 +1,7 @@
 """CRUD для компаний с блокировками (Правило №40) и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any # pyright: ignore[reportUnusedImport]
+from typing import Any
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -21,10 +21,6 @@ from app.modules.business_partners.companies.schemas import (
     BpCompanyUpdateSchema,
 )
 from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
-
-# ✅ Избегаем циклического импорта — UserModel нужен только для типизации
-# if TYPE_CHECKING:
-#     from app.core.users.models import UserModel
 
 
 def _access_view(company: BpCompanyModel) -> DocumentAccessView:
