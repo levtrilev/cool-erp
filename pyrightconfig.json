@@ -1,6 +1,7 @@
 {
   "venvPath": "backend",
-  "venv": "venv",
+  "venv": ".venv",
+  "pythonVersion": "3.10",
   "typeCheckingMode": "strict",
   "reportMissingImports": false,
   "reportUnknownVariableType": false

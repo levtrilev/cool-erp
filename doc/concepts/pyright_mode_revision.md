@@ -259,4 +259,90 @@ view = DocumentAccessView(
 
 ---
 
-**Для старта по-прежнему нужны** (в базе знаний их нет): `core/access/service.py`, `core/access/schemas.py`, `pyrightconfig.json`, `core/sections/models.py` (тип `SectionType`), `regions/exceptions.py`. И ответ на один вопрос: **тесты по access/regions существуют?** От него зависит, начинаем ли мы с шага 1 или сразу со шага 2.
+Рефакторинг `DocumentAccessView` завершён — все тесты зелёные.
+
+## Итоги шага 2 плана
+
+**Ядро (`app/core/access/`):**
+- `schemas.py`: добавлен `DocumentAccessView` — frozen dataclass (`slots=True`) с полями `id`, `tenant_id`, `section_id`, `author_id`, `or_tags`, `and_tags`, `doctype`. Каждое поле проверяется при конструировании — cast-магия заменена явным контрактом.
+- `service.py`: `resolve_access(user, view: DocumentAccessView)` — новый вход; `DocumentProtocol` и `_get_doctype()` **удалены**. Алгоритм §8.2 (9 шагов, deny-by-default, потолок platform) не тронут. `build_access_filter` работает через класс модели, как договорились (вопрос 4 плана).
+
+**Две осознанные deviaции от эскиза** (обе обоснованы кодом):
+1. `section_type` **не входит** во view — `resolve_access` по-прежнему грузит раздел через `_get_section(view.section_id)`. Причина: сервисы `create()` вызывают `resolve_access` на **несохранённой** модели, у которой relationship `section` не загружен. Бонус: ветка «раздел не найден → отказ» сохраняется.
+2. `id: uuid.UUID | None` — у несохранённых документов id ещё `None` (ШАГ 8 делегирования не реализован).
+
+**Точки вызова — мигрированы все 9 модулей** (≈31 место), в каждом приватный хелпер `_access_view(model)`:
+goods (crud+service), companies (crud+service), notes, item_types, regions, warehouses (crud+service), orders. Убраны `typing_cast` и врущие docstring-и («протокол совместим…») в затронутых файлах.
+
+**Тесты обновлены** по тому же принципу: матричные хелперы `resolve()` конструируют view вместо cast.
+
+## Верификация
+
+| Прогон | Результат |
+|---|---|
+| `import app.main` | OK |
+| tests/test_sales + test_business_partners | **82 passed** (ожидания не менялись) |
+| tests/test_access_control | **42 passed** |
+| tests/test_registration | **29 passed** |
+
+Единственная ошибка по ходу: в `companies/service.py` я убрал импорт `cast`, который оставался для `cast(UserProtocol, user)` в update/delete — это как раз тот каст, который по вопросу 6 плана **остался вне зоны задачи** (зафиксирован как долг). Импорт восстановлен, тесты прошли.
+
+**Остатки `DocumentProtocol`** — только в мёртвых файлах (`service copy.py`, `crud copy.py`, `models copy.py`, `goods/crud copy.py` и т.п.) и в docstring-ах/комментариях. Кандидаты на удаление — это шаг 4 плана (чистка).
+
+## Недостающие тесты добавлены (2026-12-19)
+
+Закрыты непокрытые ветки рефакторинга — **+42 теста, все зелёные**. Базовый прогон `test_sales + test_business_partners + test_access_control + test_registration`: **196 passed**, ожидания существующих тестов не менялись.
+
+| Файл | Тестов | Что покрывает |
+|---|---|---|
+| `tests/test_access_control/test_view_contract.py` | 5 | Контракт view: frozen-неизменяемость, обязательность полей; **раздел не найден → отказ** (deviation 1, ветка `_get_section`); **doctype не зарегистрирован → отказ** (ШАГ 5); `id` не читается алгоритмом (ШАГ 8 не реализован) |
+| `tests/test_access_control/test_view_mapping.py` | 14 | Поштучный маппинг `_access_view` во всех 7 модулях (goods, companies, notes, warehouses, regions, orders, item_types) + сценарий несохранённой модели (`id=None`) |
+| `tests/test_sales/test_goods_service_create.py` | 9 | Поток `create()` на несохранённой модели (deviation 2): editor (level 2) и author (level 3) — создание разрешено; reader/nosec — `PermissionError`;user_id-несоответствие; cross-tenant отказ; суперадмин — создаёт в чужом тенанте; событие outbox с 5 полями контракта (§4.10.4) |
+| `tests/test_business_partners/test_company_service_create.py` | 8 | Зеркало для companies (отличие зафиксировано в docstring: `CompanyService.create` не проверяет `user_id != user.id`) |
+| `tests/test_sales/test_goods_sql_pinning.py` | 6 | Фиксация SQL `build_access_filter` через `compile(literal_binds=True)`: структура без переключателей / с or-переключателем / с тегами пользователя (`&&`, `<@`, `CAST(ARRAY[] AS VARCHAR[])`); суперадмин — без тенант-предиката; `None` при отсутствии читаемых разделов. Прогон фикстур NULL / [] / непустой / смешанный через `crud_goods.get_multi` (§6.6/§6.7 на SQL-слое) |
+
+SQL-пиннинг сработал как tripwire: при переходе на идиоматический SQLAlchemy (`coalesce/cardinality` вместо `or_(is_(None), op("=")(cast([], ARRAY)))`) упали ровно ассерты на фрагменты `IS NULL` / `CAST(ARRAY[] AS VARCHAR[])` — дифф проявился именно там, где обещано.
+
+## №44 завершён (2026-12-19)
+
+**Главный вывод оказался конфигурационным, а не кодовым.** Посылка правила №44 ред. 1 («`func.*` не типизируется в strict») была артефактом: в `pyrightconfig.json` указан `venv: "venv"`, тогда как фактический каталог — `.venv`. Pyright не резолвил venv → `sqlalchemy` стал неразрешённым импортом → все типы ORM стали Unknown (211 diagnostics в `app/core/access` одним куском).
+
+После исправления `venv` → `.venv` и явного `pythonVersion: "3.10"` (совпадает с Python 3.10.11 окружения):
+- `app/core/access` + `app/core/crud` + `app/core/events` — **0 diagnostics** в strict, и на старом обходном коде, и на новом идиоматическом;
+- `func.coalesce(func.cardinality(column), 0) == 0` полностью типизируется стабами SQLAlchemy 2.0.52 — `reportUnknownMemberType` не возникает.
+
+**Изменения:**
+1. `_is_empty_tags` (`app/core/access/service.py`): обход заменён на идиоматический `func.coalesce(func.cardinality(column), 0) == 0`; неиспользуемый импорт `sql_cast` удалён. Параметр `InstrumentedAttribute[T]` и граница `-> ColumnElement[bool]` сохранены.
+2. `pyrightconfig.json`: `venv: ".venv"` + `pythonVersion: "3.10"`. Pyright 1.1.414 установлен в `backend/.venv` (pip) для верификации.
+3. **`executionEnvironments` НЕ добавлены**: послабление не нужно — мёртвая зона была бы конфигурацией, которую код не использует. Механизм зон зарезервирован в `Rule_44v2.md` §6: сначала закрыть границу аннотацией, затем (если Unknown реален) зона только с root `backend/app/core`; домены — без послаблений.
+4. SQL-дифф **ровно в одном предикате**, как обещал план: `or_tags IS NULL OR or_tags = CAST(ARRAY[] AS VARCHAR[])` → `coalesce(cardinality(or_tags), 0) = 0`; тенант/platform-подзапрос/разделы/`&&`/`<@` — байт-в-байт прежние.
+5. Пиннинг-тест обновлён под новый рендер (`tests/test_sales/test_goods_sql_pinning.py`): константы `EMPTY_TAGS_OR/EMPTY_TAGS_AND`, негативные ассерты на старый рендер (`IS NULL`, `CAST(ARRAY[]`).
+6. Правила: `Rule_44.md` → `doc/Rules/bak/`, новая редакция — `doc/Rules/Rule_44v2.md` (конфигурационная предпосылка §1 зафиксирована как урок; инвариантность `ColumnElement[Sequence[str]]`, `InstrumentedAttribute`, алиасы `sql_cast`/`typing_cast` — сохранены без изменений).
+
+**Верификация:**
+
+| Прогон | Результат |
+|---|---|
+| tests/test_sales + test_business_partners + test_access_control + test_registration | **196 passed** — поведение не изменилось: матрица тегов и фикстуры NULL/[]/смешанный прошли без правок ожиданий |
+| pyright `backend/app/core/access` + `crud` + `events` | **0 diagnostics** |
+| pyright `backend/app` | 144 diagnostics — все существующие, вне зоны №44: 77 в replica-crud (нетипизированные generic-хелперы), ~35 в демо-файлах `app/docs`, остальное — роутеры |
+
+## №47 ред. 2 и №49 завершены (2026-12-19)
+
+**№47 (ред. 2)** — `doc/Rules/Rule_47v2.md`; редакция 1 (`Rule_47_b_typing_cast.md`) перенесена в `bak/`. Формализует код, выполненный на шаге 2: `DocumentAccessView` (frozen dataclass, `slots=True`) — единственный контракт входа `resolve_access`; протокол экземпляра `DocumentProtocol` и касты удалены, возвращение запрещено. Состав ред. 2: контракт view из 7 полей с двумя осознанными deviation-ами (нет `section_type` — раздел грузится внутри `_get_section`; `id: uuid.UUID | None` — несохранённые документы); хелпер `_access_view` в каждом модуле — явный маппинг, а не каст-обёртка; поток `create()` на несохранённой модели с гейтом `level >= 2`; фильтры — класс модели без каста (`DocumentClassProtocol` / `ReplicaClassProtocol` сохранены); `ReplicaAccessView` (ТЗ репликации §4.10.5) обобщён view — в проекте один контракт доступа; `cast(UserProtocol, ...)` в companies зафиксирован как остаточный долг (Q6, расширение запрещено); тестовые стражи — матрицы + view-контракт/маппинг + SQL-пиннинг с принципом «ожидания не меняются». Обоснование замены cast dataclass-ом — из анализа плана: unchecked assertion на границе безопасности против пополевой проверки и перечисления точек вызова ломающей сигнатурой.
+
+**№49** — `doc/Rules/Rule_49.md` (новое правило). Зоны типизации Pyright: механизм `executionEnvironments` зарезервирован, но НЕ включён (после починки конфига ядро даёт 0 diagnostics — зона была бы мёртвой конфигурацией). Строгие требования: зона только с root в `backend/app/core`; только три правила семейства Unknown (`reportUnknownMemberType` / `reportUnknownArgumentType` / `reportUnknownParameterType`); `Any` зонами не покрывается (№36); закрытие границы явной аннотацией — обязательно ДО зоны; инварианты конфигурации (резолвящийся venv + явный `pythonVersion`) — урок №44 ред. 1 / №47 ред. 1; аудит: нет diagnostics — нет зоны; существующий долг (~144 diagnostics в `backend/app`) чинится типизацией, а не ослаблением.
+
+**Синхронизация смежных документов (остаток, не выполнена):**
+- `backend_rules_261102.md` — свод содержит старый текст №44 и №47; нужна новая редакция свода;
+- `frontend_rules_261216.md` №18: строка 2801 (§6.2 запрет динамических `func.*`), 3282–3306 (`row_number` «нетипизируем в strict»), 3341 (чек-лист), 3375 (таблица связей «отказ от динамических `func.*`») — противоречат №44 ред. 2; строки 2811 / 2991 / 3376 (`build_access_filter` без каста) — остаются в силе;
+- `domains_architecture_replication_1.1.md` §4.10.5 (строки 309, 1465) — замена `ReplicaAccessView` → `DocumentAccessView` (ред. 1.2, вопрос 8 плана).
+
+## Дальше по плану
+3. ~~**№44**~~ — **выполнен 2026-12-19** (см. выше): идиоматический `func.*` + исправленная конфигурация Pyright; зона послабления не потребовалась
+4. ~~**№47 ред. 2 + №49**~~ — **выполнены 2026-12-19**: `Rule_47v2.md` + `Rule_49.md`; ред. 1 №47 → `bak/`
+5. **Синхронизация документов**: новая редакция `backend_rules`; №18 в `frontend_rules` (ссылки на `func.*`); ТЗ репликации ред. 1.2 (`ReplicaAccessView` → `DocumentAccessView`)
+6. **Чистка**: `pyright: ignore`, мёртвый код, «copy»-файлы (содержат `DocumentProtocol`)
+7. **Погасить pyright-долг** replica-crud/роутеров (~144 diagnostics) — типизацией generic-хелперов, не ослаблением
+
+Продолжить с синхронизацией документов, чисткой «copy»-файлов или pyright-долгом?
