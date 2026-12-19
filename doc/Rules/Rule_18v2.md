@@ -80,7 +80,7 @@ type NotesQueryFilters = Omit<NotesListParams, "skip" | "limit">;
 
 6.1. Позиция = `COUNT(*)` строк, удовлетворяющих тем же условиям **и** предикату «строго раньше целевой».
 
-6.2. ЗАПРЕЩЕНО использовать `func.row_number()` и иные динамические `func.*`, не типизируемые в strict-режиме (Бэкенд №44). Разрешён `func.count()` — устоявшийся в проекте приём.
+6.2. ЗАПРЕЩЕНО использовать `func.row_number()` для нумерации — по производительности: оконная функция нумерует и материализует весь набор до фильтрации по `id`. Прочие `func.*` (включая `func.count()`) разрешены — полностью типизируемы в strict-режиме (Бэкенд №44 ред. 2); нумерация всегда через `COUNT` + предикат «раньше».
 
 6.3. Перед вычислением позиции проверяется, попадает ли целевая запись под активные фильтры. Если нет — возвращается `position = None` и `total`.
 
@@ -90,7 +90,7 @@ type NotesQueryFilters = Omit<NotesListParams, "skip" | "limit">;
 
 7.2. ЗАПРЕЩЕНО добавлять в этот запрос отдельный жёсткий фильтр `tenant_id`: он отсекает кросс-организационные документы раздела «Общий» (ТЗ RBAC/ABAC §3.1.2.1), которые список показывает.
 
-7.3. Класс модели передаётся в `build_access_filter` без приведения типа (Бэкенд №47, п. 6).
+7.3. Класс модели передаётся в `build_access_filter` без приведения типа (Бэкенд №47 ред. 2, §4.1).
 
 ### 8. Форма вызова Orval-функции
 
@@ -270,7 +270,7 @@ class CRUDNote(CRUDBase[NotesModel, NoteCreateSchema, NoteUpdateSchema]):
         """0-based позиция записи в том же наборе, что и get_multi."""
         model = self.model
         access_service = AccessService(db)
-        # ✅ Класс модели без каста (Бэкенд №47, п. 6)
+        # ✅ Класс модели без каста (Бэкенд №47 ред. 2, §4.1)
         access_filter = await access_service.build_access_filter(user, model)
         if access_filter is None:
             raise NoteNotFoundError("Заметка не найдена")
@@ -356,6 +356,8 @@ async def get_note_position(
         position, total = await crud_note.get_position(
             db,
             note_id=note_id,
+            # ⚠️ cast(UserProtocol, ...) — остаточный долг (Бэкенд №47 ред. 2, §5.2);
+            # расширение практики запрещено, миграция на UserView — отдельный шаг
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             is_superadmin=bool(current_session.is_superadmin),
@@ -560,9 +562,11 @@ before = self._before_predicate(model.updated_at, target.updated_at, ...)
 ```
 
 ```python
-# ❌ ОШИБКА 9: динамический func для нумерации
-rn = func.row_number().over(order_by=...)   # Pyright: Type of "row_number" is unknown
-# Нарушает Бэкенд №44; используется COUNT + предикат «раньше».
+# ❌ ОШИБКА 9: оконная функция для нумерации
+rn = func.row_number().over(order_by=...)
+# Запрет — по производительности: оконная функция материализует весь набор
+# до фильтрации по id. Типизация больше не причина — func.* типизируемы
+# (Бэкенд №44 ред. 2). Используется COUNT + предикат «раньше».
 ```
 
 ---
@@ -585,7 +589,7 @@ rn = func.row_number().over(order_by=...)   # Pyright: Type of "row_number" is u
 
 ### Почему `COUNT` «раньше», а не оконная функция
 
-`COUNT(*)` с предикатом «раньше» использует индекс под ORDER BY (index range scan) и не требует динамического `func.row_number()`, не типизируемого в strict-режиме (Бэкенд №44). Оконная функция нумерует весь набор и материализует его перед фильтрацией по `id`.
+`COUNT(*)` с предикатом «раньше» использует индекс под ORDER BY (index range scan). `func.row_number()` запрещён по производительности: оконная функция нумерует весь набор и материализует его перед фильтрацией по `id`. Типизационная причина больше не действует — `func.*` полностью типизируемы в strict (Бэкенд №44 ред. 2).
 
 ### Почему `position: null` вместо `404` для записи вне фильтров
 
@@ -620,7 +624,7 @@ Orval генерирует query-функции с сигнатурой `(pathPa
 - [ ] JOIN вынесен в общий хелпер и применён в обоих методах
 - [ ] Цель загружается через `build_access_filter`, без отдельного фильтра `tenant_id`
 - [ ] Класс модели передан в `build_access_filter` без каста
-- [ ] Нет `func.row_number()` и иных нетипизируемых `func.*`
+- [ ] Нет `func.row_number()` (запрет по производительности, §6.2); прочие `func.*` допустимы (Бэкенд №44 ред. 2)
 - [ ] `404` при невидимой/несуществующей записи; `position: null` при записи вне фильтров
 - [ ] Эндпоинт read-only, `commit` отсутствует
 
@@ -654,8 +658,8 @@ Orval генерирует query-функции с сигнатурой `(pathPa
 | Бэкенд №4 (Orval-совместимость) | Ответ позиции обёрнут в `ApiResponse` |
 | Бэкенд №26 (Multi-tenancy) | Видимость в SQL через `AccessService`, без дублирующего tenant-фильтра |
 | Бэкенд №31 (CRUDBase) | Общие билдеры в CRUD; read-only эндпоинт без `commit` |
-| Бэкенд №44 (Строгая типизация) | `ColumnElement[bool]`, `InstrumentedAttribute[_T]`, отказ от динамических `func.*` |
-| Бэкенд №47 (Протоколы AccessService) | Класс модели в `build_access_filter` без каста |
+| Бэкенд №44 (ред. 2) | `ColumnElement[bool]`, `InstrumentedAttribute[_T]`, границы закрыты аннотациями; идиоматический `func.*` допустим |
+| Бэкенд №47 (ред. 2, `DocumentAccessView`) | Класс модели в `build_access_filter` без каста (§4.1) |
 | ТЗ RBAC/ABAC §2.3, §2.6 | Невидимая запись → `404` |
 | ТЗ RBAC/ABAC §3.1.2.1 | Раздел «Общий»: видимость кросс-организационная, позиция обязана её учитывать |
 

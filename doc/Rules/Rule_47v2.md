@@ -64,7 +64,7 @@ def _access_view(goods: SalesGoodsModel) -> DocumentAccessView:
 
 #### 5. Единообразие контракта доступа
 
-5.1. `ReplicaAccessView` из ТЗ репликации (§4.10.5) **обобщён** `DocumentAccessView`: в проекте один контракт доступа к записи. Синхронизация текста ТЗ репликации (ред. 1.2) — отдельный шаг, до него ссылки ТЗ считать устаревшими.
+5.1. `ReplicaAccessView` из ТЗ репликации (§4.10.5) **обобщён** `DocumentAccessView`: в проекте один контракт доступа к записи. Синхронизация выполнена 2026-12-19: `domains_architecture_replication_1.2.md` (ред. 1.2, §4.10.5/§7.6/§9).
 
 5.2. Контракт **пользователя** остаётся `UserProtocol` (Protocol в `app/core/access/schemas.py`). Остаточный долг (решение Q6 плана, вне зоны №47): `cast(UserProtocol, user)` в `companies/service.py` (update/delete). Расширять эту практику запрещено; кандидат на последующую миграцию.
 
@@ -206,7 +206,7 @@ access = await service.resolve_access(user, goods)  # type: ignore[arg-type]
 | Бэкенд №36 | Запрет `Any` в access-пути |
 | ТЗ RBAC/ABAC §8.2 | Алгоритм `resolve_access` (9 шагов) — не изменён; view покрывает все входы шагов |
 | ТЗ RBAC/ABAC §3.3 | Контракт атрибутов доступа — поля view |
-| ТЗ репликации §4.10.4–§4.10.5 | `ReplicaAccessView` обобщён view; синхронизация текста ТЗ (ред. 1.2) — отдельный шаг |
+| ТЗ репликации §4.10.4–§4.10.5 | `ReplicaAccessView` обобщён view; ТЗ ред. 1.2 выпущена 2026-12-19 (`domains_architecture_replication_1.2.md`) |
 | `pyright_mode_revision.md` | План, шаг 2 которого реализован и зафиксирован тестами |
 
 ---
