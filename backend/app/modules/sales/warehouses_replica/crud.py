@@ -12,14 +12,22 @@ core_outbox → core_replication_tasks → handlers.py.
    - нет CreateSchema / UpdateSchema;
    - нет операций create / update / delete.
    Это read-only проекция чужой мастер-таблицы.
+
+✅ Видимость записей реплики фильтруется через
+AccessService.build_replica_access_filter (ТЗ §8.2, §3.1.2.1).
 """
 import uuid
 
 from sqlalchemy import Select, func, select
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.sales.replica.models import SalesInvWarehousesReplicaModel
-from app.modules.sales.replica.schemas import SalesInvWarehousesReferenceItemSchema
+from app.core.access.service import AccessService
+from app.core.access.schemas import UserProtocol
+from app.modules.sales.warehouses_replica.models import SalesInvWarehousesReplicaModel
+from app.modules.sales.warehouses_replica.schemas import (
+    SalesInvWarehousesReferenceItemSchema,
+)
 
 
 class CRUDSalesInvWarehousesReplica:
@@ -30,108 +38,122 @@ class CRUDSalesInvWarehousesReplica:
             SalesInvWarehousesReplicaModel
         )
 
-    # ==================================================================
-    # СПИСОК РЕПЛИК
-    # ==================================================================
-
     async def get_multi(
         self,
         db: AsyncSession,
         *,
-        tenant_id: uuid.UUID,
-        is_superadmin: bool = False,
+        user: UserProtocol,
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
-        include_deleted: bool = False,
     ) -> tuple[list[SalesInvWarehousesReplicaModel], int]:
         """
-        Список реплик складов с мультивенантной изоляцией (Правило №26).
+        Список реплик складов с фильтрацией через AccessService.
 
-        Параметры:
-            db: сессия БД
-            tenant_id: текущая организация
-            is_superadmin: суперадмин видит все организации
-            skip: смещение пагинации
-            limit: размер страницы
-            search: поиск по названию (ILIKE)
-            include_deleted: включать мягко удалённые реплики
+        ✅ Использует build_replica_access_filter с doctype="inv_warehouses"
+        (код типа оригинальной мастер-сущности в домене inventory).
 
-        Возвращает:
-            (список реплик, общее количество)
+        Фильтрация выполняет ТЗ §8.2 на уровне SQL:
+        - Кросс-организационная видимость для раздела «Общий» (§3.1.2.1)
+        - Фильтрация по ролям и permissions (§3.2, §3.4)
+        - Тег-проверка (§6)
+
+        Дополнительно фильтрует is_deleted = false
+        (мягкое удаление реплики).
         """
         model: type[SalesInvWarehousesReplicaModel] = self.model
 
-        stmt: Select[tuple[SalesInvWarehousesReplicaModel]] = select(model)
-        count_stmt = select(func.count()).select_from(model)
+        # ✅ Делегируем построение фильтра в AccessService
+        access_service = AccessService(db)
+        access_filter: ColumnElement[bool] | None = (
+            await access_service.build_replica_access_filter(
+                user,
+                model,
+                doctype="inv_warehouses",  # Код типа оригинала
+            )
+        )
 
-        # ✅ Правило №26: фильтрация по tenant_id на уровне SQL
-        if not is_superadmin:
-            stmt = stmt.where(model.tenant_id == tenant_id)
-            count_stmt = count_stmt.where(model.tenant_id == tenant_id)
+        # Если фильтр None — у пользователя нет доступа ни к одной реплике
+        if access_filter is None:
+            return [], 0
 
-        # ✅ По умолчанию мягко удалённые реплики не показываются
-        if not include_deleted:
-            stmt = stmt.where(model.is_deleted.is_(False))
-            count_stmt = count_stmt.where(model.is_deleted.is_(False))
+        stmt: Select[tuple[SalesInvWarehousesReplicaModel]] = (
+            select(model)
+            .where(
+                model.is_deleted.is_(False),  # Мягкое удаление реплики
+                access_filter,                 # Фильтр доступа из AccessService
+            )
+        )
+        count_stmt = (
+            select(func.count())
+            .select_from(model)
+            .where(
+                model.is_deleted.is_(False),
+                access_filter,
+            )
+        )
 
+        # Поиск по бизнес-полям
         if search:
             pattern: str = f"%{search}%"
-            stmt = stmt.where(model.name.ilike(pattern))
-            count_stmt = count_stmt.where(model.name.ilike(pattern))
+            search_filter = model.name.ilike(pattern)
+            stmt = stmt.where(search_filter)
+            count_stmt = count_stmt.where(search_filter)
 
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
-
-        stmt = (
-            stmt.order_by(model.name.asc())
-            .offset(skip)
-            .limit(limit)
-        )
-        result = await db.execute(stmt)
+        stmt = stmt.order_by(model.name.asc()).offset(skip).limit(limit)
         items: list[SalesInvWarehousesReplicaModel] = list(
-            result.scalars().all()
+            (await db.execute(stmt)).scalars().all()
         )
         return items, total
-
-    # ==================================================================
-    # ОДНА РЕПЛИКА ПО ID
-    # ==================================================================
 
     async def get_by_id(
         self,
         db: AsyncSession,
         *,
         warehouse_id: uuid.UUID,
-        tenant_id: uuid.UUID,
-        is_superadmin: bool = False,
+        user: UserProtocol,
     ) -> SalesInvWarehousesReplicaModel | None:
         """
-        Получение реплики склада по ID оригинала.
+        Получение реплики склада по ID оригинала с проверкой доступа.
 
         ⚠️ Ищем по warehouse_id (PK реплики), а не по id.
+
+        ✅ Доступ проверяется через AccessService.build_replica_access_filter():
+        реплика не является документом домена, поэтому doctype оригинала
+        ("inv_warehouses") передаётся явно; контракт модели — ReplicaClassProtocol.
         """
         model: type[SalesInvWarehousesReplicaModel] = self.model
 
-        stmt: Select[tuple[SalesInvWarehousesReplicaModel]] = select(model).where(
-            model.warehouse_id == warehouse_id
+        # Строим фильтр доступа
+        access_service = AccessService(db)
+        access_filter: ColumnElement[bool] | None = (
+            await access_service.build_replica_access_filter(
+                user,
+                model,
+                doctype="inv_warehouses",
+            )
         )
 
-        if not is_superadmin:
-            stmt = stmt.where(model.tenant_id == tenant_id)
+        if access_filter is None:
+            return None
+
+        stmt: Select[tuple[SalesInvWarehousesReplicaModel]] = (
+            select(model).where(
+                model.warehouse_id == warehouse_id,
+                model.is_deleted.is_(False),
+                access_filter,
+            )
+        )
 
         result = await db.execute(stmt)
         return result.scalar_one_or_none()
-
-    # ==================================================================
-    # ЭЛЕМЕНТЫ ДЛЯ СПРАВОЧНИКА ФРОНТЕНДА
-    # ==================================================================
 
     async def get_reference_items(
         self,
         db: AsyncSession,
         *,
-        tenant_id: uuid.UUID,
-        is_superadmin: bool = False,
+        user: UserProtocol,
     ) -> list[SalesInvWarehousesReferenceItemSchema]:
         """
         Все активные реплики складов в формате ReferenceItem.
@@ -139,23 +161,17 @@ class CRUDSalesInvWarehousesReplica:
         Используется для заполнения ReferenceSelect во вкладках
         документов домена sales (например, выбор склада для отгрузки).
 
+        ✅ Видимость ограничена тем же фильтром доступа, что и get_multi.
+
         ⚠️ warehouse_id приводится к str в поле id —
         это формат, который ожидает универсальный справочник фронтенда.
         """
-        model: type[SalesInvWarehousesReplicaModel] = self.model
-
-        stmt: Select[tuple[SalesInvWarehousesReplicaModel]] = (
-            select(model)
-            .where(model.is_deleted.is_(False))
-            .order_by(model.name.asc())
-        )
-
-        if not is_superadmin:
-            stmt = stmt.where(model.tenant_id == tenant_id)
-
-        result = await db.execute(stmt)
-        replicas: list[SalesInvWarehousesReplicaModel] = list(
-            result.scalars().all()
+        items, _ = await self.get_multi(
+            db,
+            user=user,
+            skip=0,
+            limit=1000,
+            search=None,
         )
 
         return [
@@ -163,7 +179,7 @@ class CRUDSalesInvWarehousesReplica:
                 id=str(replica.warehouse_id),
                 name=replica.name,
             )
-            for replica in replicas
+            for replica in items
         ]
 
 

@@ -2,8 +2,8 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -15,6 +15,9 @@ class InvSalesGoodsReplicaModel(Base):
 
     НЕ наследует миксины документов (DocumentAccessMixin, DocumentLifecycleMixin),
     так как это реплика данных, а не самостоятельный документ.
+    Однако хранит ВСЕ поля контракта доступа (§3.3):
+    tenant_id, section_id, author_id, or_tags, and_tags —
+    это позволяет домену-получателю вычислять доступ через AccessService.
 
     Обновляется фоновым репликатором (см. core/events/replicator.py)
     через обработчик в handlers.py.
@@ -39,6 +42,33 @@ class InvSalesGoodsReplicaModel(Base):
         UUID(as_uuid=True),
         nullable=False,
         index=True,
+    )
+
+    # ──────────────────────────────────────────────
+    # ✅ КОНТРАКТ ДОСТУПА (§3.3) — поля 2–5 (tenant_id выше)
+    # Ссылки на таблицы ЯДРА (разрешены матрицей доступа)
+    # ──────────────────────────────────────────────
+    # Слой 2: Раздел (видимость)
+    section_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("public.sections.id"),
+        nullable=False,
+        index=True,
+    )
+    # Слой 5: Автор (уровень «автор»)
+    author_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("public.users.id"),
+        nullable=False,
+    )
+    # Слой 4: Теги (ИЛИ / И)
+    or_tags: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String(128)),
+        nullable=True,
+    )
+    and_tags: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String(128)),
+        nullable=True,
     )
 
     # Метаданные синхронизации

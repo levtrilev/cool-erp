@@ -3,6 +3,7 @@
 ✅ Репликация включает ПОЛНЫЙ КОНТРАКТ ДОСТУПА (§3.3):
    все события обязаны содержать поля тенанта, раздела, автора и тегов.
 """
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -57,7 +58,7 @@ class SalesRegionsReplicaHandler:
                 "is_deleted": false
             }
         """
-        region_id: str = payload["id"]
+        region_id = uuid.UUID(payload["id"])
 
         # Поиск существующей реплики
         stmt = select(BpSalesRegionsReplicaModel).where(
@@ -75,6 +76,8 @@ class SalesRegionsReplicaHandler:
             return
 
         # ✅ Upsert реплики с полным контрактом доступа
+        # UUID-поля приводятся к uuid.UUID на границе payload→модель
+        # (payload приходит из JSONB outbox и содержит строки)
         if replica is None:
             replica = BpSalesRegionsReplicaModel(
                 region_id=region_id,
@@ -83,9 +86,9 @@ class SalesRegionsReplicaHandler:
                 code=payload.get("code"),
                 area=payload.get("area"),
                 # ✅ Контракт доступа (§3.3) — все 5 полей
-                tenant_id=payload["tenant_id"],
-                section_id=payload["section_id"],
-                author_id=payload["author_id"],
+                tenant_id=uuid.UUID(payload["tenant_id"]),
+                section_id=uuid.UUID(payload["section_id"]),
+                author_id=uuid.UUID(payload["author_id"]),
                 or_tags=payload.get("or_tags"),
                 and_tags=payload.get("and_tags"),
             )
@@ -96,9 +99,9 @@ class SalesRegionsReplicaHandler:
             replica.code = payload.get("code")
             replica.area = payload.get("area")
             # ✅ Контракт доступа обновляется при каждом событии
-            replica.tenant_id = payload["tenant_id"]
-            replica.section_id = payload["section_id"]
-            replica.author_id = payload["author_id"]
+            replica.tenant_id = uuid.UUID(payload["tenant_id"])
+            replica.section_id = uuid.UUID(payload["section_id"])
+            replica.author_id = uuid.UUID(payload["author_id"])
             replica.or_tags = payload.get("or_tags")
             replica.and_tags = payload.get("and_tags")
             replica.is_deleted = payload.get("is_deleted", False)

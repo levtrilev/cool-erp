@@ -387,11 +387,44 @@ SQL-пиннинг сработал как tripwire: при переходе н�
 - семья `cast(UserProtocol, session)` есть во всех роутерах (goods, regions, warehouses, orders, item_types, notes, user_preferences, users, companies) — не только в companies; реестр долга №47v2 §5.2, возможно, требует расширения;
 - `reportPrivateUsage` в `goods/service.py` и `warehouses/service.py` — конфликт конвенции `_access_view` с межмодульным импортом; нужно решение на debt-стадии (либо публичные имена там, где хелпер используется cross-module, либо принятые ignore).
 
+## replica-crud: починка + полный контракт доступа — выполнено 2026-12-19
+
+Пункт 7 плана (первая часть — модули реплик). Диагностика долга оказалась не «типизацией», а **поломкой**:
+
+**Root cause.** `goods_replica/{crud,handlers,models}.py` и `warehouses_replica/{crud,handlers}.py` импортировали несуществующий пакет `app.modules.*.replica.*` (фактические пакеты — `goods_replica/`, `warehouses_replica/`); `reportMissingImports: false` в pyrightconfig превращал это в Unknown и маскировал. 77 diagnostics в `backend/app` приходились на эти 3 блока; сами модули были мёртвым кодом (кроме handlers, которые регистрировались, но payload без полей доступа).
+
+**Решение пользователя:** починить + smoke-тест; плюс расширение — реплики должны хранить **полный контракт доступа (§3.3)**: `tenant_id`, `section_id`, `author_id`, `or_tags`, `and_tags`, чтобы на реплики распространялась полная логика прав доступа (основание — `frontend/src/core/notes/NotesPage.tsx` использует эти поля). Плюс: фильтровать доступ в crud через `build_replica_access_filter`; тесты-контракты handler-ов; ТЗ同步 сразу.
+
+**Выполнено:**
+
+| Файл | Что сделано |
+|---|---|
+| `inventory/goods_replica/models.py`, `sales/warehouses_replica/models.py` | +4 поля: `section_id` (UUID FK `public.sections.id`, NOT NULL, index), `author_id` (UUID FK `public.users.id`, NOT NULL), `or_tags`/`and_tags` (`ARRAY(String(128))`, nullable); docstring — «хранит ВСЕ поля контракта доступа (§3.3)» |
+| `goods_replica/handlers.py`, `warehouses_replica/handlers.py` | UUID-приведение на границе payload→модель: `uuid.UUID(payload["id"])` + `tenant_id`/`section_id`/`author_id` в ветках create и update (payload из JSONB outbox содержит строки; SQLAlchemy приводит только на bind-time, in-memory атрибут остаётся str) |
+| `goods_replica/crud.py`, `warehouses_replica/crud.py` | переписаны по эталону `regions_replica`: `get_multi`/`get_by_id` через `await access_service.build_replica_access_filter(user, model, doctype=...)` (`"sales_goods"` / `"inv_warehouses"`), ранний выход `([], 0)`/`None` при `filter is None`, фильтр `is_deleted.is_(False)`; импорты починены; синглтоны сохранены |
+| `goods_replica/alterDDL_1.sql`, `warehouses_replica/alterDDL_1.sql` | ручная миграция (конвенция colocated alterDDL_N.sql): ADD COLUMN (nullable для существующих строк) + FK + индексы section/tags + GIN-индексы тегов + COMMENT; backfill + `SET NOT NULL` закомментированы после заполнения |
+| `tests/test_replication/` (новый набор) | 4 теста: 2 smoke-импорта crud-модулей (страж от повторения бага класса broken-import) + 2 контракта handler-ов (create копирует все 5 полей; update перезаписывает контракт, `replica_version == 2`) |
+| `doc/Rules/domains_architecture_replication_1.2.md` | §7.6 переписан: два паттерна видимости реплик (SQL-фильтр через built-in crud filter; `resolve_access` + `DocumentAccessView` c `id=replica.goods_id`, doctype оригинала) + строка 1.3 в таблице изменений |
+
+**Верификация:**
+
+| Прогон | Результат |
+|---|---|
+| pytest `tests/test_replication` | **4 passed** |
+| pytest все наборы | **200 passed** (196 + 4) — ожидания существующих тестов не менялись |
+| pyright изменённые файлы (models/handlers/crud/tests) | **0 errors** |
+| pyright `backend/app` | **143 → 66**: ровно −77 (replica-блок), ноль новых diagnostics |
+
+**Наблюдения (вне этой задачи):**
+- `regions_replica/handlers.py` — тот же паттерн raw-str-присваивания UUID-полей из payload (БД корректна благодаря bind-time coercion, но in-memory значения — строки); кандидат на приведение на границе;
+- оба `alterDDL_1.sql` требуют ручного применения (конвенция ручных SQL-скриптов); для существующих строк реплик нужен backfill (`SET NOT NULL` — после заполнения);
+- pyrightconfig: `reportMissingImports: false` скрывает класс broken-import как Unknown — рассуждение для debt-стадии.
+
 ## Дальше по плану
 3. ~~**№44**~~ — **выполнен 2026-12-19** (см. выше): идиоматический `func.*` + исправленная конфигурация Pyright; зона послабления не потребовалась
 4. ~~**№47 ред. 2 + №49**~~ — **выполнены 2026-12-19**: `Rule_47v2.md` + `Rule_49.md`; ред. 1 №47 → `bak/`
 5. ~~**Синхронизация документов**~~ — **выполнена 2026-12-19**: `backend_rules_261219.md`; №18 (`frontend_rules` + `Rule_18v2.md`); ТЗ репликации ред. 1.2; `knol_rules`
 6. ~~**Чистка**~~ — **выполнена 2026-12-19** (см. выше): `pyright: ignore` и врущие docstring-и; «copy»-файлы — на стороне пользователя; мёртвые блоки — в наблюдениях
-7. **Погасить pyright-долг** replica-crud/роутеров (143 diagnostics в `backend/app`) — типизацией generic-хелперов, не ослаблением
+7. ~~**Погасить pyright-долг**~~ — **частично 2026-12-19**: replica-crud-блок — 143 → 66 (см. выше); остаток ~66: роутеры (`bool | None` → `bool`, ~25), демо-файлы `app/docs` (~36), `reportPrivateUsage` ×3, overrides в `doctypes/domains` crud (~4)
 
-Продолжить с pyright-долгом? (чистка выполнена; «copy»-файлы и мёртвые блоки — на стороне пользователя)
+Продолжить с остатком pyright-долга (роутеры/доки)?

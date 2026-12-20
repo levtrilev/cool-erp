@@ -1,0 +1,1070 @@
+{
+    "version": "1.1.414",
+    "time": "1797801219085",
+    "generalDiagnostics": [
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\doctypes\\crud.py",
+            "severity": "error",
+            "message": "Method \"create\" overrides class \"CRUDBase\" in an incompatible manner\n  Parameter 4 name mismatch: base parameter is named \"user_id\", override parameter is named \"tenant_id\"\n  Parameter 5 name mismatch: base parameter is named \"tenant_id\", override parameter is named \"user_is_superadmin\"",
+            "range": {
+                "start": {
+                    "line": 30,
+                    "character": 14
+                },
+                "end": {
+                    "line": 30,
+                    "character": 20
+                }
+            },
+            "rule": "reportIncompatibleMethodOverride"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\doctypes\\crud.py",
+            "severity": "error",
+            "message": "Method \"update\" overrides class \"CRUDBase\" in an incompatible manner\n  Parameter 5 name mismatch: base parameter is named \"user_id\", override parameter is named \"tenant_id\"\n  Parameter 6 name mismatch: base parameter is named \"tenant_id\", override parameter is named \"user_is_superadmin\"",
+            "range": {
+                "start": {
+                    "line": 72,
+                    "character": 14
+                },
+                "end": {
+                    "line": 72,
+                    "character": 20
+                }
+            },
+            "rule": "reportIncompatibleMethodOverride"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\doctypes\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"user_is_superadmin\" of type \"bool\" in function \"get_multi_paginated\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 35,
+                    "character": 27
+                },
+                "end": {
+                    "line": 35,
+                    "character": 56
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\domains\\crud.py",
+            "severity": "error",
+            "message": "Method \"create\" overrides class \"CRUDBase\" in an incompatible manner\n  Parameter 4 name mismatch: base parameter is named \"user_id\", override parameter is named \"tenant_id\"\n  Parameter 5 name mismatch: base parameter is named \"tenant_id\", override parameter is named \"user_is_superadmin\"",
+            "range": {
+                "start": {
+                    "line": 27,
+                    "character": 14
+                },
+                "end": {
+                    "line": 27,
+                    "character": 20
+                }
+            },
+            "rule": "reportIncompatibleMethodOverride"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\domains\\crud.py",
+            "severity": "error",
+            "message": "Method \"update\" overrides class \"CRUDBase\" in an incompatible manner\n  Parameter 5 name mismatch: base parameter is named \"user_id\", override parameter is named \"tenant_id\"\n  Parameter 6 name mismatch: base parameter is named \"tenant_id\", override parameter is named \"user_is_superadmin\"",
+            "range": {
+                "start": {
+                    "line": 57,
+                    "character": 14
+                },
+                "end": {
+                    "line": 57,
+                    "character": 20
+                }
+            },
+            "rule": "reportIncompatibleMethodOverride"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\domains\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"user_is_superadmin\" of type \"bool\" in function \"get_multi_paginated\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 39,
+                    "character": 27
+                },
+                "end": {
+                    "line": 39,
+                    "character": 56
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\permissions\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"get_multi\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 37,
+                    "character": 22
+                },
+                "end": {
+                    "line": 37,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\permissions\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"get_permission\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 65,
+                    "character": 22
+                },
+                "end": {
+                    "line": 65,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\permissions\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"create_permission\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 89,
+                    "character": 22
+                },
+                "end": {
+                    "line": 89,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\permissions\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"update_permission\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 115,
+                    "character": 22
+                },
+                "end": {
+                    "line": 115,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\core\\permissions\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"delete_permission\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 139,
+                    "character": 22
+                },
+                "end": {
+                    "line": 139,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "\"load_config\" is unknown import symbol",
+            "range": {
+                "start": {
+                    "line": 7,
+                    "character": 28
+                },
+                "end": {
+                    "line": 7,
+                    "character": 39
+                }
+            },
+            "rule": "reportAttributeAccessIssue"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"debug\" is unknown",
+            "range": {
+                "start": {
+                    "line": 29,
+                    "character": 3
+                },
+                "end": {
+                    "line": 29,
+                    "character": 15
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Return type, \"dict[str, Unknown]\", is partially unknown",
+            "range": {
+                "start": {
+                    "line": 50,
+                    "character": 4
+                },
+                "end": {
+                    "line": 50,
+                    "character": 15
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"db\" is unknown",
+            "range": {
+                "start": {
+                    "line": 51,
+                    "character": 43
+                },
+                "end": {
+                    "line": 51,
+                    "character": 52
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"database_url\" is unknown",
+            "range": {
+                "start": {
+                    "line": 51,
+                    "character": 43
+                },
+                "end": {
+                    "line": 51,
+                    "character": 65
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"db\" is unknown",
+            "range": {
+                "start": {
+                    "line": 52,
+                    "character": 28
+                },
+                "end": {
+                    "line": 52,
+                    "character": 37
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"database_url\" is unknown",
+            "range": {
+                "start": {
+                    "line": 52,
+                    "character": 28
+                },
+                "end": {
+                    "line": 52,
+                    "character": 50
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Return type is unknown",
+            "range": {
+                "start": {
+                    "line": 55,
+                    "character": 4
+                },
+                "end": {
+                    "line": 55,
+                    "character": 14
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"name\" is unknown",
+            "range": {
+                "start": {
+                    "line": 56,
+                    "character": 32
+                },
+                "end": {
+                    "line": 56,
+                    "character": 42
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Return type, \"dict[str, Unknown]\", is partially unknown",
+            "range": {
+                "start": {
+                    "line": 94,
+                    "character": 10
+                },
+                "end": {
+                    "line": 94,
+                    "character": 21
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of parameter \"user\" is unknown",
+            "range": {
+                "start": {
+                    "line": 94,
+                    "character": 22
+                },
+                "end": {
+                    "line": 94,
+                    "character": 26
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"age\" is unknown",
+            "range": {
+                "start": {
+                    "line": 95,
+                    "character": 15
+                },
+                "end": {
+                    "line": 95,
+                    "character": 23
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"name\" is unknown",
+            "range": {
+                "start": {
+                    "line": 96,
+                    "character": 20
+                },
+                "end": {
+                    "line": 96,
+                    "character": 29
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"age\" is unknown",
+            "range": {
+                "start": {
+                    "line": 96,
+                    "character": 38
+                },
+                "end": {
+                    "line": 96,
+                    "character": 46
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of parameter \"user\" is unknown",
+            "range": {
+                "start": {
+                    "line": 104,
+                    "character": 17
+                },
+                "end": {
+                    "line": 104,
+                    "character": 21
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"username\" is unknown",
+            "range": {
+                "start": {
+                    "line": 109,
+                    "character": 34
+                },
+                "end": {
+                    "line": 109,
+                    "character": 47
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"message\" is unknown",
+            "range": {
+                "start": {
+                    "line": 109,
+                    "character": 67
+                },
+                "end": {
+                    "line": 109,
+                    "character": 79
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"username\" is unknown",
+            "range": {
+                "start": {
+                    "line": 110,
+                    "character": 29
+                },
+                "end": {
+                    "line": 110,
+                    "character": 42
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main1.py",
+            "severity": "error",
+            "message": "Type of \"message\" is unknown",
+            "range": {
+                "start": {
+                    "line": 110,
+                    "character": 53
+                },
+                "end": {
+                    "line": 110,
+                    "character": 65
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_auth_FAKE_USERS_DB.py",
+            "severity": "error",
+            "message": "Type of \"encode\" is unknown",
+            "range": {
+                "start": {
+                    "line": 58,
+                    "character": 24
+                },
+                "end": {
+                    "line": 58,
+                    "character": 50
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_auth_FAKE_USERS_DB.py",
+            "severity": "error",
+            "message": "Argument type is unknown\n  Argument corresponds to parameter \"hashed_password\" in function \"checkpw\"",
+            "range": {
+                "start": {
+                    "line": 62,
+                    "character": 42
+                },
+                "end": {
+                    "line": 62,
+                    "character": 59
+                }
+            },
+            "rule": "reportUnknownArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_auth_FAKE_USERS_DB.py",
+            "severity": "error",
+            "message": "Return type, \"dict[str, str | Unknown]\", is partially unknown",
+            "range": {
+                "start": {
+                    "line": 83,
+                    "character": 10
+                },
+                "end": {
+                    "line": 83,
+                    "character": 18
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_login_simple.py",
+            "severity": "error",
+            "message": "Return type, \"dict[str, str | Unknown]\", is partially unknown",
+            "range": {
+                "start": {
+                    "line": 56,
+                    "character": 10
+                },
+                "end": {
+                    "line": 56,
+                    "character": 18
+                }
+            },
+            "rule": "reportUnknownParameterType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Import \"EmailStr\" is not accessed",
+            "range": {
+                "start": {
+                    "line": 2,
+                    "character": 39
+                },
+                "end": {
+                    "line": 2,
+                    "character": 47
+                }
+            },
+            "rule": "reportUnusedImport"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Import \"field_validator\" is not accessed",
+            "range": {
+                "start": {
+                    "line": 6,
+                    "character": 39
+                },
+                "end": {
+                    "line": 6,
+                    "character": 54
+                }
+            },
+            "rule": "reportUnusedImport"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "No overloads for \"Field\" match the provided arguments\n  Argument types: (None, Literal[0])",
+            "range": {
+                "start": {
+                    "line": 18,
+                    "character": 30
+                },
+                "end": {
+                    "line": 18,
+                    "character": 54
+                }
+            },
+            "rule": "reportCallIssue"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Type \"dict[int | str | float, dict[str, int | str | float]]\" is not assignable to declared type \"dict[int, Product]\"",
+            "range": {
+                "start": {
+                    "line": 75,
+                    "character": 36
+                },
+                "end": {
+                    "line": 77,
+                    "character": 1
+                }
+            },
+            "rule": "reportAssignmentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Type of \"append\" is partially unknown\n  Type of \"append\" is \"(object: Unknown, /) -> None\"",
+            "range": {
+                "start": {
+                    "line": 104,
+                    "character": 8
+                },
+                "end": {
+                    "line": 104,
+                    "character": 21
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Function declaration \"get_product\" is obscured by a declaration of the same name",
+            "range": {
+                "start": {
+                    "line": 121,
+                    "character": 10
+                },
+                "end": {
+                    "line": 121,
+                    "character": 21
+                }
+            },
+            "rule": "reportRedeclaration"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Type of \"lower\" is partially unknown\n  Type of \"lower\" is \"Unknown | (() -> str)\"",
+            "range": {
+                "start": {
+                    "line": 124,
+                    "character": 30
+                },
+                "end": {
+                    "line": 124,
+                    "character": 51
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Cannot access attribute \"lower\" for class \"int\"\n  Attribute \"lower\" is unknown",
+            "range": {
+                "start": {
+                    "line": 124,
+                    "character": 46
+                },
+                "end": {
+                    "line": 124,
+                    "character": 51
+                }
+            },
+            "rule": "reportAttributeAccessIssue"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Cannot access attribute \"lower\" for class \"float\"\n  Attribute \"lower\" is unknown",
+            "range": {
+                "start": {
+                    "line": 124,
+                    "character": 46
+                },
+                "end": {
+                    "line": 124,
+                    "character": 51
+                }
+            },
+            "rule": "reportAttributeAccessIssue"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_search_dict.py",
+            "severity": "error",
+            "message": "Type of \"append\" is partially unknown\n  Type of \"append\" is \"(object: Unknown, /) -> None\"",
+            "range": {
+                "start": {
+                    "line": 125,
+                    "character": 12
+                },
+                "end": {
+                    "line": 125,
+                    "character": 31
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_validations.py",
+            "severity": "error",
+            "message": "Import \"EmailStr\" is not accessed",
+            "range": {
+                "start": {
+                    "line": 2,
+                    "character": 39
+                },
+                "end": {
+                    "line": 2,
+                    "character": 47
+                }
+            },
+            "rule": "reportUnusedImport"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_validations.py",
+            "severity": "error",
+            "message": "Type of \"append\" is partially unknown\n  Type of \"append\" is \"(object: Unknown, /) -> None\"",
+            "range": {
+                "start": {
+                    "line": 60,
+                    "character": 8
+                },
+                "end": {
+                    "line": 60,
+                    "character": 21
+                }
+            },
+            "rule": "reportUnknownMemberType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\docs\\main_validations.py",
+            "severity": "error",
+            "message": "Argument of type \"Feedback\" cannot be assigned to parameter \"object\" of type \"dict[str, str]\" in function \"append\"\n  \"Feedback\" is not assignable to \"dict[str, str]\"",
+            "range": {
+                "start": {
+                    "line": 113,
+                    "character": 23
+                },
+                "end": {
+                    "line": 113,
+                    "character": 31
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"get_multi\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 51,
+                    "character": 22
+                },
+                "end": {
+                    "line": 51,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"get_for_user\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 83,
+                    "character": 22
+                },
+                "end": {
+                    "line": 83,
+                    "character": 43
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"create\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 116,
+                    "character": 26
+                },
+                "end": {
+                    "line": 116,
+                    "character": 47
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Unnecessary \"cast\" call; type is already \"CurrentUser\"",
+            "range": {
+                "start": {
+                    "line": 146,
+                    "character": 17
+                },
+                "end": {
+                    "line": 146,
+                    "character": 41
+                }
+            },
+            "rule": "reportUnnecessaryCast"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"update\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 149,
+                    "character": 26
+                },
+                "end": {
+                    "line": 149,
+                    "character": 47
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Unnecessary \"cast\" call; type is already \"CurrentUser\"",
+            "range": {
+                "start": {
+                    "line": 182,
+                    "character": 17
+                },
+                "end": {
+                    "line": 182,
+                    "character": 41
+                }
+            },
+            "rule": "reportUnnecessaryCast"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"delete\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 185,
+                    "character": 26
+                },
+                "end": {
+                    "line": 185,
+                    "character": 47
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"acquire_editing_lock\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 221,
+                    "character": 26
+                },
+                "end": {
+                    "line": 221,
+                    "character": 47
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"release_editing_lock\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 255,
+                    "character": 26
+                },
+                "end": {
+                    "line": 255,
+                    "character": 47
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\business_partners\\companies\\service.py",
+            "severity": "error",
+            "message": "\"_access_view\" is private and used outside of the module in which it is declared",
+            "range": {
+                "start": {
+                    "line": 7,
+                    "character": 57
+                },
+                "end": {
+                    "line": 7,
+                    "character": 69
+                }
+            },
+            "rule": "reportPrivateUsage"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\inventory\\warehouses\\service.py",
+            "severity": "error",
+            "message": "\"_access_view\" is private and used outside of the module in which it is declared",
+            "range": {
+                "start": {
+                    "line": 7,
+                    "character": 50
+                },
+                "end": {
+                    "line": 7,
+                    "character": 62
+                }
+            },
+            "rule": "reportPrivateUsage"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\goods\\service.py",
+            "severity": "error",
+            "message": "\"_access_view\" is private and used outside of the module in which it is declared",
+            "range": {
+                "start": {
+                    "line": 8,
+                    "character": 41
+                },
+                "end": {
+                    "line": 8,
+                    "character": 53
+                }
+            },
+            "rule": "reportPrivateUsage"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"get_multi\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 85,
+                    "character": 22
+                },
+                "end": {
+                    "line": 85,
+                    "character": 51
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"get_for_user\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 125,
+                    "character": 22
+                },
+                "end": {
+                    "line": 125,
+                    "character": 51
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"create_for_user\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 155,
+                    "character": 26
+                },
+                "end": {
+                    "line": 155,
+                    "character": 55
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"save_with_version\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 197,
+                    "character": 26
+                },
+                "end": {
+                    "line": 197,
+                    "character": 55
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"mark_deleted\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 253,
+                    "character": 26
+                },
+                "end": {
+                    "line": 253,
+                    "character": 55
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"acquire_editing_lock\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 292,
+                    "character": 26
+                },
+                "end": {
+                    "line": 292,
+                    "character": 55
+                }
+            },
+            "rule": "reportArgumentType"
+        },
+        {
+            "file": "c:\\21\\coolerp\\backend\\app\\modules\\sales\\orders\\router.py",
+            "severity": "error",
+            "message": "Argument of type \"bool | None\" cannot be assigned to parameter \"is_superadmin\" of type \"bool\" in function \"release_editing_lock\"\n  Type \"bool | None\" is not assignable to type \"bool\"\n    \"None\" is not assignable to \"bool\"",
+            "range": {
+                "start": {
+                    "line": 336,
+                    "character": 26
+                },
+                "end": {
+                    "line": 336,
+                    "character": 55
+                }
+            },
+            "rule": "reportArgumentType"
+        }
+    ],
+    "summary": {
+        "filesAnalyzed": 144,
+        "errorCount": 66,
+        "warningCount": 0,
+        "informationCount": 0,
+        "timeInSec": 13.786
+    }
+}
+

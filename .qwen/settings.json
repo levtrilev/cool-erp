@@ -2,6 +2,18 @@
   "modelProviders": {
     "openai": [
       {
+        "id": "qwen4:latest",
+        "name": "qwen4-35b-a3b",
+        "baseUrl": "http://192.168.1.75:11434/v1",
+        "envKey": "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_192_168_1_75_11434_V1",
+        "generationConfig": {
+          "reasoning": {
+            "effort": "medium"
+          }
+        },
+        "wireApi": "responses"
+      },
+      {
         "id": "qwen4-35b-nvfp4",
         "name": "qwen4-35b-nvfp4",
         "baseUrl": "http://psp25.ms-admin.ru:30000/v1",
@@ -43,8 +55,8 @@
     }
   },
   "model": {
-    "name": "qwen4-35b-nvfp4",
-    "baseUrl": "http://psp25.ms-admin.ru:30000/v1",
+    "name": "qwen4:latest",
+    "baseUrl": "http://192.168.1.75:11434/v1",
     "reasoningEffort": "low"
   },
     "tools": {

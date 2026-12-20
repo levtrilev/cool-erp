@@ -23,6 +23,7 @@
 |---|-------------|--------------|--------|
 | 1.1 | Доступ к реплике вычислялся через `ReplicaAccessView` — отдельный контракт для реплик | Единственный контракт для всех документов — `DocumentAccessView` (`app/core/access/schemas.py`, frozen dataclass, правило №47 ред. 2); поля реплики маппятся в него, `doctype` = код типа мастер-сущности | §4.10.5, §7.6, §9 |
 | 1.2 | Вызов `resolve_access` с именованным аргументом `document=` | Фактическая сигнатура сервиса: `resolve_access(user, view, now=None)` — контракт передаётся аргументом `view`; обязательное поле `id` (до ШАГА 8 делегирования алгоритмом не читается) | §4.10.5, §7.6 |
+| 1.3 | Пример §7.6 описывал до-реализационные имена (`SalesOperGoodsReplicaModel`, `doctype="oper_goods"`, `replica.id`, `crud_goods_replica.get_by_id(db, goods_id=...)`) | Пример приведён к реализованным модулям: `crud_sales_goods_replica.get_by_id(db, goods_id=..., user=...)` (фильтр доступа встроен в CRUD), `doctype="sales_goods"`, `id=replica.goods_id`; два паттерна — SQL-фильтр (`build_replica_access_filter`) и `resolve_access` для уровня доступа | §7.6 |
 
 **Обоснование изменения:** `ReplicaAccessView` был вторым контрактом доступа в проекте, расходившимся с контрактом документов. Правило №47 (ред. 2) установило `DocumentAccessView` единственным контрактом входа `AccessService.resolve_access()`: поля реплики полностью покрывают поля view (контракт события `payload` — 5 полей доступа — не изменился, переименован только тип view на стороне домена-получателя).
 
@@ -1454,47 +1455,68 @@ class SalesOperGoodsReplicaModel(Base):
 
 ### 7.6. Вычисление доступа к реплике в домене-получателе
 
+✅ **Реализовано (2026-12-19):** `goods_replica` (домен inventory) и `warehouses_replica`
+(домен sales) хранят полный контракт доступа (§3.3: `tenant_id`, `section_id`,
+`author_id`, `or_tags`, `and_tags`); handler-ы копируют поля из `payload` события
+при каждом upsert. Кодовый эталон — `regions_replica` (`models.py`, `handlers.py`,
+`crud.py`). Doctype-коды оригиналов: `sales_goods`, `inv_warehouses`.
+
+**Паттерн 1 — видимость списка/записи (SQL-фильтр, в CRUD реплики встроен):**
+
 ```python
-# backend/app/sales/services.py (фрагмент)
-from datetime import datetime, timezone
+# backend/app/modules/inventory/goods/router.py (фрагмент)
+from app.modules.inventory.goods_replica.crud import crud_sales_goods_replica
 
 
-async def get_goods_for_user(
+async def get_goods_replica_for_user(
     db: AsyncSession,
-    user: UserModel,
+    user: UserProtocol,
     goods_id: uuid.UUID,
-) -> SalesOperGoodsReplicaModel:
+) -> InvSalesGoodsReplicaModel:
     """
-    Получение товара с проверкой доступа по контракту реплики.
-    """
-    replica = await crud_goods_replica.get_by_id(db, goods_id=goods_id)
-    if replica is None or replica.is_deleted:
-        raise HTTPException(status_code=404, detail="Товар не найден")
+    Получение реплики товара с фильтрацией доступа.
 
-    # ✅ Вычисление доступа через AccessService по полям реплики (DocumentAccessView)
-    access = await access_service.resolve_access(
-        user=user,
-        view=DocumentAccessView(
-            id=replica.id,  # до ШАГА 8 алгоритмом не читается; поле обязательно
-            tenant_id=replica.tenant_id,
-            section_id=replica.section_id,
-            author_id=replica.author_id,
-            or_tags=replica.or_tags,
-            and_tags=replica.and_tags,
-            doctype="oper_goods",
-        ),
-        now=datetime.now(timezone.utc),
+    crud_sales_goods_replica.get_by_id() внутри применяет
+    build_replica_access_filter (ТЗ §8.2, doctype="sales_goods"):
+    нет доступа ⇒ None ⇒ 404 (ТЗ §2.3, §2.6).
+    """
+    replica = await crud_sales_goods_replica.get_by_id(
+        db, goods_id=goods_id, user=user
     )
-
-    # ТЗ §2.3, §2.6: нет права на чтение ⇒ запись не существует
-    if not access.visible:
+    if replica is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
-
-    # ТЗ §5.4: право на чтение, но недостаточный уровень → только чтение
-    # (обрабатывается на фронтенде через поле уровня)
-
     return replica
 ```
+
+**Паттерн 2 — уровень доступа к записи («только чтение», ТЗ §5.4):**
+
+```python
+# Если нужен именно УРОВЕНЬ доступа (например, «только чтение» в UI),
+# вычисляйте его через resolve_access по полям реплики (DocumentAccessView):
+access = await access_service.resolve_access(
+    user=user,
+    view=DocumentAccessView(
+        id=replica.goods_id,  # PK реплики; до ШАГА 8 алгоритмом не читается; поле обязательно
+        tenant_id=replica.tenant_id,
+        section_id=replica.section_id,
+        author_id=replica.author_id,
+        or_tags=replica.or_tags,
+        and_tags=replica.and_tags,
+        doctype="sales_goods",  # код типа оригинальной мастер-сущности
+    ),
+    now=datetime.now(timezone.utc),
+)
+
+# ТЗ §2.3, §2.6: нет права на чтение ⇒ запись не существует
+if not access.visible:
+    raise HTTPException(status_code=404, detail="Товар не найден")
+
+# ТЗ §5.4: право на чтение, но недостаточный уровень → только чтение
+# (обрабатывается на фронтенде через поле уровня)
+```
+
+⚠️ PK реплики может называться произвольно (`goods_id`, `warehouse_id`,
+`region_id`) — при построении `DocumentAccessView` он маппится в поле `id`.
 
 ---
 
