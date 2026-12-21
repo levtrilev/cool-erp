@@ -35,7 +35,7 @@ async def get_permissions(
         search=search,
         role_id=role_id,
         current_tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
     )
 
     paginated_data = PaginatedResponse(
@@ -63,7 +63,7 @@ async def get_permission(
         db,
         item_id=permission_id,
         current_tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
     )
 
     if not perm:
@@ -87,7 +87,7 @@ async def create_permission(
         db,
         obj_in=data,
         current_tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
     )
 
     await db.commit()
@@ -113,7 +113,7 @@ async def update_permission(
         item_id=permission_id,
         obj_in=data,
         current_tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
     )
 
     await db.commit()
@@ -137,7 +137,7 @@ async def delete_permission(
         db,
         item_id=permission_id,
         current_tenant_id=session.tenant_id,
-        is_superadmin=session.is_superadmin,
+        is_superadmin=bool(session.is_superadmin),
     )
 
     await db.commit()

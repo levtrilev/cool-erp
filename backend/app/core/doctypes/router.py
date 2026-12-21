@@ -33,7 +33,7 @@ async def get_doctypes(
         skip=skip,
         limit=limit,
         search=search,
-        user_is_superadmin=current_session.is_superadmin,
+        user_is_superadmin=bool(current_session.is_superadmin),
         target_tenant_id=available_for_tenant_id,
         domain_id=domain_id,
     )

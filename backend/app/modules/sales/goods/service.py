@@ -3,15 +3,29 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access.schemas import AccessResult, UserProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
 from app.core.events.outbox import outbox
-from app.modules.sales.goods.crud import _access_view, crud_goods
+from app.modules.sales.goods.crud import crud_goods
 from app.modules.sales.goods.models import SalesGoodsModel
 from app.modules.sales.goods.schemas import (
     SalesGoodsCreateSchema,
     SalesGoodsUpdateSchema,
 )
+
+
+# №47v2 §2.1: приватный хелпер в точке вызова; приватное имя crud.py сюда не импортируется.
+def _access_view(goods: SalesGoodsModel) -> DocumentAccessView:
+    """Явный маппинг товара в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=goods.id,
+        tenant_id=goods.tenant_id,
+        section_id=goods.section_id,
+        author_id=goods.author_id,
+        or_tags=goods.or_tags,
+        and_tags=goods.and_tags,
+        doctype=goods.__tablename__,
+    )
 
 
 class GoodsService:

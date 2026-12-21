@@ -5,13 +5,13 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.outbox import outbox
-from app.modules.business_partners.companies.crud import _access_view, crud_company
+from app.modules.business_partners.companies.crud import crud_company
 from app.modules.business_partners.companies.models import BpCompanyModel
 from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
     BpCompanyUpdateSchema,
 )
-from app.core.access.schemas import UserProtocol
+from app.core.access.schemas import DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
 
 # ✅ Избегаем циклического импорта — UserModel нужен только для типизации
@@ -19,6 +19,20 @@ if TYPE_CHECKING:
     from app.core.users.models import UserModel
 
 logger = logging.getLogger(__name__)
+
+
+# №47v2 §2.1: приватный хелпер в точке вызова; приватное имя crud.py сюда не импортируется.
+def _access_view(company: BpCompanyModel) -> DocumentAccessView:
+    """Явный маппинг компании в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=company.id,
+        tenant_id=company.tenant_id,
+        section_id=company.section_id,
+        author_id=company.author_id,
+        or_tags=company.or_tags,
+        and_tags=company.and_tags,
+        doctype=company.__tablename__,
+    )
 
 
 class CompanyService:

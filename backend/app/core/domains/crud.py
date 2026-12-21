@@ -25,11 +25,13 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
     - get_multi_paginated — базовая реализация подходит (поиск по name)
     """
 
+    # №31: сигнатура совместима с CRUDBase.create (user_id принимается, но не используется)
     async def create(
         self,
         db: AsyncSession,
         obj_in: DomainCreateSchema,
-        tenant_id: Optional[uuid.UUID] = None,
+        user_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
         user_is_superadmin: bool = False,
     ) -> DomainModel:
         """
@@ -55,12 +57,14 @@ class CRUDDomain(CRUDBase[DomainModel, DomainCreateSchema, DomainUpdateSchema]):
         await db.refresh(db_obj)
         return db_obj
 
+    # №31: сигнатура совместима с CRUDBase.update (user_id принимается, но не используется)
     async def update(
         self,
         db: AsyncSession,
         db_obj: DomainModel,
         obj_in: DomainUpdateSchema,
-        tenant_id: Optional[uuid.UUID] = None,
+        user_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
         user_is_superadmin: bool = False,
     ) -> DomainModel:
         """

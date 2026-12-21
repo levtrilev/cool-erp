@@ -5,16 +5,30 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.outbox import outbox
-from app.modules.inventory.warehouses.crud import _access_view, crud_warehouse
+from app.modules.inventory.warehouses.crud import crud_warehouse
 from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
     InvWarehouseUpdateSchema,
 )
-from app.core.access.schemas import AccessResult, UserProtocol
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
 
 logger = logging.getLogger(__name__)
+
+
+# №47v2 §2.1: приватный хелпер в точке вызова; приватное имя crud.py сюда не импортируется.
+def _access_view(warehouse: InvWarehouseModel) -> DocumentAccessView:
+    """Явный маппинг склада в контракт resolve_access (без Protocol и cast)."""
+    return DocumentAccessView(
+        id=warehouse.id,
+        tenant_id=warehouse.tenant_id,
+        section_id=warehouse.section_id,
+        author_id=warehouse.author_id,
+        or_tags=warehouse.or_tags,
+        and_tags=warehouse.and_tags,
+        doctype=warehouse.__tablename__,
+    )
 
 
 class WarehouseService:

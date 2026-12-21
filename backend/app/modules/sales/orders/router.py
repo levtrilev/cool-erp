@@ -83,7 +83,7 @@ async def get_sales_orders(
         db,
         user=typing_cast(UserProtocol, current_session),
         tenant_id=current_session.tenant_id,
-        is_superadmin=current_session.is_superadmin,
+        is_superadmin=bool(current_session.is_superadmin),
         skip=skip,
         limit=limit,
         search=search,
@@ -123,7 +123,7 @@ async def get_sales_order(
         order_id=order_id,
         user=typing_cast(UserProtocol, current_session),
         tenant_id=current_session.tenant_id,
-        is_superadmin=current_session.is_superadmin,
+        is_superadmin=bool(current_session.is_superadmin),
     )
     if order is None:
         raise HTTPException(
@@ -153,7 +153,7 @@ async def create_sales_order(
             obj_in=obj_in,
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SectionNotInTenantError as exc:
         raise HTTPException(
@@ -195,7 +195,7 @@ async def update_sales_order(
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(
@@ -251,7 +251,7 @@ async def delete_sales_order(
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(
@@ -290,7 +290,7 @@ async def acquire_sales_order_lock(
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(
@@ -334,7 +334,7 @@ async def release_sales_order_lock(
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
             user_id=typing_cast(UserProtocol, current_session).id,
-            is_superadmin=current_session.is_superadmin,
+            is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
         raise HTTPException(

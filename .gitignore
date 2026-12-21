@@ -13,6 +13,7 @@ $RECYCLE.BIN/
 
 # Редакторы кода и IDE (VS Code, PyCharm / WebStorm)
 .vscode/
+.qwen/
 .claude/
 .idea/
 *.suo

@@ -7,6 +7,7 @@
         "baseUrl": "http://192.168.1.75:11434/v1",
         "envKey": "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_192_168_1_75_11434_V1",
         "generationConfig": {
+          "contextWindowSize": 65536,
           "reasoning": {
             "effort": "medium"
           }
@@ -55,8 +56,8 @@
     }
   },
   "model": {
-    "name": "qwen4:latest",
-    "baseUrl": "http://192.168.1.75:11434/v1",
+    "name": "qwen4-35b-nvfp4",
+    "baseUrl": "http://psp25.ms-admin.ru:30000/v1",
     "reasoningEffort": "low"
   },
     "tools": {
@@ -65,9 +66,7 @@
   "permissions": {
     "ask": [
       "Edit(**)",
-      "Write(**)",
-      "Bash(*)",
-      "PowerShell(*)"
+      "Write(**)"
     ],
     "deny": [
       "Read(.env)",

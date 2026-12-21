@@ -37,7 +37,7 @@ async def get_domains(
         limit=limit,
         search=search,
         search_field="name",  # ✅ Поиск по name
-        user_is_superadmin=current_session.is_superadmin,
+        user_is_superadmin=bool(current_session.is_superadmin),
     )
     # ✅ 1. Явное создание экземпляра (ОБЯЗАТЕЛЬНО со скобками!)
     paginated_data = PaginatedResponse(

@@ -28,11 +28,13 @@ class CRUDDoctype(CRUDBase[DoctypeModel, DoctypeCreateSchema, DoctypeUpdateSchem
     - remove — базовая реализация подходит (каскадное удаление M2M настроено в модели)
     """
 
+    # №31: сигнатура совместима с CRUDBase.create (user_id принимается, но не используется)
     async def create(
         self,
         db: AsyncSession,
         obj_in: DoctypeCreateSchema,
-        tenant_id: Optional[uuid.UUID] = None,
+        user_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
         user_is_superadmin: bool = False,
     ) -> DoctypeModel:
         """
@@ -70,12 +72,14 @@ class CRUDDoctype(CRUDBase[DoctypeModel, DoctypeCreateSchema, DoctypeUpdateSchem
         await db.refresh(db_obj)
         return db_obj
 
+    # №31: сигнатура совместима с CRUDBase.update (user_id принимается, но не используется)
     async def update(
         self,
         db: AsyncSession,
         db_obj: DoctypeModel,
         obj_in: DoctypeUpdateSchema,
-        tenant_id: Optional[uuid.UUID] = None,
+        user_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
         user_is_superadmin: bool = False,
     ) -> DoctypeModel:
         """
