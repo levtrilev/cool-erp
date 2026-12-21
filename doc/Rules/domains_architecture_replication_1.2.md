@@ -29,6 +29,18 @@
 
 ---
 
+## Изменения относительно версии 1.2 (обновление реализации, 21.12.2026)
+
+| № | Было | Стало | Раздел |
+|---|------|-------|--------|
+| 2.1 | Обработчики присваивали UUID-поля из `payload` сырыми строками | Явное приведение `uuid.UUID(payload["..."])` на границе payload→модель: `payload` приходит из JSONB и содержит строки; bind-time coercion SQLAlchemy спасает только БД, in-memory значения ORM-объектов оставались строками | §4.10.7, §7.4 |
+| 2.2 | `DocumentAccessView` мог строиться инлайн в точке вызова `resolve_access` | Конструкция view — через file-private адаптер-хелпер `_access_view(model)` в модуле точки вызова (правило №47 ред. 2 §2.1; обоснование — `doc/concepts/private_access_view.md`) | §4.10.5, §7.6 |
+| 2.3 | Статус реализации не отражал миграции и тесты | Уточнён статус: полный §3.3 + приведение UUID в `goods_replica`, `warehouses_replica`, `regions_replica`; `alterDDL_1.sql` применены вручную (20.12.2026); бэкфилл существующих строк и `SET NOT NULL` — остаток долга; тесты — `backend/tests/test_replication` | §7.6 |
+
+**Обоснование изменения:** пункты 2.1–2.2 — исправления, зафиксированные в коммитах `8e357a2` (replicas revision & fix) и `758be63` (pyright tech-debt fix). Контракт события `payload` и схема реплик не менялись.
+
+---
+
 ## 1. Концепция архитектуры
 
 ### 1.1. Два уровня структуры
@@ -311,6 +323,10 @@ ORDER_TRANSITIONS = {
 }
 ```
 
+> ⚠️ Значения UUID в `payload` — **строки** (JSONB не хранит тип UUID).
+> Домен-получатель обязан приводить их к `uuid.UUID` на границе
+> payload→модель (§4.10.7).
+
 #### 4.10.5. Вычисление доступа к реплике
 
 Домен-получатель вычисляет доступ к записи реплики через `AccessService`, передавая поля реплики как `DocumentAccessView` — единственный контракт доступа для всех документов (правило №47 ред. 2, `app/core/access/schemas.py`):
@@ -335,9 +351,36 @@ if not access.visible:
     raise HTTPException(status_code=404, detail="Не найдено")
 ```
 
+> В рабочем коде view не строится инлайн: каждый модуль с точками вызова
+> `resolve_access` содержит file-private адаптер-хелпер `_access_view(model)`
+> (правило №47 ред. 2 §2.1). Инлайн-конструкция выше — для иллюстрации
+> контракта; обоснование паттерна (ACL/Adapter, отказ от Protocol и cast) —
+> `doc/concepts/private_access_view.md`.
+
 #### 4.10.6. Обработка мягкого удаления
 
 При получении события с `is_deleted: true` реплика помечается `is_deleted = true`. Записи с `is_deleted = true` не возвращаются в списках и не участвуют в вычислении доступа (аналог `deleted_at IS NULL` для документов).
+
+#### 4.10.7. Приведение UUID на границе payload→модель
+
+`payload` события хранится в JSONB-колонке, поэтому все UUID-поля приходят
+**строками**. SQLAlchemy выполняет приведение только при bind time (запись в БД
+корректна), но in-memory значения ORM-объекта остаются строками, пока поле не
+будет перезаписано — это ломает сравнения, фильтрацию и строгую типизацию
+(pyright).
+
+**Требование:** обработчик реплики приводит все UUID-поля из `payload` явно:
+
+```python
+goods_id = uuid.UUID(payload["id"])
+# ...
+tenant_id=uuid.UUID(payload["tenant_id"]),
+section_id=uuid.UUID(payload["section_id"]),
+author_id=uuid.UUID(payload["author_id"]),
+```
+
+Реализовано во всех трёх обработчиках: `goods_replica` (домен inventory),
+`warehouses_replica` (домен sales), `regions_replica` (домен business_partners).
 
 ---
 
@@ -1283,6 +1326,7 @@ class OrderStatusHandler:
 
 ```python
 # backend/app/sales/replica/handlers.py
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -1311,7 +1355,8 @@ class OperGoodsReplicaHandler:
         payload: dict[str, Any],
         operation: str,
     ) -> None:
-        goods_id = payload["id"]
+        # UUID из payload (JSONB-строки) приводим на границе payload→модель (§4.10.7)
+        goods_id = uuid.UUID(payload["id"])
 
         stmt = select(SalesOperGoodsReplicaModel).where(
             SalesOperGoodsReplicaModel.goods_id == goods_id
@@ -1332,10 +1377,10 @@ class OperGoodsReplicaHandler:
                 goods_id=goods_id,
                 name=payload["name"],
                 code=payload.get("code"),
-                # ✅ Контракт доступа (§3.3) — все 5 полей
-                tenant_id=payload["tenant_id"],
-                section_id=payload["section_id"],
-                author_id=payload["author_id"],
+                # ✅ Контракт доступа (§3.3) — все 5 полей; UUID приводятся (§4.10.7)
+                tenant_id=uuid.UUID(payload["tenant_id"]),
+                section_id=uuid.UUID(payload["section_id"]),
+                author_id=uuid.UUID(payload["author_id"]),
                 or_tags=payload.get("or_tags"),
                 and_tags=payload.get("and_tags"),
             )
@@ -1343,10 +1388,10 @@ class OperGoodsReplicaHandler:
         else:
             replica.name = payload["name"]
             replica.code = payload.get("code")
-            # ✅ Контракт доступа обновляется при каждом событии
-            replica.tenant_id = payload["tenant_id"]
-            replica.section_id = payload["section_id"]
-            replica.author_id = payload["author_id"]
+            # ✅ Контракт доступа обновляется при каждом событии (§4.10.7)
+            replica.tenant_id = uuid.UUID(payload["tenant_id"])
+            replica.section_id = uuid.UUID(payload["section_id"])
+            replica.author_id = uuid.UUID(payload["author_id"])
             replica.or_tags = payload.get("or_tags")
             replica.and_tags = payload.get("and_tags")
             replica.is_deleted = payload.get("is_deleted", False)
@@ -1455,11 +1500,20 @@ class SalesOperGoodsReplicaModel(Base):
 
 ### 7.6. Вычисление доступа к реплике в домене-получателе
 
-✅ **Реализовано (2026-12-19):** `goods_replica` (домен inventory) и `warehouses_replica`
-(домен sales) хранят полный контракт доступа (§3.3: `tenant_id`, `section_id`,
-`author_id`, `or_tags`, `and_tags`); handler-ы копируют поля из `payload` события
-при каждом upsert. Кодовый эталон — `regions_replica` (`models.py`, `handlers.py`,
-`crud.py`). Doctype-коды оригиналов: `sales_goods`, `inv_warehouses`.
+✅ **Реализовано (2026-12-19, обновлено 21.12.2026):** `goods_replica`
+(домен inventory) и `warehouses_replica` (домен sales) хранят полный контракт
+доступа (§3.3: `tenant_id`, `section_id`, `author_id`, `or_tags`, `and_tags`);
+handler-ы копируют поля из `payload` события при каждом upsert и приводят
+UUID-поля к `uuid.UUID` на границе payload→модель (§4.10.7) — так же, как
+кодовый эталон `regions_replica` (`models.py`, `handlers.py`, `crud.py`).
+Doctype-коды оригиналов: `sales_goods`, `inv_warehouses`.
+
+**Миграции и тесты:** оба `alterDDL_1.sql` применены вручную (20.12.2026) —
+добавлены колонки `section_id`/`author_id` (FK на ядро: `sections`, `users`),
+`or_tags`/`and_tags` и индексы (GIN на теги, B-tree на `section_id`).
+Остаток долга: бэкфилл существующих строк реплик из оригиналов (или TRUNCATE +
+ре-репликация), после которого раскомментируется `SET NOT NULL` для
+`section_id`/`author_id`. Тесты — `backend/tests/test_replication` (5 тестов).
 
 **Паттерн 1 — видимость списка/записи (SQL-фильтр, в CRUD реплики встроен):**
 
@@ -1514,6 +1568,10 @@ if not access.visible:
 # ТЗ §5.4: право на чтение, но недостаточный уровень → только чтение
 # (обрабатывается на фронтенде через поле уровня)
 ```
+
+> В рабочем коде поля view маппятся file-private хелпером `_access_view(replica)`
+> модуля точки вызова (правило №47 ред. 2 §2.1, `doc/concepts/private_access_view.md`);
+> инлайн-конструкция выше — для иллюстрации контракта.
 
 ⚠️ PK реплики может называться произвольно (`goods_id`, `warehouse_id`,
 `region_id`) — при построении `DocumentAccessView` он маппится в поле `id`.
@@ -1595,7 +1653,7 @@ WHERE processed_at < now() - interval '30 days';
 | **Бэкенд №31** | `flush` в CRUD, `commit` в роутере |
 | **Бэкенд №40** | Двойные блокировки (оптимистическая + пессимистическая) |
 | **Бэкенд №44 (ред. 2)** | Типизация `ColumnElement[Sequence[str]]` для массивов; идиоматический `func.*` в SQL-фильтрах |
-| **Бэкенд №47 (ред. 2)** | **Единственный контракт доступа — `DocumentAccessView` (поля реплики маппятся в него, §4.10.5, §7.6)** |
+| **Бэкенд №47 (ред. 2)** | **Единственный контракт доступа — `DocumentAccessView`; поля реплики маппятся в него через file-private хелпер `_access_view` модуля точки вызова (§4.10.5, §4.10.7, §7.6)** |
 | **ТЗ §3.3** | **Контракт атрибутов доступа реплицируется в полном объёме (5 полей)** |
 | **ТЗ RBAC/ABAC §8** | **`AccessService` домена-получателя вычисляет доступ по полям реплики** |
 | **ТЗ §6** | **Тег-проверка выполняется по `or_tags`/`and_tags` реплики** |
@@ -1661,6 +1719,7 @@ class Replicator:
 - [ ] Созданы индексы: на `tenant_id`, `section_id`, GIN на `or_tags`, GIN на `and_tags`, частичный на `is_deleted = false`
 - [ ] Реплика НЕ наследует миксины документов как классы модели
 - [ ] Обработчик репликации копирует все 5 полей контракта при upsert
+- [ ] Обработчик явно приводит UUID-поля `payload` (`id`, `tenant_id`, `section_id`, `author_id`) к `uuid.UUID` на границе payload→модель (§4.10.7)
 - [ ] Обработчик зарегистрирован через `register_handler()`
 - [ ] Импорт обработчиков добавлен в `main.py`
 
@@ -1676,9 +1735,10 @@ class Replicator:
 
 - [ ] Чтение реплики фильтрует `is_deleted = false`
 - [ ] Доступ вычисляется через `AccessService.resolve_access()` с полями реплики
+- [ ] `DocumentAccessView` строится file-private хелпером `_access_view` своего модуля (правило №47 ред. 2 §2.1)
 - [ ] Записи без права на чтение не возвращаются в списках (ТЗ §2.3, §2.6)
 - [ ] Недостаточный уровень при наличии права на чтение → режим «только чтение» (ТЗ §5.4)
 
 ---
 
-**Конец документа.** Данный документ версии 1.1 является единственным источником истины по архитектуре модульного монолита и механизму репликации между доменами. Любое отклонение подлежит исправлению при код-ревью.
+**Конец документа.** Данный документ версии 1.2 является единственным источником истины по архитектуре модульного монолита и механизму репликации между доменами. Любое отклонение подлежит исправлению при код-ревью.
