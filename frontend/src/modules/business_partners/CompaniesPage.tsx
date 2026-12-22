@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
 
 // ✅ Orval-хуки (Правило №9). Имена уточнить после generate:api.
 import {
@@ -42,6 +43,7 @@ import {
   useAcquireCompanyLockBusinessPartnersCompaniesCompanyIdLockPost,
   useReleaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete,
   listCompaniesBusinessPartnersCompaniesGet,
+  getCompanyBusinessPartnersCompaniesCompanyIdGet,
 } from "@/api/generated/business-partners-companies/business-partners-companies";
 import type { BpCompanyResponseSchema } from "@/api/generated/coolERP.schemas";
 import { EditCompanyModal } from "./EditCompanyModal";
@@ -178,6 +180,15 @@ export function CompaniesPage() {
       }
     }
   };
+
+  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
+  useOpenDocumentFromQuery<BpCompanyResponseSchema>({
+    fetchById: async (id) => {
+      const res = await getCompanyBusinessPartnersCompaniesCompanyIdGet(id);
+      return res.data ?? null;
+    },
+    openEdit,
+  });
 
   // ✅ Правило №39: освобождение блокировки при закрытии
   const handleModalClose = async (open: boolean) => {

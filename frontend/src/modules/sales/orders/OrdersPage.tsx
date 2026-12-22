@@ -49,6 +49,7 @@ import {
   getSalesOrdersSalesOrdersGet,
   useAcquireSalesOrderLockSalesOrdersOrderIdLockPost,
   useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete,
+  getSalesOrderSalesOrdersOrderIdGet,
 } from "@/api/generated/sales-orders/sales-orders";
 import { EditSalesOrderModal } from "@/modules/sales/orders/EditSalesOrderModal";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
@@ -78,6 +79,7 @@ import {
   columnSortFromApi,
   columnSortToApi,
 } from "@/lib/ui-preferences/tableColumnStates";
+import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
 
 const toStoredOrders = (
   state: OrdersTableViewState,
@@ -517,6 +519,15 @@ export const OrdersPage = () => {
       }
     }
   };
+
+  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
+  useOpenDocumentFromQuery<SalesOrderResponseSchema>({
+    fetchById: async (id) => {
+      const res = await getSalesOrderSalesOrdersOrderIdGet(id);
+      return res.data ?? null;
+    },
+    openEdit,
+  });
 
   const openCopy = (item: SalesOrderResponseSchema): void => {
     setCopyingOrder(item);

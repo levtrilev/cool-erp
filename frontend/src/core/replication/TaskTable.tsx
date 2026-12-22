@@ -9,13 +9,12 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ExternalLink } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Eye } from "lucide-react";
 import type { TaskItemSchema } from "@/api/generated/coolERP.schemas";
 import {
-  documentRouteFor,
   formatDateTime,
   isTaskStuck,
+  isViewableDocumentType,
   statusLabel,
   STATUS_BADGE_CLASS,
 } from "./replication.constants";
@@ -27,6 +26,8 @@ interface Props {
   size: number;
   onPageChange: (page: number) => void;
   loading?: boolean;
+  /** Открытие карточки документа (переход «задача → документ» на месте). */
+  onOpenDocument: (task: TaskItemSchema) => void;
 }
 
 export const TaskTable = ({
@@ -36,6 +37,7 @@ export const TaskTable = ({
   size,
   onPageChange,
   loading,
+  onOpenDocument,
 }: Props) => {
   const pages = Math.max(1, Math.ceil(total / size));
 
@@ -73,7 +75,6 @@ export const TaskTable = ({
             {!loading &&
               items.map((task) => {
                 const stuck = isTaskStuck(task);
-                const route = documentRouteFor(task.aggregate_type);
                 return (
                   <TableRow
                     key={task.id}
@@ -102,15 +103,16 @@ export const TaskTable = ({
                     <TableCell>{formatDateTime(task.created_at)}</TableCell>
                     <TableCell>{formatDateTime(task.processed_at)}</TableCell>
                     <TableCell>
-                      {route && task.aggregate_id ? (
-                        <Button variant="ghost" size="sm" asChild>
-                          <Link
-                            to={`${route}?id=${task.aggregate_id}`}
-                            title="Открыть документ"
-                          >
-                            <ExternalLink className="mr-1 h-3 w-3" />
-                            Открыть
-                          </Link>
+                      {task.aggregate_id &&
+                      isViewableDocumentType(task.aggregate_type) ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onOpenDocument(task)}
+                          title="Открыть документ"
+                        >
+                          <Eye className="mr-1 h-3 w-3" />
+                          Открыть
                         </Button>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>

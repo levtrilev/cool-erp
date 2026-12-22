@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
 
 // ✅ Orval-хуки (Правило №9). Имена зависят от orval.config.ts —
 // после npm run generate:api сверьте фактические имена.
@@ -43,6 +44,7 @@ import {
   useAcquireRegionLockSalesRegionsRegionIdLockPost,
   useReleaseRegionLockSalesRegionsRegionIdLockDelete,
   listRegionsSalesRegionsGet,
+  getRegionSalesRegionsRegionIdGet,
 } from "@/api/generated/sales-regions/sales-regions";
 import type { SalesRegionResponseSchema } from "@/api/generated/coolERP.schemas";
 import { EditRegionModal } from "./EditRegionModal";
@@ -228,6 +230,15 @@ export function RegionsPage() {
       }
     }
   };
+
+  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
+  useOpenDocumentFromQuery<SalesRegionResponseSchema>({
+    fetchById: async (id) => {
+      const res = await getRegionSalesRegionsRegionIdGet(id);
+      return res.data ?? null;
+    },
+    openEdit,
+  });
 
   // ✅ Правило №39: освобождение блокировки при закрытии модалки редактирования
   // const handleModalClose = async (open: boolean) => {

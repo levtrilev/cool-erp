@@ -10,6 +10,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.domains.models import DomainModel
+from app.core.doctypes.models import DoctypeModel
 from app.core.events.models import (
     CoreOutboxModel,
     CoreReplicationSubscriptionModel,
@@ -90,6 +92,65 @@ async def _user(
         db.add(user)
         await db.flush()
     return user
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def replication_registries(db_session: AsyncSession):
+    """Явные активные домены/типы для выбора пар репликации.
+
+    Общий fixture conftest создаёт домены с русскими названиями; репликация
+    использует имена доменов как коды (`sales`, `inventory`, ...), поэтому
+    для тестов этого каталога справочники приводятся к кодам.
+    """
+    domains = (
+        ("sales", "Продажи"),
+        ("inventory", "Склад"),
+        ("business_partners", "Бизнес-партнёры"),
+    )
+    domain_ids: dict[str, uuid.UUID] = {}
+    for name, description in domains:
+        domain = (
+            await db_session.execute(
+                select(DomainModel).where(DomainModel.name == name)
+            )
+        ).scalar_one_or_none()
+        if domain is None:
+            domain = DomainModel(
+                name=name,
+                description=description,
+                is_active=True,
+            )
+            db_session.add(domain)
+            await db_session.flush()
+        else:
+            domain.is_active = True
+        domain_ids[name] = domain.id
+
+    doctypes = (
+        ("sales_goods", "sales", "Товары"),
+        ("inv_warehouses", "inventory", "Склады"),
+        ("sales_regions", "sales", "Регионы"),
+    )
+    for doctype, domain_name, doctype_name in doctypes:
+        item = (
+            await db_session.execute(
+                select(DoctypeModel).where(DoctypeModel.doctype == doctype)
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            db_session.add(
+                DoctypeModel(
+                    domain_id=domain_ids[domain_name],
+                    doctype=doctype,
+                    doctype_name=doctype_name,
+                    is_active=True,
+                )
+            )
+        else:
+            item.domain_id = domain_ids[domain_name]
+            item.doctype_name = doctype_name
+            item.is_active = True
+    await db_session.commit()
 
 
 async def make_task(

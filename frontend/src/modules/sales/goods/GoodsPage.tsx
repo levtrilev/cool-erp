@@ -39,6 +39,7 @@ import {
   listGoodsSalesGoodsGet,
   useAcquireGoodsLockSalesGoodsGoodsIdLockPost,
   useReleaseGoodsLockSalesGoodsGoodsIdLockDelete,
+  getGoodsSalesGoodsGoodsIdGet,
 } from "@/api/generated/sales-goods/sales-goods";
 import {
   SalesGoodsResponseSchema,
@@ -63,6 +64,7 @@ import {
   columnSortFromApi,
   columnSortToApi,
 } from "@/lib/ui-preferences/tableColumnStates";
+import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
 
 /**
  * ✅ P3: колонка «Раздел» скрыта ТОЛЬКО из представления.
@@ -443,6 +445,15 @@ export const GoodsPage = () => {
       }
     }
   };
+
+  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
+  useOpenDocumentFromQuery<SalesGoodsResponseSchema>({
+    fetchById: async (id) => {
+      const res = await getGoodsSalesGoodsGoodsIdGet(id);
+      return res.data ?? null;
+    },
+    openEdit,
+  });
 
   const handleModalClose = async (open: boolean): Promise<void> => {
     if (!open && editingGood && !readOnly) {
