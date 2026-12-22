@@ -4,8 +4,8 @@ import {
   useCreateSalesItemTypeSalesItemTypesPost,
   useUpdateSalesItemTypeSalesItemTypesItemTypeIdPut,
 } from "@/api/generated/sales-item-types/sales-item-types";
+import type { SalesItemTypeResponseSchema } from "@/api/generated/coolERP.schemas";
 import {
-  SalesItemTypeResponseSchema,
   SalesItemTypeCreateSchemaDocStatus,
   SalesItemTypeUpdateSchemaDocStatus,
   SalesItemTypeCreateSchemaItemClass,
@@ -24,22 +24,24 @@ import {
   joinTags,
   parseTags,
 } from "@/lib/document-form/documentFormHelpers";
-import { FormTabs, FormTabPanel } from "@/lib/form-blocks/FormTabs";
-import { FormSection } from "@/lib/form-blocks/FormSection";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FormTabs, FormTabPanel, FormSection } from "@/lib/form-blocks";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ItemTypeCustomFields } from "./ItemTypeCustomFields";
+import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
 import {
   itemTypeFormSchema,
   CREATE_DEFAULTS,
   type ItemTypeFormData,
 } from "./schemas";
+import type { SalesItemTypeResponseWithNames } from "./item-types.utils";
 
 /** Геометрия окна определяется конкретной модалкой (не шаблоном). */
 const ITEM_TYPE_DIALOG_SIZE: DocumentDialogSize = {
   width: 860,
-  minWidth: 640,
-  minHeight: 520,
+  minWidth: 0,
+  minHeight: 0,
   maxWidth: "92vw",
   maxHeight: "90vh",
 };
@@ -48,9 +50,11 @@ interface EditItemTypeModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: SalesItemTypeResponseSchema | null;
+  /** ✅ Единая сигнатура (гайд п.14): (id, name?) */
   onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
+  /** ✅ Единое имя пропа (гайд п.21): copyFromEntity, не copyFromData */
   copyFromItemType?: SalesItemTypeResponseSchema | null;
 }
 
@@ -64,7 +68,8 @@ export const EditItemTypeModal = ({
   copyFromItemType = null,
 }: EditItemTypeModalProps) => {
   const createMutation = useCreateSalesItemTypeSalesItemTypesPost();
-  const updateMutation = useUpdateSalesItemTypeSalesItemTypesItemTypeIdPut();
+  const updateMutation =
+    useUpdateSalesItemTypeSalesItemTypesItemTypeIdPut();
 
   const docForm = useDocumentSave<
     ItemTypeFormData,
@@ -88,9 +93,11 @@ export const EditItemTypeModal = ({
       ...defaults,
       name: isCopy ? `${source.name} (копия)` : source.name,
       description: source.description ?? "",
-      item_class: isCopy
-        ? source.item_class
-        : mapEnumByValue(source.item_class, SalesItemTypeUpdateSchemaItemClass),
+      // ✅ Одна ветка (isCopy не влияет на item_class)
+      item_class: mapEnumByValue(
+        source.item_class,
+        SalesItemTypeUpdateSchemaItemClass,
+      ),
       serial_tracking: source.serial_tracking,
       expiration_tracking: source.expiration_tracking,
       vat_rate: Number(source.vat_rate),
@@ -163,8 +170,13 @@ export const EditItemTypeModal = ({
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.name,
     getEntityVersion: (entity) => entity.version,
-    buildCopyTitle: (source) => `Копирование типа: ${source.name}`,
+    buildCopyTitle: (source) => `${source.name} (копия)`,
   });
+
+  const sourceItemTypeWithNames =
+    (copyFromItemType ?? initialData ?? null) as
+    | SalesItemTypeResponseWithNames
+    | null;
 
   return (
     <DocumentFormShell
@@ -172,20 +184,12 @@ export const EditItemTypeModal = ({
       open={open}
       dialogSize={ITEM_TYPE_DIALOG_SIZE}
       titleCreate="Новый тип номенклатуры"
-      titleEdit={`Редактировать тип: ${initialData?.name ?? ""}`}
+      titleEdit={`Редактировать тип ${initialData?.name ?? ""}`}
       titleView="Просмотр типа номенклатуры (только чтение)"
       readOnlyReason={readOnlyReason}
       version={initialData?.version}
       isEditingLocked={initialData?.is_editing_locked}
-      sectionName={
-        (
-          initialData as
-            | (SalesItemTypeResponseSchema & { section_name?: string })
-            | null
-        )?.section_name
-      }
-      // ✅ Номер, дата и тэги рендерятся на вкладке «Прочее», поэтому
-      // типовые поля оболочки скрыты (без дублирования контроллеров).
+      sectionName={sourceItemTypeWithNames?.section_name}
       visibility={{
         hideDocNumber: true,
         hideDocDate: true,
@@ -240,11 +244,10 @@ export const EditItemTypeModal = ({
                 name="doc_date"
                 control={docForm.control}
                 render={({ field }) => (
-                  <Input
-                    id={`${docForm.formId}-doc_date`}
-                    type="date"
-                    {...field}
-                    value={field.value ?? ""}
+                  <SingleDatePicker
+                    value={field.value ?? undefined}
+                    onChange={field.onChange}
+                    placeholder="Выберите дату"
                     disabled={readOnly}
                   />
                 )}

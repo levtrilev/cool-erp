@@ -1,7 +1,7 @@
 """Pydantic-схемы для регионов (Правило №21)."""
 import uuid
 from datetime import date, datetime
-
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -90,3 +90,22 @@ class SalesRegionResponseSchema(BaseModel):
     updated_by_user_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
     deleted_by_user_id: uuid.UUID | None = None
+
+
+# ✅ Ревизия №18 (гайд п.32): позиция записи в том же наборе, что и список
+class SalesRegionPositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)
+
+class SalesRegionSortField(str, Enum):
+    """Whitelist колонок для сортировки (ревизия №18, гайд п.32)."""
+    NAME = "name"
+    CAPITAL = "capital"
+    CODE = "code"
+    AREA = "area"
+    UPDATED_AT = "updated_at"

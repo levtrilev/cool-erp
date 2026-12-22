@@ -1,6 +1,15 @@
 // frontend/src/modules/sales/item_types/schemas.ts
 import { z } from "zod";
 
+/** ✅ Метки статусов документа — единый источник (гайд п.9). */
+export const DOC_STATUS_LABELS: Record<string, string> = {
+  draft: "Черновик",
+  pending: "На утверждении",
+  approved: "Утверждён",
+  active: "Действует",
+  archived: "Архив",
+};
+
 /** ✅ Правило №41: Zod-схема формы типа номенклатуры. */
 export const itemTypeFormSchema = z.object({
   name: z.string().min(1, "Наименование обязательно").max(255),

@@ -1,0 +1,15 @@
+src/modules/sales/orders/
+├── OrdersPage.tsx               (Главный файл: логика запроса, стейты, вызов таблицы и карточек)
+├── OrdersHeader.tsx             (Шапка документа: поиск и все фильтры)
+├── EditSalesOrderModal.tsx      (Модалка создания/редактирования/копирования)
+├── SalesOrderMainTab.tsx        (Вкладка «Заказ»: основные поля + спецификация)
+├── SalesOrderDeliveryTab.tsx    (Вкладка «Доставка»)
+├── schemas.ts                   (Zod-схемы, типы и дефолтные значения)
+├── orders.constants.ts          (Константы: COLUMNS, SORT_FILTER_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── orders.utils.ts              (Утилиты: toStoredOrders, fromStoredOrders, getOrderGroupDate, типы)
+│
+└── components/                  (Папка с UI-компонентами)
+    ├── OrdersTable.tsx          (Таблица списка заказов — десктоп)
+    ├── OrdersCards.tsx          (Карточки списка заказов — мобилка)
+    ├── OrderLinesTable.tsx      (Таблица спецификации — десктоп)
+    └── OrderLinesCards.tsx      (Карточки спецификации — мобилка)

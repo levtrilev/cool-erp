@@ -1,15 +1,19 @@
-"""Сервис компаний с публикацией событий репликации и контролем доступа."""
+"""Сервис компаний с публикацией событий репликации, контролем доступа и аудитом."""
 import uuid
 import logging
 from typing import TYPE_CHECKING, cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import service as audit_service
 from app.core.events.outbox import outbox
 from app.modules.business_partners.companies.crud import crud_company
 from app.modules.business_partners.companies.models import BpCompanyModel
 from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
     BpCompanyUpdateSchema,
+)
+from app.modules.business_partners.companies.exceptions import (
+    CompanyNotFoundError,
 )
 from app.core.access.schemas import DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
@@ -52,8 +56,8 @@ class CompanyService:
         is_superadmin: bool = False,
     ) -> BpCompanyModel:
         """
-        Создание компании + публикация события для репликации.
-        
+        Создание компании + публикация события для репликации + аудит.
+
         Параметры:
             user: объект текущего пользователя (для author_id и created_by_user_id)
             user_id: ID пользователя (дублирует user.id для обратной совместимости)
@@ -76,14 +80,25 @@ class CompanyService:
         # Экземпляр новый, ещё не сохранён в БД (id=None).
         access_service = AccessService(db)
         access = await access_service.resolve_access(user, _access_view(company))
-        
+
         # Для создания требуется минимум уровень 2 (Автор своей записи) или выше
         if access.level < 2:
-            raise PermissionError("Нет права на создание компании")
+            raise PermissionError("Нет права на создание контрагента")
 
         db.add(company)
         await db.flush()
         await db.refresh(company)
+
+        # ✅ АУДИТ создания — в той же транзакции
+        await audit_service.log_data_create(
+            db,
+            tenant_id=company.tenant_id,
+            user_id=user_id,
+            entity_type="company",
+            entity_id=company.id,
+            entity_name=company.name,
+            changes=obj_in.model_dump(mode="json", exclude_unset=True),
+        )
 
         # ✅ Публикация события с ПОЛНЫМ контрактом доступа (ТЗ §4.10.4)
         await self._publish_event(db, "business_partners.company.created", company)
@@ -104,12 +119,29 @@ class CompanyService:
         is_superadmin: bool = False,
     ) -> BpCompanyModel:
         """
-        Обновление компании с проверкой блокировок и контроля доступа.
-        
+        Обновление компании с проверкой блокировок, доступа и аудитом.
+
         Контроль доступа:
             - crud_company.save_with_version проверяет access.level >= 2
             - Если уровень < 2 — CompanyNotFoundError (404)
         """
+        # ✅ 1. Собираем old_values ДО save_with_version — иначе diff пустой
+        company_before = await crud_company.get_for_user(
+            db,
+            company_id=company_id,
+            user=cast(UserProtocol, user),
+            tenant_id=current_tenant_id,
+            is_superadmin=is_superadmin,
+        )
+        if company_before is None:
+            raise CompanyNotFoundError("Компания не найдена")
+
+        patch = obj_in.model_dump(exclude_unset=True)
+        old_values: dict[str, object] = {}
+        for field in patch:
+            old_values[field] = getattr(company_before, field, None)
+
+        # ✅ 2. Сохранение
         updated = await crud_company.save_with_version(
             db,
             company_id=company_id,
@@ -119,6 +151,19 @@ class CompanyService:
             user_id=user_id,
             is_superadmin=is_superadmin,
         )
+
+        # ✅ 3. Аудит обновления — в той же транзакции
+        await audit_service.log_data_update(
+            db,
+            tenant_id=updated.tenant_id,
+            user_id=user_id,
+            entity_type="company",
+            entity_id=updated.id,
+            entity_name=updated.name,
+            old_values=old_values,
+            new_values=patch,
+        )
+
         # ✅ Публикация события с ПОЛНЫМ контрактом доступа (ТЗ §4.10.4)
         await self._publish_event(db, "business_partners.company.updated", updated)
         return updated
@@ -137,12 +182,24 @@ class CompanyService:
         is_superadmin: bool = False,
     ) -> BpCompanyModel:
         """
-        Мягкое удаление компании с проверкой блокировки и контроля доступа.
-        
+        Мягкое удаление компании с проверкой доступа, блокировки и снимком аудита.
+
         Контроль доступа:
             - crud_company.mark_deleted проверяет access.can_delete
             - Если can_delete = false — CompanyNotFoundError (404)
         """
+        # ✅ 1. Загружаем компанию один раз (для снимка)
+        company_before = await crud_company.get_for_user(
+            db,
+            company_id=company_id,
+            user=cast(UserProtocol, user),
+            tenant_id=current_tenant_id,
+            is_superadmin=is_superadmin,
+        )
+        if company_before is None:
+            raise CompanyNotFoundError("Компания не найдена")
+
+        # ✅ 2. Удаление (проверка can_delete + блокировки внутри)
         deleted = await crud_company.mark_deleted(
             db,
             company_id=company_id,
@@ -151,15 +208,21 @@ class CompanyService:
             user_id=user_id,
             is_superadmin=is_superadmin,
         )
-        # ✅ Для удаления достаточно id и is_deleted (контракт доступа не нужен)
-        await outbox.publish(
+
+        # ✅ 3. Аудит удаления — снимок полей
+        await audit_service.log_data_delete_snapshot(
             db,
-            event_type="business_partners.company.deleted",
-            source_domain="business_partners",
-            aggregate_type="bp_companies",
-            aggregate_id=company_id,
-            payload={"id": str(company_id), "is_deleted": True},
-            ordering_key=f"business_partners:bp_companies:{company_id}",
+            tenant_id=deleted.tenant_id,
+            user_id=user_id,
+            entity_type="company",
+            entity_id=deleted.id,
+            entity_name=deleted.name,
+            obj=company_before,
+        )
+
+        # ✅ 4. Публикация события через _publish_event
+        await self._publish_event(
+            db, "business_partners.company.deleted", deleted, is_deleted=True
         )
         return deleted
 
@@ -171,10 +234,12 @@ class CompanyService:
         db: AsyncSession,
         event_type: str,
         company: BpCompanyModel,
+        *,
+        is_deleted: bool = False,
     ) -> None:
         """
         Публикация события изменения компании для репликации.
-        
+
         ⚠️ КРИТИЧНО (ТЗ репликации §4.10.4):
         payload ОБЯЗАН содержать все 5 полей контракта доступа:
         tenant_id, section_id, author_id, or_tags, and_tags.
@@ -199,7 +264,7 @@ class CompanyService:
                 "author_id": str(company.author_id),
                 "or_tags": list(company.or_tags or []),
                 "and_tags": list(company.and_tags or []),
-                "is_deleted": False,
+                "is_deleted": is_deleted,
             },
             ordering_key=f"business_partners:bp_companies:{company.id}",
         )

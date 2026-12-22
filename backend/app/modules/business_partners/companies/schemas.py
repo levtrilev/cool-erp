@@ -1,7 +1,7 @@
 """Pydantic-схемы для компаний (Правило №21)."""
 import uuid
 from datetime import date, datetime
-
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -94,7 +94,7 @@ class BpCompanyResponseSchema(BaseModel):
     section_name: str | None = None
     author_name: str | None = None
     region_name: str | None = None
-    
+
     # Жизненный цикл
     doc_status: str
     doc_number: str | None = None
@@ -113,3 +113,25 @@ class BpCompanyResponseSchema(BaseModel):
     updated_by_user_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
     deleted_by_user_id: uuid.UUID | None = None
+
+
+class BpCompanySortField(str, Enum):
+    """Whitelist колонок для сортировки."""
+    NAME = "name"
+    INN = "inn"
+    SECTION_NAME = "section_name"
+    REGION_NAME = "region_name"
+    IS_CUSTOMER = "is_customer"
+    IS_SUPPLIER = "is_supplier"
+    PHONE = "phone"
+    UPDATED_AT = "updated_at"
+
+
+class BpCompanyPositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

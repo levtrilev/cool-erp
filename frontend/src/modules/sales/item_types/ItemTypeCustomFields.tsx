@@ -28,7 +28,7 @@ export const ItemTypeCustomFields = ({
   readOnly,
 }: ItemTypeCustomFieldsProps) => (
   <div className="space-y-4">
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div className="space-y-2">
         <Label htmlFor="item-type-name">
           Наименование <span className="text-destructive">*</span>
@@ -110,7 +110,7 @@ export const ItemTypeCustomFields = ({
       )}
     </div>
 
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div className="space-y-2">
         <Label htmlFor="item-type-vat-rate">Ставка НДС, %</Label>
         <Controller
@@ -204,11 +204,10 @@ export const ItemTypeCustomFields = ({
             />
             <Label
               htmlFor="item-type-serial"
-              className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${
-                field.value
+              className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value
                   ? "text-green-600 dark:text-green-400"
                   : "text-red-500 dark:text-red-400"
-              }`}
+                }`}
             >
               {field.value ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -233,11 +232,10 @@ export const ItemTypeCustomFields = ({
             />
             <Label
               htmlFor="item-type-expiration"
-              className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${
-                field.value
+              className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value
                   ? "text-green-600 dark:text-green-400"
                   : "text-red-500 dark:text-red-400"
-              }`}
+                }`}
             >
               {field.value ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -262,11 +260,10 @@ export const ItemTypeCustomFields = ({
             />
             <Label
               htmlFor="item-type-variants"
-              className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${
-                field.value
+              className={`flex items-center gap-2 cursor-pointer font-medium transition-colors ${field.value
                   ? "text-green-600 dark:text-green-400"
                   : "text-red-500 dark:text-red-400"
-              }`}
+                }`}
             >
               {field.value ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0" />

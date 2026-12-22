@@ -4,8 +4,12 @@ import uuid
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import service as audit_service
 from app.core.events.outbox import outbox
-from app.modules.inventory.warehouses.crud import crud_warehouse
+from app.modules.inventory.warehouses.crud import (
+    crud_warehouse,
+    WarehouseNotFoundError,  # ✅ импорт наверху
+)
 from app.modules.inventory.warehouses.models import InvWarehouseModel
 from app.modules.inventory.warehouses.schemas import (
     InvWarehouseCreateSchema,
@@ -108,6 +112,12 @@ class WarehouseService:
         is_superadmin: bool = False,
     ) -> InvWarehouseModel:
         """Мягкое удаление склада с проверкой блокировки и контроля доступа."""
+        # ✅ 1. Загружаем склад ДО удаления (для снимка аудита)
+        warehouse_before = await crud_warehouse.get(db, id=warehouse_id)
+        if warehouse_before is None:
+            raise WarehouseNotFoundError("Склад не найден")
+
+        # 2. Удаляем
         deleted = await crud_warehouse.mark_deleted(
             db,
             warehouse_id=warehouse_id,
@@ -116,14 +126,21 @@ class WarehouseService:
             user_id=user_id,
             is_superadmin=is_superadmin,
         )
-        await outbox.publish(
+
+        # 3. Аудит внутри сервиса
+        await audit_service.log_data_delete_snapshot(
             db,
-            event_type="inventory.warehouse.deleted",
-            source_domain="inventory",
-            aggregate_type="inv_warehouses",
-            aggregate_id=warehouse_id,
-            payload={"id": str(warehouse_id), "is_deleted": True},
-            ordering_key=f"inventory:inv_warehouses:{warehouse_id}",
+            tenant_id=deleted.tenant_id,
+            user_id=user_id,
+            entity_type="warehouse",
+            entity_id=deleted.id,
+            entity_name=deleted.name,
+            obj=warehouse_before,
+        )
+
+        # 4. Публикация события
+        await self._publish_event(
+            db, "inventory.warehouse.deleted", deleted, is_deleted=True
         )
         return deleted
 
@@ -135,6 +152,8 @@ class WarehouseService:
         db: AsyncSession,
         event_type: str,
         warehouse: InvWarehouseModel,
+        *,
+        is_deleted: bool = False,  # ✅ новый параметр
     ) -> None:
         """
         Публикация события изменения склада для репликации.
@@ -160,7 +179,7 @@ class WarehouseService:
                 "author_id": str(warehouse.author_id),
                 "or_tags": list(warehouse.or_tags or []),
                 "and_tags": list(warehouse.and_tags or []),
-                "is_deleted": False,
+                "is_deleted": is_deleted,
             },
             ordering_key=f"inventory:inv_warehouses:{warehouse.id}",
         )
