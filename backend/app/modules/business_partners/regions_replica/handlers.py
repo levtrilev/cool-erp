@@ -108,6 +108,21 @@ class SalesRegionsReplicaHandler:
             replica.replica_version += 1
             replica.replica_synced_at = datetime.now(timezone.utc)
 
+    async def get_replicated_state(
+        self,
+        db: AsyncSession,
+        tenant_id: uuid.UUID | None,
+    ) -> dict[uuid.UUID, datetime]:
+        """Карта region_id → replica_synced_at для активных реплик (is_deleted=False)."""
+        stmt = select(
+            BpSalesRegionsReplicaModel.region_id,
+            BpSalesRegionsReplicaModel.replica_synced_at,
+        ).where(BpSalesRegionsReplicaModel.is_deleted == False)  # noqa: E712
+        if tenant_id is not None:
+            stmt = stmt.where(BpSalesRegionsReplicaModel.tenant_id == tenant_id)
+        result = await db.execute(stmt)
+        return {row.region_id: row.replica_synced_at for row in result.all()}
+
 
 # ✅ Регистрация при импорте модуля
 register_handler(

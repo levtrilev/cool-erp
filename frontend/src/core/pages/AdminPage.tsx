@@ -5,7 +5,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Shield, Users, Factory, ShieldCheck, Tag } from "lucide-react";
+import { Shield, Users, Factory, ShieldCheck, Tag, Repeat } from "lucide-react";
 import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import { Link } from "react-router-dom";
 
@@ -111,6 +111,26 @@ export const AdminPage = () => {
             <CardContent className="p-0">
               <p className="text-sm text-muted-foreground">
                 Список тегов и пользователей с доступом к редактированию
+              </p>
+            </CardContent>
+          </Link>
+        </Card>
+
+        {/* Карточка 6: Репликация */}
+        <Card className="hover:shadow-md transition-shadow cursor-pointer">
+          <Link to="/replication" className="block p-6">
+            <CardHeader className="p-0 mb-4">
+              <CardTitle className="flex items-center gap-2">
+                <Repeat className="h-5 w-5" />
+                Репликация
+              </CardTitle>
+              <CardDescription>
+                Мониторинг и управление репликацией между доменами
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <p className="text-sm text-muted-foreground">
+                Задачи, подписки, паузы и догон репликации
               </p>
             </CardContent>
           </Link>

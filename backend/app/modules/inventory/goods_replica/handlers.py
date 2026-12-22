@@ -106,6 +106,25 @@ class SalesGoodsReplicaHandler:
             replica.replica_version += 1
             replica.replica_synced_at = datetime.now(timezone.utc)
 
+    async def get_replicated_state(
+        self,
+        db: AsyncSession,
+        tenant_id: uuid.UUID | None,
+    ) -> dict[uuid.UUID, datetime]:
+        """Карта goods_id → replica_synced_at для активных реплик (is_deleted=False).
+
+        Используется diff-догоном (core/events/backfill.py): строки, отсутствующие
+        в карте или устаревшие относительно источника, перепубликуются.
+        """
+        stmt = select(
+            InvSalesGoodsReplicaModel.goods_id,
+            InvSalesGoodsReplicaModel.replica_synced_at,
+        ).where(InvSalesGoodsReplicaModel.is_deleted == False)  # noqa: E712
+        if tenant_id is not None:
+            stmt = stmt.where(InvSalesGoodsReplicaModel.tenant_id == tenant_id)
+        result = await db.execute(stmt)
+        return {row.goods_id: row.replica_synced_at for row in result.all()}
+
 
 # ✅ Регистрация при импорте модуля
 # Репликатор найдёт этот обработчик при поиске подписчиков

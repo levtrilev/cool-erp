@@ -7,7 +7,11 @@ class Settings(BaseSettings):
     DATABASE_URL: str = Field(default=...)
     SUPERADMIN_PASSWORD: str = Field(default=...)
     SUPERADMIN_TENANT_ID: uuid.UUID = Field(default=...)
-    
+
+    # Репликация: порог «зависшей» задачи (мин) и размер батча догона.
+    REPLICATION_STUCK_MINUTES: int = 60
+    REPLICATION_BACKFILL_BATCH: int = 500
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 # Теперь Pylance понимает, что Pydantic берет инициализацию на себя,

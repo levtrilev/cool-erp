@@ -28,7 +28,24 @@ async def require_superadmin(current_user: User = Depends(get_current_session)) 
     return current_user
 
 
+async def require_admin_or_superuser(
+    current_user: User = Depends(get_current_session),
+) -> User:
+    """Доступ к интерфейсу администратора репликации (админ ИЛИ суперадмин).
+
+    В отличие от require_admin/require_superadmin — явная проверка
+    bool(is_admin) or bool(is_superadmin) (ТЗ replication_admin_ui §7, правило №32).
+    """
+    if not (bool(current_user.is_admin) or bool(current_user.is_superadmin)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав: требуется администратор или суперадминистратор",
+        )
+    return current_user
+
+
 # ✅ Аннотированные типы для использования в роутерах
 SuperAdminUser = Annotated[User, Depends(require_superadmin)]
+AdminOrSuperUser = Annotated[User, Depends(require_admin_or_superuser)]
 CurrentUser = Annotated[User, Depends(get_current_session)]
 DBSession = Annotated[AsyncSession, Depends(get_db)]

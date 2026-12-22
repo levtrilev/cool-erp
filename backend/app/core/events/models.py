@@ -3,7 +3,17 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -119,6 +129,11 @@ class CoreReplicationTaskModel(Base):
     next_retry_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("public.tenants.id"),
+        nullable=True,
+    )
 
 
 class CoreReplicationProgressModel(Base):
@@ -135,3 +150,79 @@ class CoreReplicationProgressModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()")
     )
+
+
+class CoreReplicationSubscriptionModel(Base):
+    """Подписка репликации: источник истины для реестра обработчиков (гибрид)."""
+
+    __tablename__ = "core_replication_subscriptions"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_domain",
+            "aggregate_type",
+            "target_domain",
+            name="uq_core_replication_subscription",
+        ),
+        {"schema": "public"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    )
+    source_domain: Mapped[str] = mapped_column(String(64), nullable=False)
+    aggregate_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    target_domain: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_table: Mapped[str] = mapped_column(String(128), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("public.users.id"),
+        nullable=True,
+    )
+
+
+class CoreReplicationPauseModel(Base):
+    """Пауза репликации: задачи (tenant, тип документа, домен-получатель) удерживаются."""
+
+    __tablename__ = "core_replication_pauses"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "aggregate_type",
+            "target_domain",
+            name="uq_core_replication_pause",
+        ),
+        {"schema": "public"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("public.tenants.id"),
+        nullable=False,
+    )
+    aggregate_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    target_domain: Mapped[str] = mapped_column(String(64), nullable=False)
+    paused_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    paused_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("public.users.id"),
+        nullable=True,
+    )
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)

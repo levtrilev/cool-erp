@@ -7,7 +7,7 @@
         "baseUrl": "http://192.168.1.75:11434/v1",
         "envKey": "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_192_168_1_75_11434_V1",
         "generationConfig": {
-          "contextWindowSize": 65536,
+          "contextWindowSize": 131072,
           "reasoning": {
             "effort": "medium"
           }
@@ -48,7 +48,8 @@
   "$version": 4,
   "env": {
     "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_11434_V1_6A8E30FA260A": "123",
-    "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_30000_V1_CA52B59D9730": "123"
+    "QWEN_CUSTOM_API_KEY_OPENAI_HTTP_PSP25_MS_ADMIN_RU_30000_V1_CA52B59D9730": "123",
+    "QWEN_STREAM_MAX_LIFETIME_MS": "0"
   },
   "security": {
     "auth": {
@@ -66,11 +67,16 @@
   "permissions": {
     "ask": [
       "Edit(**)",
-      "Write(**)"
+      "Delete(**)"
     ],
     "deny": [
       "Read(.env)",
       "Read(./secrets/**)"
+    ],
+    "allow": [
+      "Bash(git *)",
+      "Bash(python *)",
+      "Bash(c:\\21\\coolerp\\backend\\.venv\\scripts\\python.exe *)"
     ]
   }
 }

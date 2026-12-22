@@ -90,6 +90,21 @@ class InvWarehousesReplicaHandler:
             replica.replica_version += 1
             replica.replica_synced_at = datetime.now(timezone.utc)
 
+    async def get_replicated_state(
+        self,
+        db: AsyncSession,
+        tenant_id: uuid.UUID | None,
+    ) -> dict[uuid.UUID, datetime]:
+        """Карта warehouse_id → replica_synced_at для активных реплик (is_deleted=False)."""
+        stmt = select(
+            SalesInvWarehousesReplicaModel.warehouse_id,
+            SalesInvWarehousesReplicaModel.replica_synced_at,
+        ).where(SalesInvWarehousesReplicaModel.is_deleted == False)  # noqa: E712
+        if tenant_id is not None:
+            stmt = stmt.where(SalesInvWarehousesReplicaModel.tenant_id == tenant_id)
+        result = await db.execute(stmt)
+        return {row.warehouse_id: row.replica_synced_at for row in result.all()}
+
 
 # ✅ Регистрация при импорте модуля (импорт выполняется в main.py)
 register_handler(

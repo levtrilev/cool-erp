@@ -30,6 +30,7 @@ import { RegionsPage } from "./modules/sales/regions/RegionsPage";
 import { RegisterPage } from "./core/users/RegisterPage";
 import { ItemTypesPage } from "./modules/sales/item_types/ItemTypesPage";
 import { AuditPage } from "@/core/audit/AuditPage";
+import { ReplicationAdminPage } from "@/core/replication/ReplicationAdminPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -161,6 +162,15 @@ function App() {
                 }
               />
             }
+            {/* Репликация: мониторинг и управление (админ или суперадмин) */}
+            <Route
+              path="/replication"
+              element={
+                <ProtectedRoute requiredRole="admin">
+                  <ReplicationAdminPage />
+                </ProtectedRoute>
+              }
+            />
             {/* Супер-админ: только для superadmin */}
             <Route
               path="/superadmin"

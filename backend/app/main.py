@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 import bcrypt
@@ -7,9 +8,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 # Импорт обработчиков репликации для регистрации
-from app.modules import register_all_replication_handlers
+from app.modules import (
+    register_all_backfill_providers,
+    register_all_replication_handlers,
+)
 
+from app.core.events.handlers import (
+    HANDLER_CATALOG,
+    get_last_sync_report,
+    sync_registry,
+)
+from app.core.events.models import CoreReplicationSubscriptionModel
 from app.core.events.replicator import replicator
+from app.core.events.router import router as replication_router
 import app.core.user_preferences.models  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация модели
 
 # Импорт модулей с обработчиками для регистрации
@@ -50,6 +61,60 @@ from app.modules.sales.item_types.router import router as sales_item_types_route
 sessions_storage: dict[str, dict[str, str | int | bool]] = {}
 
 register_all_replication_handlers()
+register_all_backfill_providers()
+
+logger = logging.getLogger(__name__)
+
+
+async def _sync_replication_registry() -> None:
+    """Синхронизация реестра обработчиков с активными подписками при старте.
+
+    Fail-open (защита перехода): если таблица подписок пуста или недоступна
+    (миграция не применена), регистрируется полный каталог обработчиков,
+    пишется CRITICAL-лог и выставляется признак configuration_error
+    (используется API-сводкой этапа 4).
+    """
+    try:
+        async with async_session() as db:
+            rows = (
+                await db.execute(select(CoreReplicationSubscriptionModel))
+            ).scalars().all()
+    except Exception:
+        logger.critical(
+            "Не удалось прочитать core_replication_subscriptions — fail-open: "
+            "зарегистрирован полный каталог обработчиков. Проверьте, что "
+            "применена миграция alterDDL_replication_admin.sql"
+        )
+        sync_registry(set(HANDLER_CATALOG))
+        report = get_last_sync_report()
+        if report is not None:
+            report.configuration_error = True
+        return
+
+    if not rows:
+        logger.critical(
+            "Таблица core_replication_subscriptions пуста — fail-open: "
+            "зарегистрирован полный каталог обработчиков. Примените seed из "
+            "alterDDL_replication_admin.sql"
+        )
+        sync_registry(set(HANDLER_CATALOG))
+        report = get_last_sync_report()
+        if report is not None:
+            report.configuration_error = True
+        return
+
+    active_pairs = {
+        (row.target_domain, row.aggregate_type) for row in rows if row.is_active
+    }
+    report = sync_registry(active_pairs)
+    logger.info(
+        "Реестр репликации синхронизирован: зарегистрировано=%d, снято=%d, "
+        "без обработчика=%d, неактивных обработчиков=%d",
+        len(report.registered),
+        len(report.unregistered),
+        len(report.missing_handlers),
+        len(report.inactive_handlers),
+    )
 
 # ==========================================
 #  LIFESPAN (Жизненный цикл)
@@ -57,6 +122,8 @@ register_all_replication_handlers()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Код выполняется строго ПРИ СТАРТЕ сервера
+    await _sync_replication_registry()
+
     async with async_session() as session:
         result = await session.execute(
             select(UserModel).where(UserModel.email == "superadmin@yandex.ru")
@@ -148,4 +215,5 @@ app.include_router(bp_regions_replica_router)
 app.include_router(sales_orders_router)
 app.include_router(currencies_router)
 app.include_router(sales_item_types_router)
+app.include_router(replication_router)
 

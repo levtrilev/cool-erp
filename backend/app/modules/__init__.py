@@ -12,3 +12,15 @@ def register_all_replication_handlers() -> None:
     import app.modules.inventory.goods_replica.handlers  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация обработчиков
 
 
+def register_all_backfill_providers() -> None:
+    """Явная регистрация всех провайдеров догона репликации при старте."""
+    # Домен sales: догон товаров (sales_goods → inventory)
+    import app.modules.sales.goods.backfill  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация провайдера
+
+    # Домен sales: догон регионов (sales_regions → business_partners)
+    import app.modules.sales.regions.backfill  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация провайдера
+
+    # Домен inventory: догон складов (inv_warehouses → sales)
+    import app.modules.inventory.warehouses.backfill  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация провайдера
+
+

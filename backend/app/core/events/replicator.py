@@ -7,6 +7,7 @@
 """
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.core.database import async_session
 from app.core.events.models import (
     CoreInboxModel,
     CoreOutboxModel,
+    CoreReplicationPauseModel,
     CoreReplicationProgressModel,
     CoreReplicationTaskModel,
 )
@@ -124,6 +126,11 @@ class Replicator:
                 sequence_no=event.sequence_no or 0,
                 status="pending",
             )
+            # tenant из payload — приведение на границе payload→модель
+            # (в JSONB UUID хранится строкой; док 1.2 §4.10.7)
+            raw_tenant_id = event.payload.get("tenant_id")
+            if raw_tenant_id:
+                task.tenant_id = uuid.UUID(str(raw_tenant_id))
             db.add(task)
 
     # ================================================================
@@ -192,8 +199,35 @@ class Replicator:
                     AND p.last_applied_sequence IS NULL
                     AND t.sequence_no <= 1
               )
+              -- paused-задачи остаются pending (не переводить в waiting)
+              AND NOT EXISTS (
+                  SELECT 1 FROM core_replication_pauses pz
+                  WHERE pz.tenant_id = t.tenant_id
+                    AND pz.aggregate_type = t.aggregate_type
+                    AND pz.target_domain = t.target_domain
+              )
         """)
         await db.execute(stmt)
+
+    async def _is_paused(
+        self,
+        db: AsyncSession,
+        task: CoreReplicationTaskModel,
+    ) -> bool:
+        """Есть ли пауза для (tenant, тип документа, домен-получатель) задачи.
+
+        Задачи без tenant_id приостановить нельзя: пауза всегда привязана
+        к конкретному tenant (UNIQUE tenant_id/aggregate_type/target_domain).
+        """
+        if task.tenant_id is None:
+            return False
+        stmt = select(CoreReplicationPauseModel.id).where(
+            CoreReplicationPauseModel.tenant_id == task.tenant_id,
+            CoreReplicationPauseModel.aggregate_type == task.aggregate_type,
+            CoreReplicationPauseModel.target_domain == task.target_domain,
+        )
+        result = await db.execute(stmt)
+        return result.first() is not None
 
     async def _apply_task_by_id(
         self,
@@ -214,6 +248,14 @@ class Replicator:
             )
             task.status = "failed"
             task.last_error = "Handler not found"
+            return
+
+        # Пауза (ТЗ §4.3): задача удерживается как pending, attempts НЕ
+        # инкрементируется, «зависшей» её не считать. Строгий порядок группы
+        # сохраняется: последующие задачи группы ждут применения этой.
+        if await self._is_paused(db, task):
+            task.status = "pending"
+            task.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
             return
 
         # Адвайзорная блокировка по ключу группы

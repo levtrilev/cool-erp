@@ -15,8 +15,9 @@ import {
   Tags,
   UserCog, // ✅ Для Ролей
   History, // ✅ Для Аудита
-  Network, 
-  FileType2 
+  Network,
+  FileType2,
+  Repeat, // ✅ Для Репликации
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -145,6 +146,12 @@ export const MENU_CONFIG: MenuItem[] = [
         label: "Аудит",
         path: "/admin/audit",
         icon: History, // ✅ История
+      },
+      {
+        id: "replication",
+        label: "Репликация",
+        path: "/replication",
+        icon: Repeat,
       },
     ],
   },

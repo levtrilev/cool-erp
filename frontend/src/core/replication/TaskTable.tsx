@@ -1,0 +1,150 @@
+// Таблица задач (L3, ТЗ §6.5): статусы, попытки, переход «задача → документ».
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ExternalLink } from "lucide-react";
+import { Link } from "react-router-dom";
+import type { TaskItemSchema } from "@/api/generated/coolERP.schemas";
+import {
+  documentRouteFor,
+  formatDateTime,
+  isTaskStuck,
+  statusLabel,
+  STATUS_BADGE_CLASS,
+} from "./replication.constants";
+
+interface Props {
+  items: TaskItemSchema[];
+  total: number;
+  page: number;
+  size: number;
+  onPageChange: (page: number) => void;
+  loading?: boolean;
+}
+
+export const TaskTable = ({
+  items,
+  total,
+  page,
+  size,
+  onPageChange,
+  loading,
+}: Props) => {
+  const pages = Math.max(1, Math.ceil(total / size));
+
+  return (
+    <div className="space-y-2">
+      <div className="rounded-md border overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Тип документа</TableHead>
+              <TableHead>Домен-получатель</TableHead>
+              <TableHead>Операция</TableHead>
+              <TableHead>Статус</TableHead>
+              <TableHead>Попытки</TableHead>
+              <TableHead>Создана</TableHead>
+              <TableHead>Обработана</TableHead>
+              <TableHead>Документ</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading && (
+              <TableRow>
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                  Загрузка…
+                </TableCell>
+              </TableRow>
+            )}
+            {!loading && items.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                  Задач нет
+                </TableCell>
+              </TableRow>
+            )}
+            {!loading &&
+              items.map((task) => {
+                const stuck = isTaskStuck(task);
+                const route = documentRouteFor(task.aggregate_type);
+                return (
+                  <TableRow
+                    key={task.id}
+                    className={stuck ? "bg-red-50/50" : undefined}
+                  >
+                    <TableCell className="font-medium">
+                      {task.aggregate_type}
+                    </TableCell>
+                    <TableCell>{task.target_domain}</TableCell>
+                    <TableCell>{task.operation}</TableCell>
+                    <TableCell>
+                      <Badge className={STATUS_BADGE_CLASS[task.status] ?? ""}>
+                        {statusLabel(task.status)}
+                        {stuck && " (зависла)"}
+                      </Badge>
+                      {task.last_error && (
+                        <div
+                          className="mt-1 max-w-48 truncate text-xs text-muted-foreground"
+                          title={task.last_error}
+                        >
+                          {task.last_error}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell>{task.attempts}</TableCell>
+                    <TableCell>{formatDateTime(task.created_at)}</TableCell>
+                    <TableCell>{formatDateTime(task.processed_at)}</TableCell>
+                    <TableCell>
+                      {route && task.aggregate_id ? (
+                        <Button variant="ghost" size="sm" asChild>
+                          <Link
+                            to={`${route}?id=${task.aggregate_id}`}
+                            title="Открыть документ"
+                          >
+                            <ExternalLink className="mr-1 h-3 w-3" />
+                            Открыть
+                          </Link>
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+          </TableBody>
+        </Table>
+      </div>
+      {pages > 1 && (
+        <div className="flex items-center justify-end gap-2 text-sm">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => onPageChange(page - 1)}
+          >
+            Назад
+          </Button>
+          <span>
+            {page} / {pages} (всего {total})
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= pages}
+            onClick={() => onPageChange(page + 1)}
+          >
+            Вперёд
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
