@@ -44,6 +44,7 @@ export const SalesOrderMainTab = ({
             control={control}
             render={({ field }) => (
               <ReferenceSelect
+                id="supplier_id"
                 fetchFn={async (params) => {
                   const response = await listCompaniesBusinessPartnersCompaniesGet({
                     skip: params.skip,
@@ -75,6 +76,7 @@ export const SalesOrderMainTab = ({
             control={control}
             render={({ field }) => (
               <ReferenceSelect
+                id="customer_id"
                 fetchFn={async (params) => {
                   const response = await listCompaniesBusinessPartnersCompaniesGet({
                     skip: params.skip,
@@ -116,6 +118,7 @@ export const SalesOrderMainTab = ({
             control={control}
             render={({ field }) => (
               <ReferenceSelect
+                id="manager_id"
                 fetchFn={async (params) => {
                   const response = await readUsersUsersGet({
                     skip: params.skip,
@@ -147,6 +150,7 @@ export const SalesOrderMainTab = ({
             control={control}
             render={({ field }) => (
               <SingleDatePicker
+                id="delivery_due_date"
                 value={field.value ?? undefined}
                 onChange={field.onChange}
                 placeholder="Выберите дату"
@@ -162,6 +166,7 @@ export const SalesOrderMainTab = ({
             control={control}
             render={({ field }) => (
               <ReferenceSelect
+                id="currency_id"
                 fetchFn={async (params) => {
                   const response = await getCurrenciesCurrenciesGet({
                     skip: params.skip,
@@ -203,10 +208,13 @@ export const SalesOrderMainTab = ({
           />
         </FieldBlock>
 
-        <FieldBlock label="Сумма заказа" htmlFor="total_amount">
-          <div className="flex h-9 w-full items-center rounded-md border border-input bg-muted px-3 text-sm text-muted-foreground">
+        <FieldBlock label="Сумма заказа">
+          <output
+            id="total_amount"
+            className="flex h-9 w-full items-center rounded-md border border-input bg-muted px-3 text-sm text-muted-foreground"
+          >
             {totalAmount.toFixed(2)}
-          </div>
+          </output>
         </FieldBlock>
       </FieldsGrid>
 

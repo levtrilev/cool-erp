@@ -154,7 +154,7 @@ export const AuditDataTab = ({ activeTab, onTabChange }: AuditDataTabProps) => {
         if (userEmailFilter) params.append("user_email", userEmailFilter);
         if (startDate) params.append("start_date", startDate);
         if (endDate) params.append("end_date", endDate);
-        if (isEntityIdUuid) params.append("entity_id", entityIdFilter!);
+        if (isEntityIdUuid && entityIdFilter) params.append("entity_id", entityIdFilter);
         if (!isEntityIdUuid && entityIdFilter) params.append("entity_name", entityIdFilter);
 
         if (exportRef.current) return;

@@ -214,6 +214,7 @@ export const EditGoodModal = ({
                   control={docForm.control}
                   render={({ field }) => (
                     <SingleDatePicker
+                      id={`${docForm.formId}-doc_date`}
                       value={field.value ?? undefined}
                       onChange={field.onChange}
                       placeholder="Выберите дату"

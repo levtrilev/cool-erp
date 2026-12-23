@@ -15,17 +15,17 @@ backend/app/core/audit/
 
 Модуль	                Создание	Обновление	Удаление
 	
-Организации	            router.py	router.py	service.py
+Организации	        router.py	router.py	service.py
 Домены	                router.py	router.py	service.py
 Типы документов	        router.py	router.py	service.py
 Товары	                router.py	router.py	service.py
 Склады	                router.py	router.py	service.py
 Роли	                router.py	router.py	service.py	
 Разделы	                router.py	router.py	service.py
-Типы номенклатуры	    router.py	service.py  service.py
-Пользователи	        service.py  service.py  service.py
-Заметки	                service.py	service.py  service.py
+Типы номенклатуры	router.py	service.py      service.py
+Пользователи	        service.py      service.py      service.py
+Заметки	                service.py	service.py      service.py
 Контрагенты             service.py	service.py	service.py
 Регионы	                service.py	service.py	service.py	
-Заказы	                service.py	service.py  service.py
+Заказы	                service.py	service.py      service.py
 

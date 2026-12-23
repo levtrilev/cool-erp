@@ -13,6 +13,7 @@
 
 ⚠️ Порядок роутов: /{order_id}/position ДО /{order_id}.
 """
+import logging
 import uuid
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -41,6 +42,8 @@ from app.modules.sales.orders.schemas import (
     SalesOrderUpdateSchema,
 )
 from app.modules.sales.orders.service import sales_order_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sales-orders", tags=["sales-orders"])
 
@@ -262,16 +265,26 @@ async def create_sales_order(
             is_superadmin=bool(current_session.is_superadmin),
         )
     except SectionNotInTenantError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
     except DeliveryMethodInvalidError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
     except SalesOrderPermissionError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка создания заказа: %s", str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка создания заказа",
         ) from exc
 
     # ✅ Правило №40, часть 8.1: commit в роутере
@@ -309,32 +322,48 @@ async def update_sales_order(
             is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except SalesOrderVersionConflictError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except SalesOrderEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
         ) from exc
     except SalesOrderAccessDeniedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
     except SalesOrderPermissionError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
     except SectionNotInTenantError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
     except DeliveryMethodInvalidError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка обновления заказа %s: %s", order_id, str(exc), exc_info=True
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка обновления заказа",
         ) from exc
 
     await db.commit()
@@ -369,16 +398,28 @@ async def delete_sales_order(
             is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except SalesOrderEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
         ) from exc
     except SalesOrderAccessDeniedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка удаления заказа %s: %s", order_id, str(exc), exc_info=True
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка удаления заказа",
         ) from exc
 
     await db.commit()
@@ -409,24 +450,40 @@ async def acquire_sales_order_lock(
             order_id=order_id,
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
-            user_id=typing_cast(UserProtocol, current_session).id,
+            user_id=current_session.id,
             is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except SalesOrderEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
         ) from exc
     except SalesOrderAccessDeniedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
     except SalesOrderPermissionError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка захвата блокировки заказа %s: %s",
+            order_id,
+            str(exc),
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка захвата блокировки",
         ) from exc
 
     await db.commit()
@@ -455,16 +512,30 @@ async def release_sales_order_lock(
             order_id=order_id,
             user=typing_cast(UserProtocol, current_session),
             tenant_id=current_session.tenant_id,
-            user_id=typing_cast(UserProtocol, current_session).id,
+            user_id=current_session.id,
             is_superadmin=bool(current_session.is_superadmin),
         )
     except SalesOrderNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except SalesOrderEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка освобождения блокировки заказа %s: %s",
+            order_id,
+            str(exc),
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка освобождения блокировки",
         ) from exc
 
     await db.commit()

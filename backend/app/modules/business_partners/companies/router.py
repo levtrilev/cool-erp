@@ -1,5 +1,6 @@
 """FastAPI роутер для компаний с блокировками (Правило №40, часть 7)
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
+import logging
 from typing import cast
 import uuid
 from datetime import datetime
@@ -23,6 +24,8 @@ from app.modules.business_partners.companies.schemas import (
     BpCompanySortField,
 )
 from app.modules.business_partners.companies.service import company_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/business-partners/companies",
@@ -184,12 +187,20 @@ async def create_company(
             db,
             obj_in=data,
             user=cast(UserProtocol, session),
-            user_id=cast(UserProtocol, session).id,
+            user_id=session.id,
             current_tenant_id=session.tenant_id,
             is_superadmin=bool(session.is_superadmin),
         )
     except PermissionError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка создания компании: %s", str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка создания компании",
+        ) from exc
     # ✅ Правило №40, часть 8.1: commit выполняется в роутере
     await db.commit()
     await db.refresh(company)
@@ -217,19 +228,30 @@ async def update_company(
             db,
             company_id=company_id,
             obj_in=data,
-            user=session,
-            user_id=cast(UserProtocol, session).id,
+            user=cast(UserProtocol, session),
+            user_id=session.id,
             current_tenant_id=session.tenant_id,
             is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except CompanyPermissionError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except CompanyVersionConflictError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except CompanyEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка обновления компании %s: %s", company_id, str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка обновления компании",
+        ) from exc
     await db.commit()
     await db.refresh(company)
     return ApiResponse(
@@ -254,15 +276,24 @@ async def delete_company(
         company = await company_service.delete(
             db,
             company_id=company_id,
-            user=session,
-            user_id=cast(UserProtocol, session).id,
+            user=cast(UserProtocol, session),
+            user_id=session.id,
             current_tenant_id=session.tenant_id,
             is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except CompanyEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка удаления компании %s: %s", company_id, str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка удаления компании",
+        ) from exc
     await db.commit()
     return ApiResponse(
         success=True,
@@ -293,15 +324,25 @@ async def acquire_company_lock(
             company_id=company_id,
             user=cast(UserProtocol, session),
             tenant_id=session.tenant_id,
-            user_id=cast(UserProtocol, session).id,
+            user_id=session.id,
             is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except CompanyPermissionError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except CompanyEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка захвата блокировки компании %s: %s", company_id, str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка захвата блокировки",
+        ) from exc
     await db.commit()
     await db.refresh(company)
     return ApiResponse(
@@ -328,13 +369,22 @@ async def release_company_lock(
             company_id=company_id,
             user=cast(UserProtocol, session),
             tenant_id=session.tenant_id,
-            user_id=cast(UserProtocol, session).id,
+            user_id=session.id,
             is_superadmin=bool(session.is_superadmin),
         )
     except CompanyNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except CompanyEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка освобождения блокировки компании %s: %s", company_id, str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка освобождения блокировки",
+        ) from exc
     await db.commit()
     await db.refresh(company)
     return ApiResponse(

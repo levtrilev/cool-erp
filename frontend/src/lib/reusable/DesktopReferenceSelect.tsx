@@ -36,6 +36,7 @@ export function DesktopReferenceSelect<T extends ReferenceItem>({
     heading,
     columns,
     triggerClassName,
+    id,
 }: ReferenceSelectProps<T>) {
     const [open, setOpen] = useState(false);
     const [searchInput, setSearchInput] = useState("");
@@ -266,6 +267,7 @@ export function DesktopReferenceSelect<T extends ReferenceItem>({
         <Popover open={open} onOpenChange={handleOpenChange} modal={false}>
             <PopoverTrigger asChild>
                 <Button
+                    id={id}
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}

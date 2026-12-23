@@ -1,9 +1,11 @@
 """backend/app/core/sections/router.py"""
 import logging
 import uuid
+from typing import cast
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.core.access.schemas import UserProtocol
 from app.core.audit import service as audit_service
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse
@@ -19,18 +21,23 @@ from app.core.sections.schemas import (
     SectionResponseSchema,
     SectionUpdateSchema,
 )
+from app.core.sections.service import section_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sections", tags=["Sections"])
 
 
-@router.get("/", response_model=ApiResponse[PaginatedResponse[SectionResponseSchema]])
+@router.get(
+    "/",
+    operation_id="getSectionsSectionsGet",
+    response_model=ApiResponse[PaginatedResponse[SectionResponseSchema]],
+)
 async def get_sections(
     current_session: CurrentUser,
     db: DBSession,
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, gt=0, le=1000),   # ✅ защита от ZeroDivisionError
+    limit: int = Query(100, gt=0, le=1000),
     search: str | None = None,
     target_tenant_id: uuid.UUID | None = None,
 ) -> ApiResponse[PaginatedResponse[SectionResponseSchema]]:
@@ -55,7 +62,12 @@ async def get_sections(
     return ApiResponse(success=True, message="Разделы получены", data=paginated)
 
 
-@router.post("/", response_model=ApiResponse[SectionResponseSchema], status_code=201)
+@router.post(
+    "/",
+    operation_id="createSectionSectionsPost",
+    response_model=ApiResponse[SectionResponseSchema],
+    status_code=201,
+)
 async def create_section(
     obj_in: SectionCreateSchema,
     current_session: CurrentUser,
@@ -72,7 +84,7 @@ async def create_section(
             is_superadmin=bool(current_session.is_superadmin),
         )
 
-        # ✅ Аудит создания — в той же транзакции, через сервис
+        # ✅ Аудит создания — в той же транзакции
         await audit_service.log_data_create(
             db,
             tenant_id=section.tenant_id or current_session.tenant_id,
@@ -80,9 +92,8 @@ async def create_section(
             entity_type="section",
             entity_id=section.id,
             entity_name=section.name,
-            changes=obj_in.model_dump(mode="json"),
+            changes=obj_in.model_dump(mode="json", exclude_unset=True),
         )
-
 
         await db.commit()
         await db.refresh(section)
@@ -104,7 +115,11 @@ async def create_section(
     )
 
 
-@router.get("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.get(
+    "/{section_id}",
+    operation_id="getSectionSectionsSectionIdGet",
+    response_model=ApiResponse[SectionResponseSchema],
+)
 async def get_section(
     section_id: uuid.UUID,
     current_session: CurrentUser,
@@ -128,7 +143,11 @@ async def get_section(
     )
 
 
-@router.put("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.put(
+    "/{section_id}",
+    operation_id="updateSectionSectionsSectionIdPut",
+    response_model=ApiResponse[SectionResponseSchema],
+)
 async def update_section(
     section_id: uuid.UUID,
     obj_in: SectionUpdateSchema,
@@ -143,12 +162,11 @@ async def update_section(
         tenant_id=current_session.tenant_id,
         is_superadmin=bool(current_session.is_superadmin),
     )
+    dump = obj_in.model_dump(exclude_unset=True)
     old_values: dict[str, uuid.UUID | str | None] = {}
     if section_before:
-        dump = obj_in.model_dump(exclude_unset=True)
-        for field in SectionUpdateSchema.model_fields:
-            if field in dump:
-                old_values[field] = getattr(section_before, field, None)
+        for field in dump:
+            old_values[field] = getattr(section_before, field, None)
 
     try:
         section = await crud_section.update_custom(
@@ -161,7 +179,7 @@ async def update_section(
             is_superadmin=bool(current_session.is_superadmin),
         )
 
-        # ✅ Аудит обновления — в той же транзакции, через сервис
+        # ✅ Аудит обновления — в той же транзакции
         await audit_service.log_data_update(
             db,
             tenant_id=section.tenant_id or current_session.tenant_id,
@@ -170,9 +188,8 @@ async def update_section(
             entity_id=section.id,
             entity_name=section.name,
             old_values=old_values,
-            new_values=obj_in.model_dump(exclude_unset=True),
+            new_values=dump,
         )
-
 
         await db.commit()
         await db.refresh(section)
@@ -200,7 +217,11 @@ async def update_section(
     )
 
 
-@router.delete("/{section_id}", response_model=ApiResponse[SectionResponseSchema])
+@router.delete(
+    "/{section_id}",
+    operation_id="deleteSectionSectionsSectionIdDelete",
+    response_model=ApiResponse[SectionResponseSchema],
+)
 async def delete_section(
     section_id: uuid.UUID,
     current_session: CurrentUser,
@@ -208,26 +229,12 @@ async def delete_section(
 ) -> ApiResponse[SectionResponseSchema]:
     """Удаление произвольного раздела."""
     try:
-        section = await crud_section.delete_custom(
+        # ✅ Всё делает сервис (загрузка, удаление, аудит-снимок)
+        section = await section_service.delete(
             db,
             section_id=section_id,
-            tenant_id=current_session.tenant_id,
-            user_id=current_session.id,
-            is_admin=bool(current_session.is_admin),
-            is_superadmin=bool(current_session.is_superadmin),
+            current_session=cast(UserProtocol, current_session),
         )
-
-        # ✅ Аудит удаления — в той же транзакции, через сервис
-        await audit_service.log_data_delete(
-            db,
-            tenant_id=section.tenant_id or current_session.tenant_id,
-            user_id=current_session.id,
-            entity_type="section",
-            entity_id=section.id,
-            entity_name=section.name,
-        )
-
-
         await db.commit()
     except SectionNotFoundError as exc:
         await db.rollback()

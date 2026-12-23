@@ -32,6 +32,20 @@ export const ENTITY_TYPE_LABELS: Record<string, string> = {
   domain: "Домены",
 };
 
+/**
+ * Поля-списки (для `AuditChangesCell`): рендерятся построчно с бейджами +/−.
+ * Значения должны совпадать с `PRETTY_NAMES` на бэкенде (audit/constants.py).
+ */
+export const LIST_FIELDS: string[] = [
+  "Полномочия",
+  "Разделы",
+  "Пользователи",
+  "Теги",
+  "Спецификация",
+  "Доступно организациям",
+  "Роли",
+];
+
 /** ✅ Опции для фильтра «Тип сущности» — производим от ENTITY_TYPE_LABELS (гайд п.9). */
 export const ENTITY_TYPE_OPTIONS = Object.entries(ENTITY_TYPE_LABELS).map(
   ([value, label]) => ({ value, label }),

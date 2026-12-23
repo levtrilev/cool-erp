@@ -2,7 +2,6 @@
 
 import uuid
 import logging
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,7 +66,7 @@ class SalesItemTypeService:
 
         # ✅ old_values по patch (Pydantic v2, без model_fields)
         patch = obj_in.model_dump(exclude_unset=True)
-        old_values: dict[str, Any] = {}
+        old_values: dict[str, object] = {}
         for field in patch:
             old_values[field] = getattr(row_before, field, None)
 

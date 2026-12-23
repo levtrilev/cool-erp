@@ -172,6 +172,7 @@ export const RegionCustomFields = ({
                             control={control}
                             render={({ field }) => (
                                 <SingleDatePicker
+                                    id="region-doc-date"
                                     value={field.value}
                                     onChange={field.onChange}
                                     placeholder="Выберите дату"

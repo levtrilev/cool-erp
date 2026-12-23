@@ -5,9 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
 import { formatAuditValue } from "./audit.utils";
-
-const LIST_FIELDS = ["Полномочия", "Разделы", "Пользователи", "Теги", "Спецификация",
-    "Доступно организациям", "Роли"];
+import { LIST_FIELDS } from "./audit.constants";
 
 interface AuditChangesCellProps {
     changes: Record<string, { old: unknown; new: unknown }>;

@@ -6,7 +6,6 @@ import {
     ChevronsUpDown,
     Loader2,
     Search,
-    X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,6 +32,7 @@ export function MobileReferenceSelect<T extends ReferenceItem>({
     heading,
     columns,
     triggerClassName,
+    id,
 }: ReferenceSelectProps<T>) {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
@@ -62,11 +62,6 @@ export function MobileReferenceSelect<T extends ReferenceItem>({
         setOpen(false);
     };
 
-    const handleClear = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        onValueChange("");
-    };
-
     const displayLabel = useMemo(() => {
         if (value) {
             const found = items.find((item) => item.id === value);
@@ -80,6 +75,7 @@ export function MobileReferenceSelect<T extends ReferenceItem>({
         <Drawer open={open} onOpenChange={handleOpenChange}>
             <DrawerTrigger asChild>
                 <Button
+                    id={id}
                     variant="outline"
                     role="combobox"
                     className={cn(
@@ -92,12 +88,6 @@ export function MobileReferenceSelect<T extends ReferenceItem>({
                         {displayLabel}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
-                        {value && (
-                            <X
-                                className="h-3 w-3 text-muted-foreground hover:text-foreground cursor-pointer"
-                                onClick={handleClear}
-                            />
-                        )}
                         <ChevronsUpDown className="h-4 w-4 opacity-50" />
                     </div>
                 </Button>

@@ -14,6 +14,7 @@
 - Порядок роутов: /{region_id}/position ДО /{region_id}
 """
 
+import logging
 from datetime import datetime
 from typing import cast
 import uuid
@@ -35,6 +36,8 @@ from app.modules.sales.regions.schemas import (
     SalesRegionUpdateSchema,
 )
 from app.modules.sales.regions.service import region_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/sales/regions",
@@ -155,6 +158,7 @@ async def create_region(
     Создание региона.
     Обработка ошибок:
       - 403: попытка создания в платформенном разделе не суперадмином (ТЗ §4.3.6)
+        или недостаточный уровень доступа (level < 2, ТЗ §5.4)
       - 400: раздел не найден или иные ошибки валидации
     """
     try:
@@ -164,12 +168,21 @@ async def create_region(
             user=cast(UserProtocol, session),
         )
     except PermissionError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
     except ValueError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error("Ошибка создания региона: %s", str(exc), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка создания региона",
         ) from exc
     # ✅ Правило №40, часть 8.1: commit выполняется в роутере
     await db.commit()
@@ -264,25 +277,39 @@ async def update_region(
             user=cast(UserProtocol, session),
         )
     except RegionNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except RegionVersionConflictError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except RegionEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
         ) from exc
     except PermissionError as exc:
+        await db.rollback()
         # Попытка переместить в платформенный раздел не суперадмином
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
     except ValueError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка обновления региона %s: %s", region_id, str(exc), exc_info=True
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка обновления региона",
         ) from exc
     await db.commit()
     await db.refresh(region)
@@ -296,51 +323,6 @@ async def update_region(
 # ==================================================================
 # УДАЛЕНИЕ
 # ==================================================================
-# @router.delete(
-#     "/{region_id}",
-#     response_model=ApiResponse[SalesRegionResponseSchema],
-# )
-# async def delete_region(
-#     region_id: uuid.UUID,
-#     db: DBSession,
-#     session: CurrentUser,
-# ) -> ApiResponse[SalesRegionResponseSchema]:
-#     """
-#     Мягкое удаление с проверкой блокировки (423) и права на удаление.
-#     ✅ ТЗ §5.2: can_delete = false → удаление запрещено
-#     ✅ ТЗ §4.3.3: в разделе «Общий» can_delete всегда false для не-суперадмина
-#     """
-#     # Проверяем право на удаление через AccessService
-#     access_result = await crud_region.check_edit_access(
-#         db,
-#         region_id=region_id,
-#         user=cast(UserProtocol, session),
-#     )
-#     if access_result is None:
-#         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Регион не найден")
-#     if not access_result.can_delete:
-#         raise HTTPException(
-#             status_code=status.HTTP_423_LOCKED,
-#             detail="Нет прав на удаление региона",
-#         )
-#     try:
-#         region = await region_service.delete(
-#             db,
-#             region_id=region_id,
-#             user=cast(UserProtocol, session),
-#         )
-#     except RegionNotFoundError as exc:
-#         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-#     except RegionEditingLockedError as exc:
-#         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc)) from exc
-#     await db.commit()
-#     return ApiResponse(
-#         success=True,
-#         message="Регион удалён",
-#         data=SalesRegionResponseSchema.model_validate(region),
-#     )
-
-
 @router.delete(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
@@ -383,12 +365,23 @@ async def delete_region(
             user=cast(UserProtocol, session),
         )
     except RegionNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except RegionEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка удаления региона %s: %s", region_id, str(exc), exc_info=True
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка удаления региона",
         ) from exc
     await db.commit()
     return ApiResponse(
@@ -441,12 +434,23 @@ async def acquire_region_lock(
             user=cast(UserProtocol, session),
         )
     except RegionNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except RegionEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка захвата блокировки региона %s: %s", region_id, str(exc), exc_info=True
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка захвата блокировки",
         ) from exc
     await db.commit()
     await db.refresh(region)
@@ -475,12 +479,23 @@ async def release_region_lock(
             user=cast(UserProtocol, session),
         )
     except RegionNotFoundError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
     except RegionEditingLockedError as exc:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        await db.rollback()
+        logger.error(
+            "Ошибка освобождения блокировки региона %s: %s", region_id, str(exc), exc_info=True
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка освобождения блокировки",
         ) from exc
     await db.commit()
     await db.refresh(region)

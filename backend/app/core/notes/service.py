@@ -1,7 +1,6 @@
 """backend/app/core/notes/service.py"""
 import logging
 import uuid
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +47,7 @@ class NoteService:
             entity_type="note",
             entity_id=note.id,
             entity_name=note.title,
-            changes=obj_in.model_dump(mode="json"),
+            changes=obj_in.model_dump(mode="json", exclude_unset=True),
         )
 
         # ⚠️ НЕ коммитим здесь — коммит в роутере
@@ -68,11 +67,11 @@ class NoteService:
         """Обновление заметки + аудит (сбор old_values внутри)."""
         # ✅ Собираем old_values ДО обновления
         note_before = await crud_note.get(db, id=note_id)
-        old_values: dict[str, Any] = {}
-        
+        old_values: dict[str, object] = {}
+
         if note_before is not None:
             dump = obj_in.model_dump(exclude_unset=True)
-            for field in dump:  # ✅ идем по dump, а не по model_fields
+            for field in dump:
                 old_values[field] = getattr(note_before, field, None)
 
         # ✅ Сохраняем с проверкой версии и блокировки
