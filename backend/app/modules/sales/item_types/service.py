@@ -150,7 +150,7 @@ class SalesItemTypeService:
             db,
             event_type=event_type,
             source_domain="sales",
-            aggregate_type="sales_item_type",
+            aggregate_type="sales_item_types",
             aggregate_id=row.id,
             payload={
                 "id": str(row.id),
@@ -163,7 +163,7 @@ class SalesItemTypeService:
                 "and_tags": list(row.and_tags or []),
                 "is_deleted": is_deleted,
             },
-            ordering_key=f"sales:sales_item_type:{row.id}",
+            ordering_key=f"sales:sales_item_types:{row.id}",
         )
 
 

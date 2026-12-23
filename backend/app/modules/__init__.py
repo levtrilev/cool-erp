@@ -11,6 +11,9 @@ def register_all_replication_handlers() -> None:
     # Домен inventory: реплика товаров из sales (когда появится)
     import app.modules.inventory.goods_replica.handlers  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация обработчиков
 
+    # Домен inventory: реплика типов номенклатуры из sales
+    import app.modules.inventory.item_types_replica.handlers  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация обработчиков
+
 
 def register_all_backfill_providers() -> None:
     """Явная регистрация всех провайдеров догона репликации при старте."""
@@ -22,5 +25,8 @@ def register_all_backfill_providers() -> None:
 
     # Домен inventory: догон складов (inv_warehouses → sales)
     import app.modules.inventory.warehouses.backfill  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация провайдера
+
+    # Домен sales: догон типов номенклатуры (sales_item_types → inventory)
+    import app.modules.sales.item_types.backfill  # pyright: ignore[reportUnusedImport]  # side-effect: регистрация провайдера
 
 

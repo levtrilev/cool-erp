@@ -555,3 +555,60 @@ waiting-статус фиксируется коммитом; пауза уде�
 pyright `backend/app` — только 4 известных долга `log_data_delete`;
 `tsc -b` + eslint — green. Перезапуск бэкенда нужен: зависшая задача
 применится автоматически на первом же цикле репликатора.
+
+
+## Изменение 13 (2026-12-24: обработчик репликации sales_item_types → inventory)
+
+Задача пользователя: создать обработчик репликации для типа документа
+sales/item_types — класс `ReplicaHandler` в модуле домена-получателя
+inventory с регистрацией `register_handler()` при импорте (образец —
+`app/modules/inventory/goods_replica/handlers.py`).
+
+**Расхождение контракта, выявленное при реализации:** в реестре `doctypes`
+тип зарегистрирован как `sales_item_types` (= имя таблицы `sales_item_types`,
+правило ТЗ §18.7), а `SalesItemTypeService._publish_event` публиковал события
+с `aggregate_type="sales_item_type"` (единственное число). Доступность пары в
+«Начать репликацию» и приём `POST /subscriptions` требуют строгого
+совпадения doctype ↔ aggregate_type — пара никогда бы не появилась.
+Решение пользователя: выровнять код по реестру. Безопасно: в dev-БД не
+было ни одного события outbox и ни одной задачи по этому типу.
+
+Изменения:
+
+- `backend/app/modules/sales/item_types/service.py`: `aggregate_type` и
+  `ordering_key` → `sales_item_types` / `sales:sales_item_types:<id>`;
+- `backend/app/modules/inventory/item_types_replica/` (новый модуль):
+  - `models.py` — `InvSalesItemTypeReplicaModel`, таблица
+    `inv_sales_item_types_replica` (PK `item_type_id` без FK на источник —
+    изоляция доменов; поля payload + весь контракт §3.3 + метаданные
+    синхронизации);
+  - `handlers.py` — `SalesItemTypeReplicaHandler` (apply upsert/delete,
+    `get_replicated_state`), `register_handler(target_domain="inventory",
+    aggregate_type="sales_item_types")` при импорте;
+  - `ddl.sql` — ручной DDL таблицы (в dev-БД таблицы пока нет);
+- `backend/app/modules/sales/item_types/backfill.py` (новый):
+  `SalesItemTypeBackfillProvider` — нужен для «Догнать» и признака
+  `backfill_available` в subscription-options; payload в формате сервиса;
+- `backend/app/modules/__init__.py`: импорт обработчика и провайдера в
+  `register_all_replication_handlers` / `register_all_backfill_providers`;
+- `backend/tests/test_replication/test_item_type_replica.py` (новый, 6
+  тестов): регистрация в каталоге; upsert → создание/обновление со всеми
+  полями §3.3 и инкрементом версии; мягкое удаление; карта состояния
+  (фильтр активных + тенанта); провайдер догона (только активные строки,
+  формат payload); пара доступна в subscription-options с
+  `backfill_available=true`.
+
+Замечание: реплика несёт только `name` + поля контракта доступа — ровно
+то, что публикует `_publish_event` (бизнес-поля `item_class`, `vat_rate` и
+прочие в payload нет). Расширение payload — отдельная задача при
+необходимости. Кнопка «Открыть» в таблице задач для этого типа не
+показывается (нет в `VIEWABLE_DOCUMENTS`, страницы домена на фронте нет).
+
+Запуск в dev: применить `ddl.sql` → перезапустить бэкенд → «Начать
+репликацию» → пара `sales_item_types → inventory` (doctype активен) →
+при необходимости «Догнать».
+
+Проверка: `pytest tests/test_replication` — 56 passed; pyright
+(новые/изменённые app-файлы) — 0 ошибок; полный backend pytest — см.
+итог сессии (ожидаются те же 2 предсуществующих падения
+`test_company_service_create.py`).

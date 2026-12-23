@@ -63,7 +63,7 @@ function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
-    // <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
@@ -84,8 +84,8 @@ function SelectContent({
         </SelectPrimitive.Viewport>
         <SelectScrollDownButton />
       </SelectPrimitive.Content>
-    // </SelectPrimitive.Portal>)
-  );
+    </SelectPrimitive.Portal>
+  )
 }
 
 function SelectLabel({
