@@ -23,6 +23,7 @@ interface SingleDatePickerProps {
     onChange: (value: string | undefined) => void;
     placeholder?: string;
     disabled?: boolean;
+    id?: string;
 }
 
 export function SingleDatePicker({
@@ -30,6 +31,7 @@ export function SingleDatePicker({
     onChange,
     placeholder = "Выберите дату",
     disabled = false,
+    id,
 }: SingleDatePickerProps) {
     const isMobile = useMediaQuery("(max-width: 1023px)");
     const [open, setOpen] = useState(false);
@@ -88,7 +90,7 @@ export function SingleDatePicker({
                 {/* ✅ Убрали modal={false}, вернули стандартное закрытие по клику вне */}
                 <Drawer open={open} onOpenChange={handleOpenChange}>
                     <DrawerTrigger asChild>
-                        <button type="button" disabled={disabled} className={triggerButtonClasses}>
+                        <button type="button" id={id} disabled={disabled} className={triggerButtonClasses}>
                             <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
                             {date ? format(date, "dd.MM.yyyy", { locale: ru }) : placeholder}
                         </button>
@@ -138,7 +140,7 @@ export function SingleDatePicker({
             {/* ✅ Добавили modal={false} и handleOpenChange */}
             <Popover open={open} onOpenChange={handleOpenChange} modal={false}>
                 <PopoverTrigger asChild>
-                    <button type="button" disabled={disabled} className={triggerButtonClasses}>
+                    <button type="button" id={id} disabled={disabled} className={triggerButtonClasses}>
                         <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
                         {date ? format(date, "dd.MM.yyyy", { locale: ru }) : placeholder}
                     </button>

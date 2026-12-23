@@ -1,5 +1,9 @@
+"""backend/app/core/roles/services.py"""
+
 import logging
 import uuid
+
+from app.core.access.schemas import UserProtocol
 
 from fastapi import HTTPException
 from sqlalchemy import select, func
@@ -21,7 +25,6 @@ from app.core.roles.schemas import (
 from app.core.users.models import UserModel
 from app.core.sections.models import SectionModel
 
-# ✅ Правило №36: корректное имя логгера
 logger = logging.getLogger(__name__)
 
 
@@ -31,6 +34,95 @@ class RoleService:
     Обеспечивает атомарность операций в рамках одной транзакции.
     """
 
+    # ================================================================
+    # ✅ УДАЛЕНИЕ С АУДИТОМ (в сервисе)
+    # ================================================================
+    async def delete(
+        self,
+        db: AsyncSession,
+        *,
+        role_id: uuid.UUID,
+        current_session: UserProtocol,
+    ) -> RoleModel:
+        # ✅ Локальный импорт — разрывает возможный цикл roles.services ↔ audit
+        from app.core.audit.formatters import format_permissions_diff
+        from app.core.audit import service as audit_service
+
+        is_superadmin = bool(current_session.is_superadmin)
+
+        existing_role = await crud_role.get(
+            db,
+            item_id=role_id,
+            current_tenant_id=current_session.tenant_id,
+            is_superadmin=is_superadmin,
+        )
+        if not existing_role:
+            raise ValueError("Роль не найдена")
+
+        # ✅ Проверка назначений перед удалением
+        assigned = await self._check_role_assignments(db, existing_role)
+        if assigned:
+            raise ValueError(
+                f"Невозможно удалить роль '{existing_role.name}', так как она назначена: {', '.join(assigned)}. "
+                f"Сначала снимите роль с пользователей, удалите полномочия и уберите разделы."
+            )
+
+        # ✅ Собираем ТОЛЬКО СВЯЗИ (скалярные поля соберёт snapshot)
+        old_perms_stmt = select(PermissionModel).where(
+            PermissionModel.role_id == role_id
+        )
+        old_perms_result = await db.execute(old_perms_stmt)
+        old_perms = list(old_perms_result.scalars().all())
+
+        extra_changes: dict[str, object] = {}
+
+        if old_perms:
+            perms_old_str, _ = format_permissions_diff(old_perms, [])
+            if perms_old_str:
+                extra_changes["permissions"] = {"old": perms_old_str, "new": None}
+
+        # ✅ ВАЖНО: передаём UUID пользователей (не email),
+        # чтобы log_data_delete_snapshot резолвил их через get_users_string → email
+        users_uuid_list = (
+            [u.id for u in existing_role.users] if existing_role.users else []
+        )
+        if users_uuid_list:
+            extra_changes["user_ids"] = {"old": users_uuid_list, "new": None}
+
+        # Очищаем роль из массивов role_ids у всех пользователей
+        users_stmt = select(UserModel).where(
+            UserModel.role_ids.isnot(None),
+            UserModel.role_ids.contains([role_id]),
+        )
+        users_result = await db.execute(users_stmt)
+        for user in users_result.scalars().all():
+            if user.role_ids:
+                user.role_ids = [rid for rid in user.role_ids if rid != role_id]
+
+        deleted_role = await crud_role.delete(
+            db,
+            item_id=role_id,
+            current_tenant_id=current_session.tenant_id,
+            is_superadmin=is_superadmin,
+        )
+
+        # ✅ Аудит удаления — в сервисе, со снимком + extra_changes
+        await audit_service.log_data_delete_snapshot(
+            db,
+            tenant_id=deleted_role.tenant_id,
+            user_id=current_session.id,
+            entity_type="role",
+            entity_id=deleted_role.id,
+            entity_name=deleted_role.name,
+            obj=existing_role,
+            extra_changes=extra_changes,
+        )
+
+        return deleted_role
+
+    # ================================================================
+    # СОХРАНЕНИЕ (агрегированный) — без аудита (аудит в роутере)
+    # ================================================================
     async def save_role(
         self,
         db: AsyncSession,
@@ -46,18 +138,10 @@ class RoleService:
             len(data.permissions) if data.permissions else 0,
         )
 
-        # ============================================================
-        # 0. ЦЕЛЕВАЯ ОРГАНИЗАЦИЯ РОЛИ — безусловное присваивание
-        # ============================================================
-        # ✅ Сначала всегда присваиваем значение по умолчанию.
-        # Это гарантирует, что имя связано с объектом на любой ветке.
-        target_role_tenant_id: uuid.UUID = (
-            data.tenant_id if data.tenant_id is not None else current_tenant_id # type: ignore
-        )
+        # 0. ЦЕЛЕВАЯ ОРГАНИЗАЦИЯ РОЛИ
+        target_role_tenant_id: uuid.UUID = data.tenant_id
 
         if role_id is not None:
-            # При обновлении авторитетным источником является БД,
-            # а не значение, присланное клиентом.
             existing_role = await crud_role.get(
                 db,
                 item_id=role_id,
@@ -66,17 +150,11 @@ class RoleService:
             )
             if existing_role is None:
                 raise HTTPException(status_code=404, detail="Роль не найдена")
-
-            # ✅ Перезаписываем только для существующей роли
             target_role_tenant_id = existing_role.tenant_id
 
-        # ============================================================
-        # 0.1. ВАЛИДАЦИЯ: разделы должны принадлежать организации роли
-        # ============================================================
+        # 0.1. ВАЛИДАЦИЯ разделов
         if data.section_ids:
-            # Определяем целевую организацию роли
             if role_id:
-                # При обновлении — организация существующей роли
                 role_for_check = await crud_role.get(
                     db,
                     item_id=role_id,
@@ -87,10 +165,8 @@ class RoleService:
                     raise HTTPException(status_code=404, detail="Роль не найдена")
                 target_role_tenant_id = role_for_check.tenant_id
             else:
-                # При создании — организация из данных или текущая
                 target_role_tenant_id = data.tenant_id or current_tenant_id
 
-            # Загружаем все разделы по переданным ID одним запросом
             sections_stmt = select(SectionModel).where(
                 SectionModel.id.in_(data.section_ids)
             )
@@ -98,7 +174,6 @@ class RoleService:
             found_sections: list[SectionModel] = list(sections_result.scalars().all())
             found_section_ids: set[uuid.UUID] = {s.id for s in found_sections}
 
-            # Проверка 1: все переданные ID существуют
             missing_ids: set[uuid.UUID] = set(data.section_ids) - found_section_ids
             if missing_ids:
                 raise HTTPException(
@@ -109,14 +184,10 @@ class RoleService:
                     ),
                 )
 
-            # Проверка 2: каждый раздел принадлежит организации роли
-            # или является платформенным (tenant_id IS NULL)
             invalid_section_names: list[str] = []
             for section in found_sections:
-                # Платформенный раздел доступен любой организации (ТЗ §4.3)
                 if section.tenant_id is None:
                     continue
-                # Раздел чужой организации — запрещено
                 if section.tenant_id != target_role_tenant_id:
                     invalid_section_names.append(section.name)
 
@@ -135,25 +206,20 @@ class RoleService:
                 target_role_tenant_id,
             )
 
-        # ============================================================
-        # 0.2. Проверка уникальности названия роли
-        # ============================================================
+        # 0.2. Уникальность названия
         if await crud_role.check_name_exists(
             db,
             name=data.name,
             tenant_id=target_role_tenant_id,
-            exclude_role_id=role_id,  # При обновлении исключаем саму роль
+            exclude_role_id=role_id,
         ):
             raise HTTPException(
                 status_code=400,
                 detail=f"Роль с названием '{data.name}' уже существует в этой организации",
             )
 
-        # ============================================================
-        # 1. Создаем или обновляем саму роль
-        # ============================================================
+        # 1. Создаём или обновляем роль
         if role_id:
-            # Получаем существующую роль для проверки смены организации
             existing_role = await crud_role.get(
                 db,
                 item_id=role_id,
@@ -163,7 +229,6 @@ class RoleService:
             if not existing_role:
                 raise HTTPException(status_code=404, detail="Роль не найдена")
 
-            # ✅ ПРОВЕРКА: суперадмин пытается сменить организацию роли
             if (
                 is_superadmin
                 and data.tenant_id
@@ -180,10 +245,6 @@ class RoleService:
                         ),
                     )
 
-            # ✅ ИСПРАВЛЕНИЕ: Условное создание схемы без промежуточных словарей.
-            # tenant_id включается ТОЛЬКО для суперадмина — это гарантирует, что
-            # для обычного админа поле будет truly unset, и exclude_unset=True
-            # в crud.py его проигнорирует (не запишет NULL в NOT NULL колонку).
             if is_superadmin and data.tenant_id:
                 update_data = RoleUpdateSchema(
                     name=data.name,
@@ -224,10 +285,7 @@ class RoleService:
 
         logger.info("[save_role] Role saved: id=%s, name=%s", role.id, role.name)
 
-        # ============================================================
-        # 2. Синхронизация полномочий (Permissions)
-        # ============================================================
-
+        # 2. Синхронизация полномочий
         stmt = select(PermissionModel).where(PermissionModel.role_id == role.id)
         if not is_superadmin:
             stmt = stmt.where(PermissionModel.tenant_id == current_tenant_id)
@@ -235,22 +293,16 @@ class RoleService:
         existing_permissions = {p.id: p for p in result.scalars().all()}
         incoming_perm_ids: set[uuid.UUID] = set()
 
-        # ✅ КРИТИЧНО: tenant_id берётся из РОЛИ, а не из сессии пользователя
-        # Это гарантирует, что permission всегда принадлежит той же организации,
-        # что и роль, независимо от того, кто сохраняет (суперадмин или админ)
         target_tenant_id: uuid.UUID = role.tenant_id
 
         if data.permissions:
             for perm_data in data.permissions:
                 if perm_data.id and perm_data.id in existing_permissions:
-                    # ✅ Обновление существующего permission
-                    # Исключаем id и tenant_id — они не изменяются
                     perm_dict = perm_data.model_dump(exclude={"id", "tenant_id"})
                     perm_dict["role_id"] = role.id
                     perm_dict["role_name"] = role.name
                     update_schema = PermissionUpdateSchema(**perm_dict)
-                    
-                    # ✅ Используем переименованный метод (Правило №31)
+
                     await crud_permission.update_permission(
                         db,
                         item_id=perm_data.id,
@@ -260,17 +312,13 @@ class RoleService:
                     )
                     incoming_perm_ids.add(perm_data.id)
                 else:
-                    # ✅ Создание нового permission
                     perm_dict = perm_data.model_dump(exclude={"id", "tenant_id"})
                     perm_dict["role_id"] = role.id
                     perm_dict["role_name"] = role.name
-                    # ✅ ОБЯЗАТЕЛЬНО: добавляем tenant_id из роли в схему
-                    # Без этого Pydantic выдаст ValidationError: tenant_id Field required
                     perm_dict["tenant_id"] = target_tenant_id
-                    
+
                     safe_perm_data = PermissionCreateSchema(**perm_dict)
-                    
-                    # ✅ Используем переименованный метод (Правило №31)
+
                     new_perm = await crud_permission.create_permission(
                         db,
                         obj_in=safe_perm_data,
@@ -279,10 +327,8 @@ class RoleService:
                     )
                     incoming_perm_ids.add(new_perm.id)
 
-        # Удаление записей, которых нет во входящем списке
         perms_to_delete = set(existing_permissions.keys()) - incoming_perm_ids
         for perm_id in perms_to_delete:
-            # ✅ Используем переименованный метод (Правило №31)
             await crud_permission.delete_permission(
                 db,
                 item_id=perm_id,
@@ -296,12 +342,7 @@ class RoleService:
             len(perms_to_delete),
         )
 
-        # ============================================================
-        # 3. Синхронизация пользователей (Users)
-        # ============================================================
-        # ✅ role_ids — это ARRAY(UUID), а не JSONB.
-        # flag_modified НЕ нужен — SQLAlchemy отслеживает изменения автоматически.
-        # Все UUID работают напрямую, без приведения к строкам.
+        # 3. Синхронизация пользователей
         if data.user_ids is not None:
             logger.info(
                 "[save_role] Syncing users: target_user_ids=%s, role_id=%s",
@@ -311,7 +352,6 @@ class RoleService:
 
             target_user_ids: set[uuid.UUID] = set(data.user_ids)
 
-            # ✅ Используем organization роли (а не текущего пользователя)
             tenant_for_users = role.tenant_id
             stmt = select(UserModel).where(UserModel.tenant_id == tenant_for_users)
             result = await db.execute(stmt)
@@ -325,26 +365,20 @@ class RoleService:
 
             changed_count = 0
             for user in all_tenant_users:
-                # ✅ ARRAY(UUID) автоматически десериализуется в uuid.UUID
                 current_role_ids: set[uuid.UUID] = set(user.role_ids or [])
                 updated = False
 
                 if user.id in target_user_ids:
-                    # Пользователь должен иметь эту роль
                     if role.id not in current_role_ids:
                         current_role_ids.add(role.id)
                         updated = True
                 else:
-                    # Пользователь НЕ должен иметь эту роль
                     if role.id in current_role_ids:
                         current_role_ids.discard(role.id)
                         updated = True
 
                 if updated:
-                    # ✅ Присваиваем новый список (SQLAlchemy отследит изменение для ARRAY)
                     user.role_ids = list(current_role_ids)
-                    # ✅ НЕ вызываем flag_modified — для ARRAY это не нужно
-                    # ✅ НЕ вызываем db.add(user) — объект уже в сессии
                     changed_count += 1
 
                     logger.info(
@@ -359,12 +393,9 @@ class RoleService:
                 changed_count,
             )
 
-        # ============================================================
-        # 4. Единый commit всей агрегированной операции
-        # ============================================================
-        #await db.commit()
+        # 4. Финальный flush (commit — в роутере)
         await db.flush()
-        logger.info("[save_role] Transaction committed successfully")
+        logger.info("[save_role] Transaction flushed successfully")
 
         await db.refresh(role, attribute_names=["permissions"])
         logger.info("[save_role] SUCCESS: role=%s", role.id)
@@ -376,16 +407,12 @@ class RoleService:
         """
         Проверяет наличие назначений для роли.
         Возвращает список типов назначений: ["Разделы", "Полномочия", "Пользователи"].
-
-        Используется для запрета смены организации роли, если у неё уже есть связи.
         """
         assigned: list[str] = []
 
-        # 1. Проверяем разделы (поле section_ids в RoleModel)
         if role.section_ids:
             assigned.append("Разделы")
 
-        # 2. Проверяем полномочия (COUNT в PermissionModel)
         perm_count_stmt = (
             select(func.count())
             .select_from(PermissionModel)
@@ -395,8 +422,6 @@ class RoleService:
         if perm_count > 0:
             assigned.append("Полномочия")
 
-        # 3. ✅ Проверяем пользователей через .contains() для ARRAY(UUID)
-        # Генерирует SQL: role_ids @> ARRAY['uuid']::uuid[]
         user_count_stmt = (
             select(func.count())
             .select_from(UserModel)

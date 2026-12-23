@@ -1,7 +1,6 @@
 """Сервис компаний с публикацией событий репликации, контролем доступа и аудитом."""
 import uuid
 import logging
-from typing import TYPE_CHECKING, cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import service as audit_service
@@ -17,10 +16,6 @@ from app.modules.business_partners.companies.exceptions import (
 )
 from app.core.access.schemas import DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
-
-# ✅ Избегаем циклического импорта — UserModel нужен только для типизации
-if TYPE_CHECKING:
-    from app.core.users.models import UserModel
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +108,7 @@ class CompanyService:
         *,
         company_id: uuid.UUID,
         obj_in: BpCompanyUpdateSchema,
-        user: "UserModel",  # ✅ НОВОЕ: для контроля доступа (level >= 2)
+        user: UserProtocol,
         user_id: uuid.UUID,
         current_tenant_id: uuid.UUID,
         is_superadmin: bool = False,
@@ -129,7 +124,7 @@ class CompanyService:
         company_before = await crud_company.get_for_user(
             db,
             company_id=company_id,
-            user=cast(UserProtocol, user),
+            user=user,
             tenant_id=current_tenant_id,
             is_superadmin=is_superadmin,
         )
@@ -146,7 +141,7 @@ class CompanyService:
             db,
             company_id=company_id,
             obj_in=obj_in,
-            user=cast(UserProtocol, user),
+            user=user,
             tenant_id=current_tenant_id,
             user_id=user_id,
             is_superadmin=is_superadmin,
@@ -176,7 +171,7 @@ class CompanyService:
         db: AsyncSession,
         *,
         company_id: uuid.UUID,
-        user: "UserModel",  # ✅ НОВОЕ: для контроля доступа (can_delete)
+        user: UserProtocol,
         user_id: uuid.UUID,
         current_tenant_id: uuid.UUID,
         is_superadmin: bool = False,
@@ -192,7 +187,7 @@ class CompanyService:
         company_before = await crud_company.get_for_user(
             db,
             company_id=company_id,
-            user=cast(UserProtocol, user),
+            user=user,
             tenant_id=current_tenant_id,
             is_superadmin=is_superadmin,
         )
@@ -203,7 +198,7 @@ class CompanyService:
         deleted = await crud_company.mark_deleted(
             db,
             company_id=company_id,
-            user=cast(UserProtocol, user),
+            user=user,
             tenant_id=current_tenant_id,
             user_id=user_id,
             is_superadmin=is_superadmin,

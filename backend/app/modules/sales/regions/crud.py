@@ -168,8 +168,8 @@ class CRUDRegion(
 
     def _before_predicate(
         self,
-        column: InstrumentedAttribute[Any] | ColumnElement[Any],
-        value: Any,
+        column: InstrumentedAttribute[object] | ColumnElement[object],
+        value: object,
         *,
         desc: bool,
         target_id: uuid.UUID,
@@ -296,7 +296,7 @@ class CRUDRegion(
             model.deleted_at.is_(None),
             access_filter,
         )
-        target = (await db.execute(target_stmt)).scalar_one_or_none()
+        target: SalesRegionModel | None = (await db.execute(target_stmt)).scalar_one_or_none()
         if target is None:
             raise RegionNotFoundError("Регион не найден")
 
@@ -318,6 +318,7 @@ class CRUDRegion(
 
         # ✅ before — предикат «строка строго раньше целевой»
         # Ветка на поле; else — дефолтная сортировка (name ASC)
+        before: ColumnElement[bool]
         if sort_by == SalesRegionSortField.NAME:
             before = self._before_predicate(
                 model.name,
@@ -521,6 +522,34 @@ class CRUDRegion(
 
         access_service = AccessService(db)
         return await access_service.resolve_access(user, _access_view(region))
+
+    # ==================================================================
+    # ПРОВЕРКА ПРАВА НА СОЗДАНИЕ (level >= 2, ТЗ §5.4: «читатель не создаёт»)
+    # ==================================================================
+    async def check_create_access(
+        self,
+        db: AsyncSession,
+        *,
+        user: UserProtocol,
+        obj_in: SalesRegionCreateSchema,
+    ) -> AccessResult:
+        """
+        Проверка права на создание региона (level >= 2).
+
+        Документ ещё не сохранён, id=None — допустимо (deviation 2,
+        Правило №47 ред. 2). View собирается из obj_in + user.
+        """
+        view = DocumentAccessView(
+            id=None,
+            tenant_id=obj_in.tenant_id or user.tenant_id,
+            section_id=obj_in.section_id,
+            author_id=user.id,
+            or_tags=obj_in.or_tags,
+            and_tags=obj_in.and_tags,
+            doctype="sales_regions",
+        )
+        access_service = AccessService(db)
+        return await access_service.resolve_access(user, view)
 
     # ==================================================================
     # БЛОКИРОВКИ (Правило №40, часть 3-4) — без изменений

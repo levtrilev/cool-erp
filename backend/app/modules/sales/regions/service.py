@@ -57,6 +57,15 @@ class RegionService:
             db, section_id=obj_in.section_id, user=user
         )
 
+        # ✅ ТЗ §5.4 + тесты: «читатель не создаёт» → требуется level >= 2 (автор)
+        access = await crud_region.check_create_access(
+            db,
+            user=user,
+            obj_in=obj_in,
+        )
+        if access.level < 2:
+            raise PermissionError("Нет права на создание региона")
+
         # Формируем данные модели
         data_dict = obj_in.model_dump(exclude_unset=True)
         data_dict["tenant_id"] = tenant_id

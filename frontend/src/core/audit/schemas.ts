@@ -1,22 +1,22 @@
 /** Элемент лога входа. */
 export interface AuditAccessItem {
   id: string;
-  user_email: string | null;
-  action: "login" | "logout" | "access_denied" | string;
-  status: "success" | "fail" | string;
-  ip_address: string | null;
+  user_email?: string | null;  
+  action: string;
+  status: string;
+  ip_address?: string | null;   
   created_at: string;
 }
 
 /** Элемент лога изменений данных. */
 export interface AuditDataItem {
   id: string;
-  user_email: string | null;
+  user_email?: string | null;   
   entity_type: string;
   entity_id: string;
-  entity_name: string | null;
-  action: "create" | "update" | "delete" | string;
-  changes: Record<string, { old: unknown; new: unknown }> | null;
+  entity_name?: string | null;  
+  action: string;
+  changes?: Record<string, { old: unknown; new: unknown }> | null;  
   created_at: string;
 }
 

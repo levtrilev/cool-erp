@@ -1,10 +1,10 @@
 """Сервис управления пользователями с контролем доступа и аудитом."""
 import logging
 import uuid
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access.schemas import UserProtocol
 from app.core.audit import service as audit_service
 from app.core.users.crud import crud_user
 from app.core.users.models import UserModel
@@ -26,7 +26,7 @@ class UserService:
         db: AsyncSession,
         *,
         user_in: UserRegisterSchema,
-        current_session: Any,  # UserProtocol
+        current_session: UserProtocol,
     ) -> UserModel:
         """Создание пользователя администратором или суперадмином."""
         if not current_session.is_admin and not current_session.is_superadmin:
@@ -59,10 +59,7 @@ class UserService:
             },
         )
 
-        await db.commit()
-        new_user = await crud_user.get(db, id=new_user.id)
-        if new_user is None:
-            raise ValueError("Пользователь не найден после создания")
+        # ⚠️ НЕ коммитим здесь — коммит в роутере (Правило №40, ч.8.1)
         return new_user
 
     async def update(
@@ -71,7 +68,7 @@ class UserService:
         *,
         user_id: uuid.UUID,
         user_changes: UserUpdateSchema,
-        current_session: Any,  # UserProtocol
+        current_session: UserProtocol,
     ) -> UserModel:
         """Обновление пользователя с проверкой прав и фиксацией пароля в аудите."""
         db_user = await crud_user.get(db, id=user_id)
@@ -100,7 +97,7 @@ class UserService:
 
         # 2. Собираем old_values ДО update (только по изменяемым полям!)
         dump = user_changes.model_dump(exclude_unset=True)
-        old_values: dict[str, Any] = {}
+        old_values: dict[str, object] = {}
         for field in dump:
             old_values[field] = getattr(db_user, field, None)
 
@@ -130,9 +127,7 @@ class UserService:
             new_values=new_values_for_audit,
         )
 
-        await db.commit()
-        await db.refresh(updated_user)
-
+        # ⚠️ НЕ коммитим здесь — коммит в роутере (Правило №40, ч.8.1)
         if trigger_logout:
             crud_user.clear_user_sessions(updated_user.id)
 
@@ -143,7 +138,7 @@ class UserService:
         db: AsyncSession,
         *,
         user_id: uuid.UUID,
-        current_session: Any,  # UserProtocol
+        current_session: UserProtocol,
     ) -> UserModel:
         """Удаление пользователя с автоматическим аудитом."""
         if not current_session.is_admin and not current_session.is_superadmin:
@@ -175,11 +170,9 @@ class UserService:
             obj=deleted_user,
         )
 
-        await db.commit()
+        # ⚠️ НЕ коммитим здесь — коммит в роутере (Правило №40, ч.8.1)
 
-        # 3. Очистка сессий после commit
-        crud_user.clear_user_sessions(deleted_user.id)
-
+        # 3. Очистка сессий после commit — перенесена в роутер
         return deleted_user
 
     async def public_register(
@@ -205,15 +198,11 @@ class UserService:
             changes={
                 "name": new_user.name,
                 "email": new_user.email,
-                "tenant_id": new_user.tenant_id,  # ✅ UUID
+                "tenant_id": new_user.tenant_id,  
                 "is_new_tenant": is_new_tenant,
             },
         )
 
-        await db.commit()
-        new_user = await crud_user.get(db, id=new_user.id)
-        if new_user is None:
-            raise ValueError("Пользователь не найден после создания")
         return new_user, is_new_tenant
 
 

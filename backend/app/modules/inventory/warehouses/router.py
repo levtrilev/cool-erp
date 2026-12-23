@@ -1,7 +1,7 @@
 """FastAPI роутер для складов с блокировками (Правило №40, часть 7)
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 import logging
-from typing import cast, Any
+from typing import cast
 import uuid
 from datetime import datetime
 from fastapi import APIRouter, HTTPException, Query, status
@@ -235,7 +235,7 @@ async def update_warehouse(
 ) -> ApiResponse[InvWarehouseResponseSchema]:
     """Сохранение с проверкой версии (409), блокировки (423) и контроля доступа."""
     warehouse_before = await crud_warehouse.get(db, id=warehouse_id)
-    old_values: dict[str, Any] = {}
+    old_values: dict[str, object] = {}
     if warehouse_before:
         dump = data.model_dump(exclude_unset=True)
         for field in dump:

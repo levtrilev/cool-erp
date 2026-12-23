@@ -112,7 +112,7 @@ export const AuditAccessTab = ({
     );
 
     const total: number = data?.data?.total ?? 0;
-    const items: AuditAccessItem[] = (data?.data?.items ?? []) as AuditAccessItem[];
+    const items: AuditAccessItem[] = data?.data?.items ?? [];
 
     const handleExport = async () => {
         const params = new URLSearchParams();

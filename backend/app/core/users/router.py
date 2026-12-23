@@ -1,11 +1,12 @@
 """backend/app/core/users/router.py"""
 import logging
 import uuid
-from typing import Any, Mapping
+from typing import Mapping, cast
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import text as sql_text
 
+from app.core.access.schemas import UserProtocol
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse
 from app.core.users.crud import crud_user
@@ -41,17 +42,21 @@ async def public_register(
     """Публичная регистрация гостя (создаёт нового пользователя + возможно нового тенанта)."""
     try:
         new_user, is_new_tenant = await user_service.public_register(db, user_in=user_in)
+        await db.commit()
+        await db.refresh(new_user)
     except ValueError as e:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e),
-        )
+        ) from e
     except Exception as e:
+        await db.rollback()
         logger.error("Ошибка при регистрации: %s", str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Ошибка при регистрации: {str(e)}",
-        )
+        ) from e
 
     return PublicRegisterResponseSchema(
         id=new_user.id,
@@ -81,17 +86,26 @@ async def register(
 ) -> ApiResponse[UserResponseSchema]:
     """Регистрация нового пользователя администратором или суперадмином."""
     try:
-        new_user = await user_service.create_by_admin(db, user_in=user_in, current_session=session)
+        new_user = await user_service.create_by_admin(
+            db,
+            user_in=user_in,
+            current_session=cast(UserProtocol, session),
+        )
+        await db.commit()
+        await db.refresh(new_user)
     except PermissionError as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
     except Exception as e:
+        await db.rollback()
         logger.error("Ошибка создания пользователя: %s", str(e))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка создания пользователя",
-        )
+        ) from e
 
     return ApiResponse(
         success=True,
@@ -159,7 +173,7 @@ async def get_tags_with_users(
     is_superadmin: bool = bool(session.is_superadmin)
 
     where_clause: str
-    params: Mapping[str, Any]
+    params: Mapping[str, object]
 
     if is_superadmin:
         where_clause = ""
@@ -201,7 +215,7 @@ async def get_tags_with_users(
 
     items: list[TagWithUsersResponseSchema] = []
     for row in rows:
-        raw_users: list[dict[str, Any]] = list(row.users or [])
+        raw_users: list[dict[str, object]] = list(row.users or [])
         users = [TagUserResponseSchema.model_validate(u) for u in raw_users]
         items.append(TagWithUsersResponseSchema(tag=row.tag, users=users))
 
@@ -270,18 +284,26 @@ async def update_user(
     """Обновление пользователя."""
     try:
         updated_user = await user_service.update(
-            db, user_id=user_id, user_changes=user_changes, current_session=session
+            db,
+            user_id=user_id,
+            user_changes=user_changes,
+            current_session=cast(UserProtocol, session),
         )
+        await db.commit()
+        await db.refresh(updated_user)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except PermissionError as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     except Exception as e:
+        await db.rollback()
         logger.error("Ошибка обновления пользователя %s: %s", user_id, str(e))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ошибка обновления пользователя",
-        )
+        ) from e
 
     return ApiResponse(
         success=True,
@@ -307,18 +329,25 @@ async def delete_user(
     """Удаление пользователя из базы данных."""
     try:
         deleted_user = await user_service.delete(
-            db, user_id=user_id, current_session=session
+            db,
+            user_id=user_id,
+            current_session=cast(UserProtocol, session),
         )
+        await db.commit()
+        crud_user.clear_user_sessions(deleted_user.id)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except PermissionError as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     except Exception as e:
+        await db.rollback()
         logger.error("Ошибка удаления пользователя %s: %s", user_id, str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Ошибка удаления пользователя",
-        )
+        ) from e
 
     return ApiResponse(
         success=True,

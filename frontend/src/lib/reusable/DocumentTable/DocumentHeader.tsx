@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Plus, RefreshCw, X, RotateCcw, Filter, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { withTooltip } from "@/lib/reusable/withTooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 export interface DocumentHeaderProps {
     icon: LucideIcon;
@@ -77,16 +79,20 @@ export const DocumentHeader = ({
 
                     {/* ✅ Кнопка "Ширина" скрывается флагом hideWidths */}
                     {!hideWidths && onResetWidths && (
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={onResetWidths}
-                            title="Сбросить ширину колонок"
-                            className="h-9 hidden lg:flex"
-                        >
-                            <RotateCcw className="h-4 w-4 mr-2" />
-                            Ширина
-                        </Button>
+                        <TooltipProvider>
+                            {withTooltip(
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={onResetWidths}
+                                    className="h-9 hidden lg:flex"
+                                >
+                                    <RotateCcw className="h-4 w-4 mr-2" />
+                                    Ширина
+                                </Button>,
+                                "Сбросить ширину колонок",
+                            )}
+                        </TooltipProvider>
                     )}
 
                     <Button onClick={onRefresh} variant="outline">

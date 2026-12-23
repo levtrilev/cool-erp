@@ -467,6 +467,7 @@ export function DocumentFormShell<
                       control={control}
                       render={({ field }) => (
                         <SingleDatePicker
+                          id={`${formId}-doc_date`}
                           value={(field.value as string) || undefined}
                           onChange={(val) => field.onChange(val ?? "")}
                           placeholder="Выберите дату"

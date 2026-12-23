@@ -34,6 +34,7 @@ export interface ReferenceSelectProps<T extends ReferenceItem> {
   heading?: string;
   columns?: ReferenceColumn[];
   triggerClassName?: string;
+  id?: string;
 }
 
 export function ReferenceSelect<T extends ReferenceItem>(props: ReferenceSelectProps<T>) {
