@@ -131,3 +131,60 @@ async def test_catch_up_admin_foreign_tenant_403(
         },
     )
     assert resp.status_code == 403
+
+
+async def test_catch_up_skips_documents_with_inflight_task(
+    client, set_role, repl_env, db_session, ensure_handler, cleanup
+):
+    """Повторный догон не создаёт дублей на один документ: если для документа
+    уже есть незавершённая задача пары, snapshot не публикуется (два вызова
+    догона подряд — ни одного нового события на этот документ)."""
+    tenant = repl_env["tenant_a"]
+
+    goods_id = uuid.uuid4()
+    db_session.add(
+        SalesGoodsModel(
+            id=goods_id,
+            name=f"CatchUp тест {uuid.uuid4().hex[:8]}",
+            tenant_id=tenant.id,
+            section_id=repl_env["section_a"].id,
+            author_id=repl_env["admin_a"].id,
+            version=1,
+            doc_status="draft",
+        )
+    )
+    # Незавершённая задача на этот документ — состояние после первого догона
+    await make_task(
+        db_session,
+        tenant_id=tenant.id,
+        status="pending",
+        payload={
+            "id": str(goods_id),
+            "tenant_id": str(tenant.id),
+            "is_deleted": False,
+        },
+    )
+    await db_session.commit()
+
+    set_role("super")
+    for _ in range(2):
+        resp = await client.post(
+            "/replication/catch-up",
+            json={
+                "aggregate_type": "sales_goods",
+                "target_domain": "inventory",
+                "tenant_id": str(tenant.id),
+            },
+        )
+        assert resp.status_code == 200
+        snapshots = (
+            await db_session.execute(
+                select(CoreOutboxModel).where(
+                    CoreOutboxModel.event_type == "sales_goods.snapshot",
+                    CoreOutboxModel.aggregate_id == goods_id,
+                )
+            )
+        ).scalars().all()
+        assert len(snapshots) == 0, (
+            "документ с незавершённой задачей не должен публиковаться повторно"
+        )

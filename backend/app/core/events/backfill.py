@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, AsyncIterator, Protocol
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.events.handlers import get_handler
+from app.core.events.handlers import HANDLER_CATALOG, get_handler
+from app.core.events.models import CoreReplicationTaskModel
 from app.core.events.outbox import outbox
 
 
@@ -83,7 +85,9 @@ async def run_backfill(
 
     Diff: исходник (provider.iter_rows) ↔ реплика (handler.get_replicated_state).
     Публикуются только отсутствующие в реплике или устаревшие (replica_synced_at
-    раньше updated_at исходника). event_type — '<aggregate_type>.snapshot',
+    раньше updated_at исходника) И по которым нет незавершённой задачи этой
+    пары: повторный «Догнать» не создаёт дублей задач на один документ
+    (замечание пользователя 23.12.2026). event_type — '<aggregate_type>.snapshot',
     ordering_key — как у живых событий.
 
     Коммит — батчами по settings.REPLICATION_BACKFILL_BATCH (ограничение
@@ -101,6 +105,28 @@ async def run_backfill(
         )
     replicated = await handler.get_replicated_state(db, tenant_id)
 
+    # Документы с незавершённой задачей пары не публикуются повторно:
+    # задача уже будет применена, новый snapshot создал бы дубль задачи.
+    # Незавершённые: pending/waiting/processing/failed (в catch-up failed
+    # сбрасывается в pending до вызова run_backfill).
+    task_conds = [
+        CoreReplicationTaskModel.aggregate_type == aggregate_type,
+        CoreReplicationTaskModel.target_domain == target_domain,
+        CoreReplicationTaskModel.status.in_(
+            ["pending", "waiting", "processing", "failed"]
+        ),
+    ]
+    if tenant_id is not None:
+        task_conds.append(CoreReplicationTaskModel.tenant_id == tenant_id)
+    task_rows = await db.execute(
+        select(CoreReplicationTaskModel.payload).where(*task_conds)
+    )
+    in_flight_ids = {
+        str(payload["id"])
+        for payload in (row[0] for row in task_rows.all())
+        if payload and payload.get("id")
+    }
+
     report = BackfillReport(
         aggregate_type=aggregate_type,
         target_domain=target_domain,
@@ -115,6 +141,9 @@ async def run_backfill(
         report.scanned += 1
         synced_at = replicated.get(aggregate_id)
         if synced_at is not None and synced_at >= updated_at:
+            report.skipped += 1
+            continue
+        if str(aggregate_id) in in_flight_ids:
             report.skipped += 1
             continue
 
@@ -137,3 +166,47 @@ async def run_backfill(
         await db.commit()
 
     return report
+
+
+@dataclass
+class PairStats:
+    """Счётчики пары для строки подписки (read-only, без публикации событий).
+
+    lagging_count — записи мастера, отсутствующие в реплике или устаревшие
+    (то, что опубликует догон); None — нет провайдера догона для типа.
+    replica_count — активные строки реплики в скоупе; None — нет обработчика.
+    """
+
+    lagging_count: int | None
+    replica_count: int | None
+
+
+async def get_pair_stats(
+    db: AsyncSession,
+    aggregate_type: str,
+    target_domain: str,
+    tenant_id: uuid.UUID | None = None,
+) -> PairStats:
+    """Счётчики пары без публикации: diff «исходник ↔ реплика» только считается.
+
+    Отличается от run_backfill тем, что события не публикуются. Обработчик
+    берётся из HANDLER_CATALOG (полный каталог), а не из рабочего реестра:
+    статистика нужна и для выключенных подписок.
+    """
+    handler = HANDLER_CATALOG.get((target_domain, aggregate_type))
+    if handler is None:
+        return PairStats(lagging_count=None, replica_count=None)
+
+    replicated = await handler.get_replicated_state(db, tenant_id)
+    provider = get_backfill_provider(aggregate_type)
+    if provider is None:
+        return PairStats(lagging_count=None, replica_count=len(replicated))
+
+    lagging = 0
+    async for aggregate_id, updated_at, _payload in provider.iter_rows(
+        db, tenant_id, settings.REPLICATION_BACKFILL_BATCH
+    ):
+        synced_at = replicated.get(aggregate_id)
+        if synced_at is None or synced_at < updated_at:
+            lagging += 1
+    return PairStats(lagging_count=lagging, replica_count=len(replicated))

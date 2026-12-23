@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Eye } from "lucide-react";
+import { useListPausesReplicationPausesGet } from "@/api/generated/replication-admin/replication-admin";
 import type { TaskItemSchema } from "@/api/generated/coolERP.schemas";
 import {
   formatDateTime,
@@ -40,6 +41,15 @@ export const TaskTable = ({
   onOpenDocument,
 }: Props) => {
   const pages = Math.max(1, Math.ceil(total / size));
+
+  // Задачи под паузой не подсвечиваются как «зависшие» (ТЗ §6.4 — бэкенд
+  // исключает paused из stuck; hook общий с PauseControls, данные из кэша)
+  const { data: pausesData } = useListPausesReplicationPausesGet();
+  const pausedKeys = new Set(
+    (pausesData?.data ?? []).map(
+      (p) => `${p.tenant_id}|${p.aggregate_type}|${p.target_domain}`,
+    ),
+  );
 
   return (
     <div className="space-y-2">
@@ -74,7 +84,12 @@ export const TaskTable = ({
             )}
             {!loading &&
               items.map((task) => {
-                const stuck = isTaskStuck(task);
+                const paused =
+                  task.tenant_id !== null &&
+                  pausedKeys.has(
+                    `${task.tenant_id}|${task.aggregate_type}|${task.target_domain}`,
+                  );
+                const stuck = isTaskStuck(task) && !paused;
                 return (
                   <TableRow
                     key={task.id}
