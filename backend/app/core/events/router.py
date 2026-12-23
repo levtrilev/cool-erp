@@ -25,6 +25,7 @@ from app.core.events.schemas import (
     ReplicationSummarySchema,
     StopSubscriptionResponseSchema,
     SubscriptionCreateSchema,
+    SubscriptionOptionSchema,
     SubscriptionResponseSchema,
     SubscriptionUpdateSchema,
     TaskItemSchema,
@@ -191,6 +192,30 @@ async def list_subscriptions(
     return ApiResponse(success=True, message="Подписки получены", data=subs)
 
 
+@router.get(
+    "/subscription-options",
+    response_model=ApiResponse[list[SubscriptionOptionSchema]],
+)
+async def get_subscription_options(
+    user: SuperAdminUser,
+    db: DBSession,
+) -> ApiResponse[list[SubscriptionOptionSchema]]:
+    """Доступные для запуска пары репликации (ТЗ §4.2).
+
+    Создаёт подписку только суперадмин, поэтому список вариантов также
+    выдаётся только суперадмину.
+    """
+    try:
+        options = await admin_service.get_subscription_options(db)
+    except Exception as exc:
+        _raise_http(exc)
+    return ApiResponse(
+        success=True,
+        message="Варианты репликации получены",
+        data=options,
+    )
+
+
 @router.post(
     "/subscriptions",
     response_model=ApiResponse[SubscriptionResponseSchema],
@@ -261,8 +286,8 @@ async def stop_subscription(
     user: SuperAdminUser,
     db: DBSession,
 ) -> ApiResponse[StopSubscriptionResponseSchema]:
-    """Прекратить репликацию: FK-проверка → 409 со списком зависимостей
-    либо удаление строк реплики + незавершённых задач + деактивация."""
+    """Выключить репликацию с удалением данных: FK-проверка → 409 со списком
+    зависимостей либо удаление строк реплики + всех задач пары + деактивация."""
     try:
         result = await admin_service.stop_subscription(db, sub_id=sub_id)
         await _audit(db, user, "stop")

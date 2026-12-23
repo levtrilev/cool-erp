@@ -26,6 +26,17 @@ class SubscriptionUpdateSchema(BaseModel):
     is_active: bool
 
 
+class SubscriptionOptionSchema(BaseModel):
+    """Доступная для запуска пара репликации (ТЗ §4.2)."""
+
+    source_domain: str
+    doctype_name: str
+    aggregate_type: str
+    target_domain: str
+    target_table: str
+    backfill_available: bool
+
+
 class PauseCreateSchema(BaseModel):
     """Пауза репликации для (tenant, тип документа, домен-получатель).
 

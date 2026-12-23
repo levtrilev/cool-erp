@@ -21,6 +21,7 @@ import {
   useListSubscriptionsReplicationSubscriptionsGet,
 } from "@/api/generated/replication-admin/replication-admin";
 import { useReadTenantsTenantsGet } from "@/api/generated/tenants/tenants";
+import { invalidateReplicationQueries } from "./replicationCache";
 
 interface Props {
   isSuperadmin: boolean;
@@ -49,10 +50,7 @@ export const PauseControls = ({ isSuperadmin }: Props) => {
   );
 
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ["/replication"] });
-    queryClient.invalidateQueries({
-      queryKey: ["/replication/summary"],
-    });
+    invalidateReplicationQueries(queryClient);
   };
 
   const pauseMutation = useCreatePauseReplicationPausesPost({

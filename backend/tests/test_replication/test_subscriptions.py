@@ -42,7 +42,7 @@ async def test_create_subscription_success(client, set_role, cleanup_subscriptio
     """Суперадмин создаёт подписку → 201, обработчик зарегистрирован."""
     set_role("super")
     resp = await client.post("/replication/subscriptions", json=VALID_PAYLOAD)
-    assert resp.status_code == 201
+    assert resp.status_code == 201, resp.json()
     data = resp.json()["data"]
     assert data["is_active"] is True
     assert data["handler_registered"] is True

@@ -1,15 +1,33 @@
 // Константы страницы администратора репликации (ТЗ replication_admin_ui_1.0 §6).
 import type { TaskItemSchema } from "@/api/generated/coolERP.schemas";
 
-// Маршруты перехода «задача → документ» по типу документа (ТЗ §6.5).
-// Доступ к документу проверяют его собственные эндпоинты/страницы.
-export const DOCUMENT_ROUTES: Record<string, string> = {
-  sales_goods: "/sales/goods",
-  inv_warehouses: "/inventory/warehouses",
-  bp_companies: "/business-partners/companies",
-  sales_regions: "/sales/regions",
-  sales_orders: "/sales/orders",
+// Типы документов, карточку которых можно открыть из интерфейса репликации
+// (DocumentViewerModal; ТЗ §6.5 — переход «задача → документ» на месте).
+// apiBaseUrl — базовый URL домена для снятия блокировки при F5/закрытии вкладки
+// (релиз-роут: `${apiBaseUrl}/{docId}/lock`).
+export interface ViewableDocumentMeta {
+  entityName: string;
+  apiBaseUrl: string;
+}
+
+export const VIEWABLE_DOCUMENTS: Record<string, ViewableDocumentMeta> = {
+  sales_goods: { entityName: "Товар", apiBaseUrl: "/api/v1/sales/goods" },
+  inv_warehouses: {
+    entityName: "Склад",
+    apiBaseUrl: "/api/v1/inventory/warehouses",
+  },
+  bp_companies: {
+    entityName: "Компания",
+    apiBaseUrl: "/api/v1/business-partners/companies",
+  },
+  sales_regions: { entityName: "Регион", apiBaseUrl: "/api/v1/sales/regions" },
+  // ВНИМАНИЕ: lock-роут заказов — /api/v1/sales-orders/{id}/lock (через дефис).
+  sales_orders: { entityName: "Заказ", apiBaseUrl: "/api/v1/sales-orders" },
 };
+
+export function isViewableDocumentType(aggregateType: string): boolean {
+  return aggregateType in VIEWABLE_DOCUMENTS;
+}
 
 export const STATUS_LABELS: Record<string, string> = {
   pending: "Ожидает",
@@ -27,10 +45,6 @@ export const STATUS_BADGE_CLASS: Record<string, string> = {
   completed: "bg-green-100 text-green-800",
   failed: "bg-red-100 text-red-800",
 };
-
-export function documentRouteFor(aggregateType: string): string | null {
-  return DOCUMENT_ROUTES[aggregateType] ?? null;
-}
 
 export function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;

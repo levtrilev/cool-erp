@@ -17,6 +17,7 @@ import {
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
 import { Pagination } from "@/lib/reusable/DocumentTable/Pagination";
 import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
 import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
 import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
 import { DocumentListSkeleton } from "@/lib/reusable/DocumentTable/DocumentListSkeleton";
@@ -28,6 +29,7 @@ import {
   useAcquireWarehouseLockInventoryWarehousesWarehouseIdLockPost,
   useReleaseWarehouseLockInventoryWarehousesWarehouseIdLockDelete,
   getWarehousePositionInventoryWarehousesWarehouseIdPositionGet,
+  getWarehouseInventoryWarehousesWarehouseIdGet,
 } from "@/api/generated/inventory-warehouses/inventory-warehouses";
 import type { InvWarehouseResponseSchema } from "@/api/generated/coolERP.schemas";
 import { SortOrder } from "@/api/generated/coolERP.schemas";
@@ -227,6 +229,15 @@ export function WarehousesPage() {
     docId: editingWarehouse?.id,
     readOnly: readOnly,
     apiBaseUrl: "/api/v1/inventory/warehouses",
+  });
+
+  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
+  useOpenDocumentFromQuery<InvWarehouseResponseSchema>({
+    fetchById: async (id) => {
+      const res = await getWarehouseInventoryWarehousesWarehouseIdGet(id);
+      return res.data ?? null;
+    },
+    openEdit,
   });
 
   const warehouses = data?.data?.items ?? [];

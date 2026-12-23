@@ -66,7 +66,6 @@
   },
   "permissions": {
     "ask": [
-      "Edit(**)",
       "Delete(**)"
     ],
     "deny": [
@@ -74,9 +73,12 @@
       "Read(./secrets/**)"
     ],
     "allow": [
+      "Edit(**)",
+      "Wright(**)",
       "Bash(git *)",
       "Bash(python *)",
-      "Bash(c:\\21\\coolerp\\backend\\.venv\\scripts\\python.exe *)"
+      "Bash(c:\\21\\coolerp\\backend\\.venv\\scripts\\python.exe *)",
+      "Bash(npm run *)"
     ]
   }
 }

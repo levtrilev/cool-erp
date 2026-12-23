@@ -25,17 +25,27 @@ import {
   useListTasksReplicationTasksGet,
   useUpdateSubscriptionReplicationSubscriptionsSubIdPatch,
 } from "@/api/generated/replication-admin/replication-admin";
-import type { SubscriptionResponseSchema } from "@/api/generated/coolERP.schemas";
+import type {
+  SubscriptionResponseSchema,
+  TaskItemSchema,
+} from "@/api/generated/coolERP.schemas";
 import { ReplicationSummaryCards } from "./ReplicationSummaryCards";
 import { ReplicationHierarchy } from "./ReplicationHierarchy";
 import { TaskTable } from "./TaskTable";
 import { SubscriptionModal } from "./SubscriptionModal";
 import { StopModal } from "./StopModal";
 import { PauseControls } from "./PauseControls";
+import { DocumentViewerModal } from "./DocumentViewerModal";
+import { DisableModal } from "./DisableModal";
+import { invalidateReplicationQueries } from "./replicationCache";
 import { STATUS_LABELS } from "./replication.constants";
 
 const NONE = "__none__";
 const PAGE_SIZE = 20;
+// Догон и другие действия репликатора асинхронны: endpoint только публикует
+// события, а задачи создаются фоновым циклом (POLL_INTERVAL=2s). Периодический
+// refetch показывает их в сводке и списке без ручного обновления страницы.
+const MONITORING_REFRESH_INTERVAL_MS = 5000;
 
 export const ReplicationAdminPage = () => {
   const queryClient = useQueryClient();
@@ -58,6 +68,11 @@ export const ReplicationAdminPage = () => {
   const [stopTarget, setStopTarget] = useState<SubscriptionResponseSchema | null>(
     null,
   );
+  // задача, документ которой открыт на месте (переход «задача → документ»)
+  const [docTask, setDocTask] = useState<TaskItemSchema | null>(null);
+  // подписка, которая выключается через диалог-пояснение (сохранить данные)
+  const [disableTarget, setDisableTarget] =
+    useState<SubscriptionResponseSchema | null>(null);
 
   const summaryParams = useMemo(
     () => ({
@@ -68,7 +83,11 @@ export const ReplicationAdminPage = () => {
     [periodFrom, periodTo, incompleteOnly],
   );
 
-  const summaryQuery = useGetSummaryReplicationSummaryGet(summaryParams);
+  const summaryQuery = useGetSummaryReplicationSummaryGet(summaryParams, {
+    query: {
+      refetchInterval: MONITORING_REFRESH_INTERVAL_MS,
+    },
+  });
   const summary = summaryQuery.data?.data;
 
   const tasksParams = useMemo(
@@ -84,20 +103,21 @@ export const ReplicationAdminPage = () => {
     [status, aggregateType, incompleteOnly, periodFrom, periodTo, page],
   );
 
-  const tasksQuery = useListTasksReplicationTasksGet(tasksParams);
+  const tasksQuery = useListTasksReplicationTasksGet(tasksParams, {
+    query: {
+      refetchInterval: MONITORING_REFRESH_INTERVAL_MS,
+    },
+  });
   const subsQuery = useListSubscriptionsReplicationSubscriptionsGet();
 
   const patchMutation = useUpdateSubscriptionReplicationSubscriptionsSubIdPatch({
     mutation: {
-      onSuccess: () =>
-        queryClient.invalidateQueries({
-          queryKey: ["/replication"],
-        }),
+      onSuccess: () => invalidateReplicationQueries(queryClient),
     },
   });
 
   const refreshAll = () => {
-    queryClient.invalidateQueries({ queryKey: ["/replication"] });
+    invalidateReplicationQueries(queryClient);
   };
 
   const selectType = (agg: string) => {
@@ -244,6 +264,7 @@ export const ReplicationAdminPage = () => {
             size={PAGE_SIZE}
             onPageChange={setPage}
             loading={tasksQuery.isLoading}
+            onOpenDocument={setDocTask}
           />
         </CardContent>
       </Card>
@@ -287,13 +308,17 @@ export const ReplicationAdminPage = () => {
                       size="sm"
                       disabled={patchMutation.isPending}
                       onClick={() =>
-                        patchMutation.mutate({
-                          subId: sub.id,
-                          data: { is_active: !sub.is_active },
-                        })
+                        sub.is_active
+                          ? setDisableTarget(sub)
+                          : patchMutation.mutate({
+                              subId: sub.id,
+                              data: { is_active: true },
+                            })
                       }
                     >
-                      {sub.is_active ? "Выключить" : "Включить"}
+                      {sub.is_active
+                        ? "Выключить(сохранить данные)"
+                        : "Включить"}
                     </Button>
                     {sub.is_active && (
                       <Button
@@ -301,7 +326,7 @@ export const ReplicationAdminPage = () => {
                         size="sm"
                         onClick={() => setStopTarget(sub)}
                       >
-                        Остановить
+                        Выключить(удалить данные)
                       </Button>
                     )}
                   </div>
@@ -322,6 +347,15 @@ export const ReplicationAdminPage = () => {
         open={stopTarget !== null}
         onClose={() => setStopTarget(null)}
         onStopped={refreshAll}
+      />
+      <DisableModal
+        subscription={disableTarget}
+        open={disableTarget !== null}
+        onClose={() => setDisableTarget(null)}
+      />
+      <DocumentViewerModal
+        task={docTask}
+        onClose={() => setDocTask(null)}
       />
     </div>
   );

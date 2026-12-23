@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.domains.models import DomainModel
 from app.core.doctypes.models import DoctypeModel
-from app.core.events.backfill import run_backfill
+from app.core.events.backfill import get_backfill_provider, run_backfill
 from app.core.events.handlers import (
     HANDLER_CATALOG,
     get_last_sync_report,
@@ -40,6 +40,7 @@ from app.core.events.schemas import (
     StopSubscriptionResponseSchema,
     SubscriptionBriefSchema,
     SubscriptionCreateSchema,
+    SubscriptionOptionSchema,
     SubscriptionResponseSchema,
     SubscriptionUpdateSchema,
     TaskItemSchema,
@@ -430,6 +431,76 @@ class ReplicationAdminService:
             )
         return result
 
+    async def get_subscription_options(
+        self,
+        db: AsyncSession,
+    ) -> list[SubscriptionOptionSchema]:
+        """Доступные для запуска пары: активные домен/doctype + обработчик кода.
+
+        Уже существующие тройки подписок исключаются: уникальная тройка не может
+        быть создана повторно, даже если подписка выключена.
+        """
+        domain_rows = await db.execute(
+            select(DomainModel).where(DomainModel.is_active.is_(True))
+        )
+        active_domains = {row.name for row in domain_rows.scalars().all()}
+
+        doctype_rows = await db.execute(
+            select(DoctypeModel, DomainModel)
+            .join(
+                DomainModel,
+                DoctypeModel.domain_id == DomainModel.id,
+            )
+            .where(
+                DoctypeModel.is_active.is_(True),
+                DomainModel.is_active.is_(True),
+            )
+        )
+        doctypes_by_type: dict[str, tuple[DoctypeModel, DomainModel]] = {}
+        for doctype, domain in doctype_rows.all():
+            doctypes_by_type[doctype.doctype] = (doctype, domain)
+
+        existing_rows = await db.execute(
+            select(
+                CoreReplicationSubscriptionModel.source_domain,
+                CoreReplicationSubscriptionModel.aggregate_type,
+                CoreReplicationSubscriptionModel.target_domain,
+            )
+        )
+        existing_triples = {tuple(row) for row in existing_rows.all()}
+
+        options: list[SubscriptionOptionSchema] = []
+        for target_domain, aggregate_type in sorted(HANDLER_CATALOG):
+            pair = doctypes_by_type.get(aggregate_type)
+            if pair is None:
+                continue
+            doctype, source_domain = pair
+            if source_domain.name not in active_domains:
+                continue
+            if target_domain not in active_domains:
+                continue
+            if (
+                source_domain.name,
+                aggregate_type,
+                target_domain,
+            ) in existing_triples:
+                continue
+
+            handler = HANDLER_CATALOG[(target_domain, aggregate_type)]
+            options.append(
+                SubscriptionOptionSchema(
+                    source_domain=source_domain.name,
+                    doctype_name=doctype.doctype_name,
+                    aggregate_type=aggregate_type,
+                    target_domain=target_domain,
+                    target_table=handler.get_target_table(),
+                    backfill_available=(
+                        get_backfill_provider(aggregate_type) is not None
+                    ),
+                )
+            )
+        return options
+
     async def create_subscription(
         self,
         db: AsyncSession,
@@ -439,21 +510,10 @@ class ReplicationAdminService:
     ) -> tuple[SubscriptionResponseSchema, bool]:
         """Создать подписку → (схема, need_backfill). Вызывает sync_registry.
 
-        Валидация: aggregate_type ∈ doctypes (иначе ValueError→422), имя таблицы
-        реплики (иначе 422), уникальная тройка (иначе ConflictError→409).
+        Источник доступных пар общий с GET /subscription-options: активные
+        домены и doctypes, обработчик из кода и отсутствие существующей тройки.
+        Дубликат → 409; недоступная пара или чужая таблица → 422.
         """
-        # aggregate_type должен быть в реестре doctypes
-        dt = (
-            await db.execute(
-                select(DoctypeModel).where(DoctypeModel.doctype == data.aggregate_type)
-            )
-        ).scalar_one_or_none()
-        if dt is None:
-            raise ValueError(f"Неизвестный тип документа: {data.aggregate_type}")
-
-        if not _TABLE_NAME_RE.match(data.target_table):
-            raise ValueError(f"Некорректное имя таблицы реплики: {data.target_table}")
-
         # уникальная тройка
         dup = (
             await db.execute(
@@ -469,6 +529,40 @@ class ReplicationAdminService:
         ).scalar_one_or_none()
         if dup is not None:
             raise ConflictError("Подписка для этой тройки уже существует")
+
+        # aggregate_type должен быть в реестре doctypes
+        dt = (
+            await db.execute(
+                select(DoctypeModel).where(DoctypeModel.doctype == data.aggregate_type)
+            )
+        ).scalar_one_or_none()
+        if dt is None:
+            raise ValueError(f"Неизвестный тип документа: {data.aggregate_type}")
+
+        if not _TABLE_NAME_RE.match(data.target_table):
+            raise ValueError(f"Некорректное имя таблицы реплики: {data.target_table}")
+
+        options = await self.get_subscription_options(db)
+        option = next(
+            (
+                item
+                for item in options
+                if item.source_domain == data.source_domain
+                and item.aggregate_type == data.aggregate_type
+                and item.target_domain == data.target_domain
+            ),
+            None,
+        )
+        if option is None:
+            raise ValueError(
+                "Пара недоступна для запуска репликации: проверьте активные "
+                "домены, тип документа, обработчик и существующие подписки"
+            )
+        if data.target_table != option.target_table:
+            raise ValueError(
+                "Таблица реплики не соответствует обработчику: "
+                f"ожидается {option.target_table}"
+            )
 
         sub = CoreReplicationSubscriptionModel(
             source_domain=data.source_domain,
@@ -549,8 +643,9 @@ class ReplicationAdminService:
         *,
         sub_id: uuid.UUID,
     ) -> StopSubscriptionResponseSchema:
-        """Прекратить репликацию: FK-проверка → удаление строк → незавершённые задачи
-        → деактивация. При FK-зависимостях — ConflictError (409), ничего не удаляет.
+        """Выключить репликацию с удалением данных: FK-проверка → удаление строк
+        реплики → удаление всех задач пары → деактивация. При FK-зависимостях —
+        ConflictError (409), ничего не удаляет.
         """
         sub = await db.get(CoreReplicationSubscriptionModel, sub_id)
         if sub is None:
@@ -581,12 +676,12 @@ class ReplicationAdminService:
             if n < _DELETE_BATCH:
                 break
 
-        # удаление незавершённых задач пары
+        # Все задачи пары: строки реплики удалены для всех tenant, а история
+        # completed-задач больше не соответствует состоянию реплики.
         tasks_res = await db.execute(
             delete(CoreReplicationTaskModel).where(
                 CoreReplicationTaskModel.aggregate_type == sub.aggregate_type,
                 CoreReplicationTaskModel.target_domain == sub.target_domain,
-                CoreReplicationTaskModel.status != "completed",
             )
         )
         deleted_tasks = int(getattr(tasks_res, "rowcount", 0))
