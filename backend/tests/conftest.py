@@ -130,7 +130,7 @@ async def setup_test_data(db_session: AsyncSession):
         doctypes_data = [
             {
                 "doctype": "bp_companies",
-                "doctype_name": "Компании",
+                "doctype_name": "Контрагенты",
                 "domain_id": domain_ids["business_partners"],
             },
             {

@@ -117,3 +117,18 @@ class SalesItemTypeSortField(str, Enum):
     vat_rate = "vat_rate"
     doc_number = "doc_number"
     updated_at = "updated_at"
+    # ✅ Возвращены поля из старой версии (были потеряны):
+    section_name = "section_name"
+    author_name = "author_name"
+    doc_status = "doc_status"
+
+
+# ✅ Ревизия №18 (гайд п.32): позиция записи в том же наборе, что и список
+class SalesItemTypePositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

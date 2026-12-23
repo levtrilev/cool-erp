@@ -4,8 +4,8 @@ import {
   useCreateSalesOrderSalesOrdersPost,
   useUpdateSalesOrderSalesOrdersOrderIdPut,
 } from "@/api/generated/sales-orders/sales-orders";
+import type { SalesOrderResponseSchema } from "@/api/generated/coolERP.schemas";
 import {
-  SalesOrderResponseSchema,
   SalesOrderCreateSchemaDocStatus,
   SalesOrderUpdateSchemaDocStatus,
 } from "@/api/generated/coolERP.schemas";
@@ -14,16 +14,25 @@ import {
   type DocumentDialogSize,
 } from "@/lib/document-form/DocumentFormShell";
 import { useDocumentSave } from "@/lib/document-form/useDocumentSave";
-import { mapEnumByValue } from "@/lib/document-form/documentFormHelpers";
-import { FormTabs, FormTabPanel } from "@/lib/form-blocks/FormTabs";
+import {
+  mapEnumByValue,
+  throwNoTenantError,
+} from "@/lib/document-form/documentFormHelpers";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FormTabs, FormTabPanel } from "@/lib/form-blocks";
 import { SalesOrderMainTab } from "@/modules/sales/orders/SalesOrderMainTab";
 import { SalesOrderDeliveryTab } from "@/modules/sales/orders/SalesOrderDeliveryTab";
+// ✅ Хук текущего пользователя (authentication.ts).
+//    Ответ: ApiResponseUserResponseSchema → данные в .data.
+//    UserResponseSchema.tenant_id — string (coolERP.schemas.ts).
+import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import {
   salesOrderFormSchema,
   SALES_ORDER_CREATE_DEFAULTS,
   type SalesOrderFormData,
   type OrderLineFormData,
 } from "./schemas";
+import type { SalesOrderResponseWithNames } from "./orders.utils";
 
 /** Строка спецификации, пришедшая с бэкенда (тип выводится из ответа заказа). */
 type SalesOrderLineResponse = NonNullable<SalesOrderResponseSchema["lines"]>[number];
@@ -31,8 +40,8 @@ type SalesOrderLineResponse = NonNullable<SalesOrderResponseSchema["lines"]>[num
 /** Геометрия окна заказа продажи — широкая форма со спецификацией. */
 const SALES_ORDER_DIALOG_SIZE: DocumentDialogSize = {
   width: 1100,
-  minWidth: 760,
-  minHeight: 480,
+  minWidth: 0,
+  minHeight: 0,
   maxWidth: "92vw",
   maxHeight: "90vh",
 };
@@ -83,10 +92,13 @@ interface EditSalesOrderModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: SalesOrderResponseSchema | null;
-  onSaved: (id: string, docNumber?: string) => Promise<void>;
+  /** ✅ Единая сигнатура (гайд п.14): (id, name?) */
+  onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
   copyFromOrder?: SalesOrderResponseSchema | null;
+  /** ✅ Проброс мобилки в спецификацию (гайд п.3) */
+  isMobile?: boolean;
 }
 
 /** Модалка создания / редактирования / копирования заказа продажи. */
@@ -98,18 +110,26 @@ export const EditSalesOrderModal = ({
   readOnly = false,
   readOnlyReason,
   copyFromOrder = null,
+  isMobile,
 }: EditSalesOrderModalProps) => {
   const createMutation = useCreateSalesOrderSalesOrdersPost();
   const updateMutation = useUpdateSalesOrderSalesOrdersOrderIdPut();
+
+  // ✅ Текущая организация (гайд п.8, п.19, п.22).
+  //    UserResponseSchema.tenant_id — string (coolERP.schemas.ts).
+  const { data: currentUser } = useGetCurrentUserAuthUserGet();
+  const currentTenantId = currentUser?.data?.tenant_id;
 
   // ✅ Единый источник истины для префилла: копирование ИЛИ редактирование
   const isCopy: boolean = copyFromOrder !== null && initialData === null;
   const sourceOrder: SalesOrderResponseSchema | null =
     copyFromOrder ?? initialData ?? null;
 
-  const copyTitle: string = copyFromOrder?.doc_number
-    ? `Копирование заказа: ${copyFromOrder.doc_number}`
-    : "Копирование заказа";
+  // ✅ buildCopyTitle — обязателен (гайд п.19), единый формат `${name} (копия)`.
+  //    У заказа name = doc_number, fallback — «Копия заказа».
+  const buildCopyTitle = useCallback((source: SalesOrderResponseSchema): string => {
+    return source.doc_number ? `${source.doc_number} (копия)` : "Копия заказа";
+  }, []);
 
   // ── Черновик строк спецификации (Правило №46) ────────────────────
   const [orderLinesDraft, setOrderLinesDraft] =
@@ -130,8 +150,6 @@ export const EditSalesOrderModal = ({
   }, [sourceOrder, isCopy]);
 
   // ✅ Инициализация от sourceOrder, а не от initialData (Правило №38).
-  // Строки приходят вместе с сущностью — отдельной загрузки нет,
-  // поэтому гейт isLoading не требуется; защита — по ключу в useRef.
   useEffect(() => {
     if (!open) {
       lastInitializedLinesKey.current = null;
@@ -169,6 +187,8 @@ export const EditSalesOrderModal = ({
     [onOpenChange],
   );
 
+  // ✅ throwNoTenantError — из общего модуля (гайд п.8, п.12, v2.6)
+
   const docForm = useDocumentSave<
     SalesOrderFormData,
     SalesOrderResponseSchema,
@@ -187,12 +207,14 @@ export const EditSalesOrderModal = ({
     queryKey: ["sales-orders"],
     formId: "sales-order-form",
     createStatusEnum: SalesOrderCreateSchemaDocStatus,
+    // ✅ buildCopyTitle — обязателен (гайд п.19)
+    buildCopyTitle,
     buildEditDefaults: (source, isCopyMode, defaults) => ({
       ...defaults,
       section_id: source.section_id,
       doc_status: isCopyMode
         ? SalesOrderUpdateSchemaDocStatus.draft
-        : (source.doc_status as SalesOrderUpdateSchemaDocStatus),
+        : mapEnumByValue(source.doc_status, SalesOrderUpdateSchemaDocStatus),
       doc_number: isCopyMode ? "" : (source.doc_number ?? ""),
       doc_date: isCopyMode ? "" : (source.doc_date ?? ""),
       supplier_id: source.supplier_id,
@@ -224,7 +246,7 @@ export const EditSalesOrderModal = ({
       delivery_method: formData.delivery_method || null,
       // ✅ Копия создаётся мутацией создания — строки уходят вместе с заказом
       lines: orderLinesDraft
-        .filter((line) => !line.markedForDeletion)
+        .filter((line) => !line.markedForDeletion && line.goods_id)
         .map((line) => ({
           line_no: line.line_no,
           goods_id: line.goods_id,
@@ -250,25 +272,30 @@ export const EditSalesOrderModal = ({
       delivery_method: formData.delivery_method || null,
       version: source.version ?? 0,
       // ✅ undefined → ключ не сериализуется → бэкенд не трогает спецификацию.
-      // Пустой [] отправляется только осознанно (черновик инициализирован).
       lines:
         lastInitializedLinesKey.current === null
           ? undefined
           : orderLinesDraft
-              .filter((line) => !line.markedForDeletion)
-              .map((line) => ({
-                id: line.id,
-                line_no: line.line_no,
-                goods_id: line.goods_id,
-                quantity: line.quantity,
-                price_with_vat: line.price_with_vat,
-                discount_percent: line.discount_percent ?? 0,
-                vat_rate_percent: line.vat_rate_percent,
-              })),
+            .filter((line) => !line.markedForDeletion && line.goods_id)
+            .map((line) => ({
+              id: line.id,
+              line_no: line.line_no,
+              goods_id: line.goods_id,
+              quantity: line.quantity,
+              price_with_vat: line.price_with_vat,
+              discount_percent: line.discount_percent ?? 0,
+              vat_rate_percent: line.vat_rate_percent,
+            })),
     }),
-    callCreate: (payload) => createMutation.mutateAsync({ data: payload }),
-    callUpdate: (id, payload) =>
-      updateMutation.mutateAsync({ orderId: id, data: payload }),
+    // ✅ Проверка currentTenantId перед мутацией (гайд п.8, п.19, п.22).
+    callCreate: async (payload) => {
+      if (!currentTenantId) throwNoTenantError();
+      return createMutation.mutateAsync({ data: payload });
+    },
+    callUpdate: async (id, payload) => {
+      if (!currentTenantId) throwNoTenantError();
+      return updateMutation.mutateAsync({ orderId: id, data: payload });
+    },
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.doc_number ?? undefined,
     getEntityVersion: (entity) => entity.version,
@@ -285,29 +312,32 @@ export const EditSalesOrderModal = ({
     return total;
   }, [orderLinesDraft]);
 
+  // ✅ Заголовок создания/копирования — через buildCopyTitle (гайд п.19)
+  const titleCreate: string = isCopy && copyFromOrder
+    ? buildCopyTitle(copyFromOrder)
+    : "Новый заказ продажи";
+
+  // ✅ Заголовок редактирования — с номером (гайд п.8)
+  const titleEdit: string = isCopy
+    ? titleCreate
+    : `Редактировать заказ ${initialData?.doc_number ?? ""}`;
+
+  // ✅ Единый тип-расширение (гайд п.10, п.22) — без 4 кастов в MainTab
+  const sourceOrderWithNames = sourceOrder as SalesOrderResponseWithNames | null;
+
   return (
     <DocumentFormShell
       docForm={docForm}
       open={open}
       dialogSize={SALES_ORDER_DIALOG_SIZE}
       hasDraftChanges={hasLineChanges}
-      titleCreate={isCopy ? copyTitle : "Новый заказ продажи"}
-      titleEdit={
-        isCopy
-          ? copyTitle
-          : `Редактировать заказ: ${initialData?.doc_number ?? ""}`
-      }
+      titleCreate={titleCreate}
+      titleEdit={titleEdit}
       titleView="Просмотр заказа (только чтение)"
       readOnlyReason={readOnlyReason}
       version={initialData?.version}
       isEditingLocked={initialData?.is_editing_locked}
-      sectionName={
-        (
-          sourceOrder as
-            | (SalesOrderResponseSchema & { section_name?: string })
-            | null
-        )?.section_name
-      }
+      sectionName={sourceOrderWithNames?.section_name}
       visibility={{ hideTags: true }}
     >
       <FormTabs defaultValue="main">
@@ -316,10 +346,11 @@ export const EditSalesOrderModal = ({
             control={docForm.control}
             errors={docForm.errors}
             readOnly={readOnly}
-            initialData={sourceOrder}
+            initialData={sourceOrderWithNames}
             orderLinesDraft={orderLinesDraft}
             setOrderLinesDraft={setOrderLinesDraft}
             totalAmount={totalAmount}
+            isMobile={isMobile}
           />
         </FormTabPanel>
         <FormTabPanel value="delivery" label="Доставка">

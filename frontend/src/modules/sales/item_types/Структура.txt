@@ -1,0 +1,12 @@
+src/modules/sales/item_types/
+├── ItemTypesPage.tsx           (Главный файл: логика запроса, стейты, вызов таблицы и карточек)
+├── ItemTypesHeader.tsx         (Шапка документа: поиск и все фильтры)
+├── schemas.ts                  (Zod-схема, типы формы и дефолтные значения)
+├── EditItemTypeModal.tsx       (Модалка редактирования/создания)
+├── ItemTypeCustomFields.tsx    (Кастомные поля формы: Название, Класс, НДС, Ед.изм. и т.д.)
+├── item-types.constants.ts     (Константы: COLUMNS, ITEM_TYPES_SORT_COLUMNS, SORT_FIELD_BY_COLUMN)
+├── item-types.utils.ts         (Утилиты: toStoredItemTypes, fromStoredItemTypes, locateRecord, типы)
+│
+└── components/                 (Папка с UI-компонентами)
+    ├── ItemTypesTable.tsx      (Тонкая обертка над DocumentTable)
+    └── ItemTypesCards.tsx      (Карточки — видны ТОЛЬКО на мобилке)

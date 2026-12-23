@@ -2,13 +2,18 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from sqlalchemy import func, or_, select, update
+
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
 from app.core.crud.base import CRUDBase
 from app.core.doctypes.document_base import EDITING_LOCK_TIMEOUT_MINUTES
+from app.core.schemas import SortOrder
+from app.core.sections.models import SectionModel
 from app.modules.business_partners.companies.exceptions import (
     CompanyEditingLockedError,
     CompanyNotFoundError,
@@ -18,9 +23,10 @@ from app.modules.business_partners.companies.exceptions import (
 from app.modules.business_partners.companies.models import BpCompanyModel
 from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
+    BpCompanySortField,
     BpCompanyUpdateSchema,
 )
-from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
+from app.modules.business_partners.regions_replica.models import BpSalesRegionsReplicaModel
 
 
 def _access_view(company: BpCompanyModel) -> DocumentAccessView:
@@ -62,6 +68,161 @@ class CRUDCompany(
             raise CompanyNotFoundError("Компания не найдена")
 
     # ==================================================================
+    # ЕДИНЫЙ БИЛДЕР УСЛОВИЙ (ревизия №18, п.32)
+    # ==================================================================
+    def _needs_joins(
+        self,
+        *,
+        sort_by: BpCompanySortField | None,
+        filter_section_id: uuid.UUID | None,
+        filter_region_id: uuid.UUID | None,
+    ) -> tuple[bool, bool]:
+        """Возвращает (need_sections_join, need_regions_join)."""
+        need_sections_join = (
+            filter_section_id is not None
+            or sort_by == BpCompanySortField.SECTION_NAME
+        )
+        need_regions_join = (
+            filter_region_id is not None
+            or sort_by == BpCompanySortField.REGION_NAME
+        )
+        return need_sections_join, need_regions_join
+
+    def _list_conditions(
+        self,
+        *,
+        access_filter: ColumnElement[bool],
+        search: str | None,
+        filter_section_id: uuid.UUID | None,
+        filter_region_id: uuid.UUID | None,
+        filter_is_customer: bool | None,
+        filter_is_supplier: bool | None,
+        filter_updated_from: datetime | None,
+        filter_updated_to: datetime | None,
+        region_alias: Any,
+    ) -> list[ColumnElement[bool]]:
+        """
+        Единый билдер WHERE для `get_multi` и `get_position`.
+        JOIN-ы (SectionModel / region_alias) добавляются вызывающим кодом по флагам.
+        """
+        model = self.model
+        conditions: list[ColumnElement[bool]] = [
+            model.deleted_at.is_(None),
+            access_filter,
+        ]
+
+        if search:
+            pattern = f"%{search}%"
+            conditions.append(
+                or_(
+                    model.name.ilike(pattern),
+                    model.fullname.ilike(pattern),
+                    model.inn.ilike(pattern),
+                )
+            )
+
+        if filter_section_id is not None:
+            conditions.append(SectionModel.id == filter_section_id)
+
+        if filter_region_id is not None:
+            conditions.append(region_alias.region_id == filter_region_id)
+
+        if filter_is_customer is not None:
+            conditions.append(model.is_customer == filter_is_customer)
+
+        if filter_is_supplier is not None:
+            conditions.append(model.is_supplier == filter_is_supplier)
+
+        # ✅ Приходит уже в UTC с фронтенда — сравниваем напрямую
+        if filter_updated_from is not None:
+            conditions.append(model.updated_at >= filter_updated_from)
+
+        if filter_updated_to is not None:
+            conditions.append(model.updated_at <= filter_updated_to)
+
+        return conditions
+
+    def _apply_order(
+        self,
+        stmt: Any,
+        *,
+        sort_by: BpCompanySortField | None,
+        sort_order: SortOrder,
+        region_alias: Any,
+    ) -> Any:
+        """
+        Единый ORDER BY с tiebreaker `model.id.asc()` (п.32).
+
+        NULL-семантика:
+        - ASC  → NULLS LAST  (дефолт Postgres)
+        - DESC → NULLS FIRST (дефолт Postgres, синхронно с `_before_predicate`)
+        """
+        model = self.model
+        ascending = sort_order == SortOrder.ASC
+
+        if sort_by == BpCompanySortField.NAME:
+            col = model.name
+            order = col.asc() if ascending else col.desc()
+        elif sort_by == BpCompanySortField.INN:
+            col = model.inn
+            order = col.asc().nullslast() if ascending else col.desc().nullsfirst()
+        elif sort_by == BpCompanySortField.SECTION_NAME:
+            col = SectionModel.name
+            order = col.asc() if ascending else col.desc()
+        elif sort_by == BpCompanySortField.REGION_NAME:
+            col = region_alias.name
+            order = col.asc().nullslast() if ascending else col.desc().nullsfirst()
+        elif sort_by == BpCompanySortField.IS_CUSTOMER:
+            col = model.is_customer
+            order = col.asc().nullslast() if ascending else col.desc().nullsfirst()
+        elif sort_by == BpCompanySortField.IS_SUPPLIER:
+            col = model.is_supplier
+            order = col.asc().nullslast() if ascending else col.desc().nullsfirst()
+        elif sort_by == BpCompanySortField.PHONE:
+            col = model.phone
+            order = col.asc().nullslast() if ascending else col.desc().nullsfirst()
+        elif sort_by == BpCompanySortField.UPDATED_AT:
+            col = model.updated_at
+            order = col.asc().nullslast() if ascending else col.desc().nullsfirst()
+        else:
+            # Дефолтная сортировка — по имени, ASC
+            order = model.name.asc()
+
+        # ✅ Tiebreaker обязателен (п.32)
+        return stmt.order_by(order, model.id.asc())
+
+    def _before_predicate(
+        self,
+        column: Any,
+        value: Any,
+        *,
+        desc: bool,
+        target_id: uuid.UUID,
+    ) -> ColumnElement[bool]:
+        """
+        Предикат «строка строго раньше целевой», зеркалит `_apply_order`.
+
+        - DESC: NULLS FIRST → NULL-строки идут первыми.
+        - ASC:  NULLS LAST  → NULL-строки идут последними.
+        """
+        model = self.model
+        if desc:
+            if value is None:
+                return and_(column.is_(None), model.id < target_id)
+            return or_(
+                column.is_(None),
+                column > value,
+                and_(column == value, model.id < target_id),
+            )
+        # ASC
+        if value is None:
+            return or_(
+                column.is_not(None),
+                and_(column.is_(None), model.id < target_id),
+            )
+        return or_(column < value, and_(column == value, model.id < target_id))
+
+    # ==================================================================
     # СПИСОК (ТЗ §2.6 — RLS-семантика: скрытые записи не возвращаются)
     # ==================================================================
     async def get_multi(
@@ -74,6 +235,14 @@ class CRUDCompany(
         skip: int = 0,
         limit: int = 100,
         search: str | None = None,
+        sort_by: BpCompanySortField | None = None,
+        sort_order: SortOrder = SortOrder.ASC,
+        filter_section_id: uuid.UUID | None = None,
+        filter_region_id: uuid.UUID | None = None,
+        filter_is_customer: bool | None = None,
+        filter_is_supplier: bool | None = None,
+        filter_updated_from: datetime | None = None,
+        filter_updated_to: datetime | None = None,
     ) -> tuple[list[BpCompanyModel], int]:
         """
         Список компаний с контролем доступа через AccessService.
@@ -82,7 +251,6 @@ class CRUDCompany(
           + Слой 4 (теги) + Слой 5 (уровень ≥ 1 для видимости).
         """
         model = self.model
-        base_where = model.deleted_at.is_(None)
 
         # ✅ КРИТИЧНО: SQL-фильтр видимости через AccessService
         access_service = AccessService(db)
@@ -92,30 +260,236 @@ class CRUDCompany(
             # не прошёл тег-фильтр для всех записей) — возвращаем пустой список.
             return [], 0
 
-        stmt = select(model).where(base_where, access_filter)
-        count_stmt = (
-            select(func.count())
-            .select_from(model)
-            .where(base_where, access_filter)
+        need_sections_join, need_regions_join = self._needs_joins(
+            sort_by=sort_by,
+            filter_section_id=filter_section_id,
+            filter_region_id=filter_region_id,
         )
+        region_alias = aliased(BpSalesRegionsReplicaModel)
 
-        # Поиск по тексту (применяется поверх фильтра доступа)
-        if search:
-            pattern: str = f"%{search}%"
-            search_cond = or_(
-                model.name.ilike(pattern),
-                model.fullname.ilike(pattern),
-                model.inn.ilike(pattern),
+        stmt = select(model)
+        count_stmt = select(func.count()).select_from(model)
+
+        # ✅ JOIN с sections (если фильтр или сортировка по разделу)
+        if need_sections_join:
+            stmt = stmt.outerjoin(SectionModel, model.section_id == SectionModel.id)
+            count_stmt = count_stmt.outerjoin(
+                SectionModel, model.section_id == SectionModel.id
             )
-            stmt = stmt.where(search_cond)
-            count_stmt = count_stmt.where(search_cond)
+
+        # ✅ JOIN с репликой регионов (если фильтр или сортировка по региону)
+        if need_regions_join:
+            stmt = stmt.outerjoin(
+                region_alias, model.region_id == region_alias.region_id
+            )
+            count_stmt = count_stmt.outerjoin(
+                region_alias, model.region_id == region_alias.region_id
+            )
+
+        conditions = self._list_conditions(
+            access_filter=access_filter,
+            search=search,
+            filter_section_id=filter_section_id,
+            filter_region_id=filter_region_id,
+            filter_is_customer=filter_is_customer,
+            filter_is_supplier=filter_is_supplier,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
+            region_alias=region_alias,
+        )
+        stmt = stmt.where(*conditions)
+        count_stmt = count_stmt.where(*conditions)
 
         total: int = (await db.execute(count_stmt)).scalar_one() or 0
-        stmt = stmt.order_by(model.name.asc()).offset(skip).limit(limit)
+
+        stmt = self._apply_order(
+            stmt,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            region_alias=region_alias,
+        )
+        stmt = stmt.offset(skip).limit(limit)
         items: list[BpCompanyModel] = list(
             (await db.execute(stmt)).scalars().all()
         )
         return items, total
+
+    # ==================================================================
+    # ПОЗИЦИЯ ЗАПИСИ (ревизия №18, п.32)
+    # ==================================================================
+    async def get_position(
+        self,
+        db: AsyncSession,
+        *,
+        company_id: uuid.UUID,
+        user: UserProtocol,
+        tenant_id: uuid.UUID,
+        is_superadmin: bool = False,
+        search: str | None = None,
+        sort_by: BpCompanySortField | None = None,
+        sort_order: SortOrder = SortOrder.ASC,
+        filter_section_id: uuid.UUID | None = None,
+        filter_region_id: uuid.UUID | None = None,
+        filter_is_customer: bool | None = None,
+        filter_is_supplier: bool | None = None,
+        filter_updated_from: datetime | None = None,
+        filter_updated_to: datetime | None = None,
+    ) -> tuple[int | None, int]:
+        """
+        Позиция записи в том же наборе, что и список (ревизия №18).
+
+        Возвращает (position, total):
+        - position = 0-based индекс; None — запись видима, но вне фильтров.
+        - total = размер отфильтрованного набора.
+        """
+        model = self.model
+
+        access_service = AccessService(db)
+        access_filter = await access_service.build_access_filter(user, model)
+        if access_filter is None:
+            return None, 0
+
+        # 1. target — видимость цели (404 если нет)
+        target = await self.get_for_user(
+            db,
+            company_id=company_id,
+            user=user,
+            tenant_id=tenant_id,
+            is_superadmin=is_superadmin,
+        )
+        if target is None:
+            raise CompanyNotFoundError("Компания не найдена")
+
+        # 2. conditions — единый билдер
+        need_sections_join, need_regions_join = self._needs_joins(
+            sort_by=sort_by,
+            filter_section_id=filter_section_id,
+            filter_region_id=filter_region_id,
+        )
+        region_alias = aliased(BpSalesRegionsReplicaModel)
+
+        conditions = self._list_conditions(
+            access_filter=access_filter,
+            search=search,
+            filter_section_id=filter_section_id,
+            filter_region_id=filter_region_id,
+            filter_is_customer=filter_is_customer,
+            filter_is_supplier=filter_is_supplier,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
+            region_alias=region_alias,
+        )
+
+        # 3. total — COUNT по conditions (+ JOIN, если нужен)
+        count_stmt = select(func.count()).select_from(model)
+        if need_sections_join:
+            count_stmt = count_stmt.outerjoin(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        if need_regions_join:
+            count_stmt = count_stmt.outerjoin(
+                region_alias, model.region_id == region_alias.region_id
+            )
+        count_stmt = count_stmt.where(*conditions)
+        total = (await db.execute(count_stmt)).scalar_one() or 0
+
+        # 4. вхождение цели в отфильтрованный набор
+        in_set_stmt = select(model.id)
+        if need_sections_join:
+            in_set_stmt = in_set_stmt.outerjoin(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        if need_regions_join:
+            in_set_stmt = in_set_stmt.outerjoin(
+                region_alias, model.region_id == region_alias.region_id
+            )
+        in_set_stmt = in_set_stmt.where(*conditions, model.id == company_id)
+        in_set = (await db.execute(in_set_stmt)).scalar_one_or_none()
+        if in_set is None:
+            return None, total
+
+        # 5. before — предикат «строка строго раньше целевой»
+        #    + отдельные select для section_name/region_name (не lazy-load,
+        #    иначе MissingGreenlet в async — п.32).
+        desc = sort_order == SortOrder.DESC
+
+        if sort_by == BpCompanySortField.SECTION_NAME:
+            section_name = (
+                await db.execute(
+                    select(SectionModel.name).where(
+                        SectionModel.id == target.section_id
+                    )
+                )
+            ).scalar_one_or_none()
+            before = self._before_predicate(
+                SectionModel.name, section_name, desc=desc, target_id=company_id
+            )
+            before_stmt = (
+                select(func.count())
+                .select_from(model)
+                .outerjoin(SectionModel, model.section_id == SectionModel.id)
+            )
+        elif sort_by == BpCompanySortField.REGION_NAME:
+            region_name = (
+                await db.execute(
+                    select(BpSalesRegionsReplicaModel.name).where(
+                        BpSalesRegionsReplicaModel.region_id == target.region_id
+                    )
+                )
+            ).scalar_one_or_none()
+            before = self._before_predicate(
+                region_alias.name, region_name, desc=desc, target_id=company_id
+            )
+            before_stmt = (
+                select(func.count())
+                .select_from(model)
+                .outerjoin(region_alias, model.region_id == region_alias.region_id)
+            )
+        elif sort_by == BpCompanySortField.INN:
+            before = self._before_predicate(
+                model.inn, target.inn, desc=desc, target_id=company_id
+            )
+            before_stmt = select(func.count()).select_from(model)
+        elif sort_by == BpCompanySortField.IS_CUSTOMER:
+            before = self._before_predicate(
+                model.is_customer, target.is_customer, desc=desc, target_id=company_id
+            )
+            before_stmt = select(func.count()).select_from(model)
+        elif sort_by == BpCompanySortField.IS_SUPPLIER:
+            before = self._before_predicate(
+                model.is_supplier, target.is_supplier, desc=desc, target_id=company_id
+            )
+            before_stmt = select(func.count()).select_from(model)
+        elif sort_by == BpCompanySortField.PHONE:
+            before = self._before_predicate(
+                model.phone, target.phone, desc=desc, target_id=company_id
+            )
+            before_stmt = select(func.count()).select_from(model)
+        elif sort_by == BpCompanySortField.UPDATED_AT:
+            before = self._before_predicate(
+                model.updated_at, target.updated_at, desc=desc, target_id=company_id
+            )
+            before_stmt = select(func.count()).select_from(model)
+        else:
+            # NAME или дефолт
+            before = self._before_predicate(
+                model.name, target.name, desc=desc, target_id=company_id
+            )
+            before_stmt = select(func.count()).select_from(model)
+
+        # 6. position — COUNT по conditions + before (+ JOIN, если нужен)
+        if need_sections_join and sort_by != BpCompanySortField.SECTION_NAME:
+            before_stmt = before_stmt.outerjoin(
+                SectionModel, model.section_id == SectionModel.id
+            )
+        if need_regions_join and sort_by != BpCompanySortField.REGION_NAME:
+            before_stmt = before_stmt.outerjoin(
+                region_alias, model.region_id == region_alias.region_id
+            )
+        before_stmt = before_stmt.where(*conditions, before)
+        position = (await db.execute(before_stmt)).scalar_one() or 0
+
+        return position, total
 
     # ==================================================================
     # ОДНОЧНАЯ ЗАПИСЬ (ТЗ §2.3 — нет права на чтение ⇒ 404)
@@ -203,6 +577,7 @@ class CRUDCompany(
             or_(
                 model.editing_by_user_id.is_(None),   # свободно
                 model.editing_since < cutoff,          # истекло
+                model.editing_by_user_id == user_id,   # ✅ ТЫ САМ ДЕРЖИШЬ БЛОКИРОВКУ
             ),
         ]
         if not is_superadmin:

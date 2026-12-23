@@ -1,10 +1,11 @@
+// frontend/src/modules/sales/goods/EditGoodModal.tsx
 import { Controller } from "react-hook-form";
 import {
   useCreateGoodsSalesGoodsPost,
   useUpdateGoodsSalesGoodsGoodsIdPut,
 } from "@/api/generated/sales-goods/sales-goods";
+import type { SalesGoodsResponseSchema } from "@/api/generated/coolERP.schemas";
 import {
-  SalesGoodsResponseSchema,
   SalesGoodsCreateSchemaDocStatus,
   SalesGoodsUpdateSchemaDocStatus,
 } from "@/api/generated/coolERP.schemas";
@@ -22,16 +23,22 @@ import {
   parseTags,
 } from "@/lib/document-form/documentFormHelpers";
 import { GoodsCustomFields } from "./GoodsCustomFields";
-import { goodFormSchema, CREATE_DEFAULTS, type GoodFormData } from "./schemas";
+import {
+  goodFormSchema,
+  CREATE_DEFAULTS,
+  type GoodFormData,
+} from "./schemas";
 import { FormSection, FormTabPanel, FormTabs } from "@/lib/form-blocks";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
+import type { SalesGoodsResponseWithNames } from "./goods.utils";
 
-/** Геометрия окна определяется конкретной модалкой (не шаблоном). */
+/** Геометрия окна: убрали жесткие ограничения по высоте для мобилки */
 const GOOD_DIALOG_SIZE: DocumentDialogSize = {
   width: 860,
-  minWidth: 640,
-  minHeight: 480,
+  minWidth: 0,
+  minHeight: 0,
   maxWidth: "92vw",
   maxHeight: "90vh",
 };
@@ -40,9 +47,11 @@ interface EditGoodModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialData: SalesGoodsResponseSchema | null;
+  /** ✅ Единая сигнатура (гайд п.14): (id, name?) */
   onSaved: (id: string, name?: string) => Promise<void>;
   readOnly?: boolean;
   readOnlyReason?: string;
+  /** ✅ Единое имя пропа (гайд п.21): copyFromEntity, не copyFromData */
   copyFromGood?: SalesGoodsResponseSchema | null;
 }
 
@@ -129,8 +138,11 @@ export const EditGoodModal = ({
     getEntityId: (entity) => entity.id,
     getEntityName: (entity) => entity.name,
     getEntityVersion: (entity) => entity.version,
-    buildCopyTitle: (source) => `Копирование товара: ${source.name}`,
+    buildCopyTitle: (source) => `${source.name} (копия)`,
   });
+
+  const sourceGoodWithNames =
+    (copyFromGood ?? initialData ?? null) as SalesGoodsResponseWithNames | null;
 
   return (
     <DocumentFormShell
@@ -138,20 +150,12 @@ export const EditGoodModal = ({
       open={open}
       dialogSize={GOOD_DIALOG_SIZE}
       titleCreate="Новый товар"
-      titleEdit={`Редактировать товар: ${initialData?.name ?? ""}`}
+      titleEdit={`Редактировать товар ${initialData?.name ?? ""}`}
       titleView="Просмотр товара (только чтение)"
       readOnlyReason={readOnlyReason}
       version={initialData?.version}
       isEditingLocked={initialData?.is_editing_locked}
-      sectionName={
-        (
-          initialData as
-            | (SalesGoodsResponseSchema & { section_name?: string })
-            | null
-        )?.section_name
-      }
-      // ✅ Номер, дата и тэги рендерятся на вкладке «Прочее», поэтому
-      // типовые поля оболочки скрыты (без дублирования контроллеров).
+      sectionName={sourceGoodWithNames?.section_name}
       visibility={{
         hideDocNumber: true,
         hideDocDate: true,
@@ -169,60 +173,55 @@ export const EditGoodModal = ({
               errors={docForm.errors}
               readOnly={readOnly}
               setValue={docForm.setValue}
-              itemTypeName={
-                (
-                  initialData as
-                    | (SalesGoodsResponseSchema & { item_type_name?: string })
-                    | null
-                )?.item_type_name
-              }
+              itemTypeName={sourceGoodWithNames?.item_type_name}
             />
           </FormSection>
         </FormTabPanel>
 
         <FormTabPanel value="other" label="Прочее">
-          <FormSection title="Документ" columns={2}>
-            <div className="space-y-2">
-              <Label htmlFor={`${docForm.formId}-doc_number`}>
-                Номер документа
-              </Label>
-              <Controller
-                name="doc_number"
-                control={docForm.control}
-                render={({ field }) => (
-                  <Input
-                    id={`${docForm.formId}-doc_number`}
-                    {...field}
-                    value={field.value ?? ""}
-                    placeholder="Например: ТН-001"
-                    maxLength={64}
-                    disabled={readOnly}
-                  />
+          <FormSection title="Документ">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor={`${docForm.formId}-doc_number`}>
+                  Номер документа
+                </Label>
+                <Controller
+                  name="doc_number"
+                  control={docForm.control}
+                  render={({ field }) => (
+                    <Input
+                      id={`${docForm.formId}-doc_number`}
+                      {...field}
+                      value={field.value ?? ""}
+                      placeholder="Например: ТН-001"
+                      maxLength={64}
+                      disabled={readOnly}
+                    />
+                  )}
+                />
+                {docForm.errors.doc_number && (
+                  <p className="text-xs text-destructive">
+                    {docForm.errors.doc_number.message}
+                  </p>
                 )}
-              />
-              {docForm.errors.doc_number && (
-                <p className="text-xs text-destructive">
-                  {docForm.errors.doc_number.message}
-                </p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${docForm.formId}-doc_date`}>
-                Дата документа
-              </Label>
-              <Controller
-                name="doc_date"
-                control={docForm.control}
-                render={({ field }) => (
-                  <Input
-                    id={`${docForm.formId}-doc_date`}
-                    type="date"
-                    {...field}
-                    value={field.value ?? ""}
-                    disabled={readOnly}
-                  />
-                )}
-              />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${docForm.formId}-doc_date`}>
+                  Дата документа
+                </Label>
+                <Controller
+                  name="doc_date"
+                  control={docForm.control}
+                  render={({ field }) => (
+                    <SingleDatePicker
+                      value={field.value ?? undefined}
+                      onChange={field.onChange}
+                      placeholder="Выберите дату"
+                      disabled={readOnly}
+                    />
+                  )}
+                />
+              </div>
             </div>
           </FormSection>
 

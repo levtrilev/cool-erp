@@ -1,4 +1,4 @@
-# backend/app/modules/sales/goods/schemas.py (замена файла целиком)
+# backend/app/modules/sales/goods/schemas.py
 """Pydantic-схемы для товаров (Правило №21)."""
 from typing import Literal
 import uuid
@@ -8,6 +8,7 @@ from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 DocStatusValue = Literal["draft", "pending", "approved", "active", "archived"]
+
 
 class SalesGoodsCreateSchema(BaseModel):
     """Схема создания товара (Правило №21)."""
@@ -91,3 +92,20 @@ class SalesGoodsSortField(str, Enum):
     item_name = "name"
     item_type_name = "item_type_name"
     updated_at = "updated_at"
+    # ✅ Возвращены поля из старой версии (были потеряны):
+    doc_status = "doc_status"
+    author_name = "author_name"
+    description = "description"
+    doc_number = "doc_number"
+    doc_date = "doc_date"
+
+
+# ✅ Ревизия №18 (гайд п.32): позиция записи в том же наборе, что и список
+class SalesGoodsPositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

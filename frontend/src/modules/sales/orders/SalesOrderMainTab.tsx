@@ -1,24 +1,27 @@
+// frontend/src/modules/sales/orders/SalesOrderMainTab.tsx
 import { Controller, type Control, type FieldErrors } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
 import { listCompaniesBusinessPartnersCompaniesGet } from "@/api/generated/business-partners-companies/business-partners-companies";
 import { readUsersUsersGet } from "@/api/generated/users/users";
 import { getCurrenciesCurrenciesGet } from "@/api/generated/currencies/currencies";
-import { FieldsGrid } from "@/lib/form-blocks/FieldsGrid";
-import { FieldBlock } from "@/lib/form-blocks/FieldBlock";
-import { TableSection } from "@/lib/form-blocks/TableSection";
-import { OrderLinesTable } from "./OrderLinesTable";
+// ✅ Единый импорт из @/lib/form-blocks (гайд п.20)
+import { FieldsGrid, FieldBlock, TableSection } from "@/lib/form-blocks";
+import { OrderLinesTable } from "./components/OrderLinesTable";
+import { SingleDatePicker } from "@/lib/reusable/SingleDatePicker";
 import type { SalesOrderFormData, OrderLineFormData } from "./schemas";
-import type { SalesOrderResponseSchema } from "@/api/generated/coolERP.schemas";
+import type { SalesOrderResponseWithNames } from "./orders.utils";
 
 interface SalesOrderMainTabProps {
   control: Control<SalesOrderFormData>;
   errors: FieldErrors<SalesOrderFormData>;
   readOnly: boolean;
-  initialData: SalesOrderResponseSchema | null;
+  /** ✅ Единый тип-расширение (гайд п.10, п.22) — без 4 кастов внутри */
+  initialData: SalesOrderResponseWithNames | null;
   orderLinesDraft: OrderLineFormData[];
   setOrderLinesDraft: (lines: OrderLineFormData[]) => void;
   totalAmount: number;
+  isMobile?: boolean;
 }
 
 /** Вкладка «Заказ»: основные данные + спецификация. */
@@ -30,6 +33,7 @@ export const SalesOrderMainTab = ({
   orderLinesDraft,
   setOrderLinesDraft,
   totalAmount,
+  isMobile,
 }: SalesOrderMainTabProps) => {
   return (
     <div className="space-y-6">
@@ -56,8 +60,8 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите поставщика..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { supplier_name?: string }) | null)?.supplier_name ?? "Выберите поставщика..."}
-                heading="Компании"
+                selectedLabel={initialData?.supplier_name ?? "Выберите поставщика..."}
+                heading="Контрагенты"
                 limit={50}
                 disabled={readOnly}
               />
@@ -87,8 +91,8 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите заказчика..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { customer_name?: string }) | null)?.customer_name ?? "Выберите заказчика..."}
-                heading="Компании"
+                selectedLabel={initialData?.customer_name ?? "Выберите заказчика..."}
+                heading="Контрагенты"
                 limit={50}
                 disabled={readOnly}
               />
@@ -128,7 +132,7 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите менеджера..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { manager_name?: string }) | null)?.manager_name ?? "Выберите менеджера..."}
+                selectedLabel={initialData?.manager_name ?? "Выберите менеджера..."}
                 heading="Сотрудники"
                 limit={100}
                 disabled={readOnly}
@@ -142,7 +146,12 @@ export const SalesOrderMainTab = ({
             name="delivery_due_date"
             control={control}
             render={({ field }) => (
-              <Input id="delivery_due_date" type="date" {...field} value={field.value ?? ""} disabled={readOnly} />
+              <SingleDatePicker
+                value={field.value ?? undefined}
+                onChange={field.onChange}
+                placeholder="Выберите дату"
+                disabled={readOnly}
+              />
             )}
           />
         </FieldBlock>
@@ -169,7 +178,7 @@ export const SalesOrderMainTab = ({
                 value={field.value}
                 onValueChange={field.onChange}
                 placeholder="Выберите валюту..."
-                selectedLabel={(initialData as (SalesOrderResponseSchema & { currency_name?: string }) | null)?.currency_name ?? "Выберите валюту..."}
+                selectedLabel={initialData?.currency_name ?? "Выберите валюту..."}
                 heading="Валюты"
                 limit={100}
                 disabled={readOnly}
@@ -202,7 +211,12 @@ export const SalesOrderMainTab = ({
       </FieldsGrid>
 
       <TableSection title="Спецификация заказа" description="Строки заказа с товарами и ценами">
-        <OrderLinesTable lines={orderLinesDraft} onChange={setOrderLinesDraft} readOnly={readOnly} />
+        <OrderLinesTable
+          lines={orderLinesDraft}
+          onChange={setOrderLinesDraft}
+          readOnly={readOnly}
+          isMobile={isMobile}
+        />
       </TableSection>
     </div>
   );

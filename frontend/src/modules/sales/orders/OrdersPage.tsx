@@ -1,36 +1,9 @@
 // frontend/src/modules/sales/orders/OrdersPage.tsx
-import {
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-  useRef,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
-import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
-import {
-  Plus,
-  Trash2,
-  Search,
-  Loader2,
-  Lock,
-  Copy,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from "lucide-react";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { startOfDay, endOfDay, format } from "date-fns";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,201 +14,121 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { useToast } from "@/components/ui/use-toast";
+import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { Pagination } from "@/lib/reusable/DocumentTable/Pagination";
+import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentTable/DocumentListSkeleton";
+import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery"
+
 import {
   useGetSalesOrdersSalesOrdersGet,
   useDeleteSalesOrderSalesOrdersOrderIdDelete,
-  getSalesOrdersSalesOrdersGet,
   useAcquireSalesOrderLockSalesOrdersOrderIdLockPost,
   useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete,
-  getSalesOrderSalesOrdersOrderIdGet,
+  getSalesOrderPositionSalesOrdersOrderIdPositionGet,
 } from "@/api/generated/sales-orders/sales-orders";
-import { EditSalesOrderModal } from "@/modules/sales/orders/EditSalesOrderModal";
-import { useResizableColumns } from "@/components/hooks/useResizableColumns";
-import { DOC_STATUS_LABELS } from "./schemas";
+import type { SalesOrderResponseSchema } from "@/api/generated/coolERP.schemas";
+import { SortOrder } from "@/api/generated/coolERP.schemas";
 import {
-  ColumnHeaderMenu,
-  type ColumnDef,
   type ColumnState,
   type ColumnStates,
-} from "@/core/notes/ColumnHeaderMenu";
+} from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
 import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
-// import type {
-//   UiTableColumnState,
-//   UiTablePreference,
-// } from "@/lib/ui-preferences/types";
+
+import { EditSalesOrderModal } from "./EditSalesOrderModal";
+import { OrdersHeader } from "./OrdersHeader";
+import { OrdersTable } from "./components/OrdersTable";
+import { OrdersCards } from "./components/OrdersCards";
 import {
-  SalesOrderResponseSchema,
-  SalesOrderSortField,
-  SortOrder,
-  type TableColumnStateSchema,
-  type TablePreferenceSchema,
-  type TablePreferenceSchemaColumnStates,
-} from "@/api/generated/coolERP.schemas";
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+} from "./orders.constants";
 import {
-  columnFilterFromApi,
-  columnFilterToApi,
-  columnSortFromApi,
-  columnSortToApi,
-} from "@/lib/ui-preferences/tableColumnStates";
-import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
+  type OrdersTableViewState,
+  type OrdersQueryFilters,
+  ORDERS_TABLE_DEFAULT_STATE,
+  toStoredOrders,
+  fromStoredOrders,
+} from "./orders.utils";
 
-const toStoredOrders = (
-  state: OrdersTableViewState,
-): TablePreferenceSchema => ({
-  column_states: Object.fromEntries(
-    Object.entries(state.columnStates).map(([key, value]) => [
-      key,
-      {
-        sort: columnSortToApi(value.sort),
-        filter: columnFilterToApi(value.filter),
-      },
-    ]),
-  ),
-  search: state.search,
-  page: state.page,
-  page_size: 15,
-});
-
-const fromStoredOrders = (
-  stored: TablePreferenceSchema | undefined,
-  defaults: OrdersTableViewState,
-): OrdersTableViewState => {
-  if (stored === undefined) return defaults;
-
-  const columnStates: ColumnStates = buildInitialColumnStates();
-  const storedColumns: TablePreferenceSchemaColumnStates =
-    stored.column_states ?? {};
-
-  for (const column of SORT_FILTER_COLUMNS) {
-    const raw: TableColumnStateSchema | undefined = storedColumns[column.id];
-    if (raw === undefined) continue;
-    columnStates[column.id] = {
-      sort: columnSortFromApi(raw.sort),
-      filter: columnFilterFromApi(raw.filter),
-    };
-  }
-
-  return {
-    columnStates,
-    search: stored.search ?? "",
-    page: stored.page ?? 1,
-  };
-};
-
-const SORT_FIELD_BY_COLUMN: Record<string, SalesOrderSortField> = {
-  doc_number: SalesOrderSortField.doc_number,
-  doc_date: SalesOrderSortField.doc_date,
-  customer_name: SalesOrderSortField.customer_name,
-  supplier_name: SalesOrderSortField.supplier_name,
-  doc_status: SalesOrderSortField.doc_status,
-  total_amount: SalesOrderSortField.total_amount,
-  updated_at: SalesOrderSortField.updated_at,
-};
-
-const SORT_FILTER_COLUMNS: ColumnDef[] = [
-  { id: SalesOrderSortField.doc_number, label: "Номер", type: "string" },
-  { id: SalesOrderSortField.doc_date, label: "Дата", type: "date" },
-  { id: SalesOrderSortField.customer_name, label: "Заказчик", type: "string" },
-  { id: SalesOrderSortField.supplier_name, label: "Поставщик", type: "string" },
-  {
-    id: SalesOrderSortField.doc_status,
-    label: "Статус",
-    type: "select",
-    options: Object.entries(DOC_STATUS_LABELS).map(([value, label]) => ({
-      value,
-      label,
-    })),
-  },
-  { id: SalesOrderSortField.total_amount, label: "Сумма", type: "number" },
-  { id: SalesOrderSortField.updated_at, label: "Обновлено", type: "date" },
-];
-
-const COLUMNS = [
-  { id: "doc_number", initialWidth: 120, minWidth: 80 },
-  { id: "doc_date", initialWidth: 120, minWidth: 80 },
-  { id: "customer_name", initialWidth: 200, minWidth: 120 },
-  { id: "supplier_name", initialWidth: 200, minWidth: 120 },
-  { id: "doc_status", initialWidth: 130, minWidth: 100 },
-  { id: "total_amount", initialWidth: 120, minWidth: 80 },
-  { id: "updated_at", initialWidth: 160, minWidth: 120 },
-  { id: "actions", initialWidth: 100, minWidth: 80 },
-];
-
-const buildInitialColumnStates = (): ColumnStates =>
-  Object.fromEntries(
-    SORT_FILTER_COLUMNS.map((c) => [c.id, { sort: null, filter: null }]),
-  );
-
-/** Параметры выборки без пагинации — тип выводится из Orval-функции. */
-type OrdersQueryFilters = Omit<
-  NonNullable<Parameters<typeof getSalesOrdersSalesOrdersGet>[0]>,
-  "skip" | "limit"
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18)
+type OrderPositionParams = NonNullable<
+  Parameters<typeof getSalesOrderPositionSalesOrdersOrderIdPositionGet>[1]
 >;
 
-// ── Персистентное состояние вида таблицы (серверное) ──────────────
-interface OrdersTableViewState {
-  columnStates: ColumnStates;
-  search: string;
-  page: number;
-}
-
-const ORDERS_TABLE_DEFAULT_STATE: OrdersTableViewState = {
-  columnStates: buildInitialColumnStates(),
-  search: "",
-  page: 1,
-};
-
-export const OrdersPage = () => {
-  const { toast } = useToast();
+export function OrdersPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  // ✅ Персистентный вид таблицы: сортировка, фильтры колонок, поиск, страница.
-  // Восстанавливается между переходами, сессиями и устройствами.
   const {
     state: viewState,
     setState: setViewState,
     isRestored,
   } = useTablePreferences<OrdersTableViewState>({
-    tableKey: "sales-orders",
+    tableKey: "sales-orders", // ✅ бэкенд (preferences.tables["sales-orders"])
     defaultState: ORDERS_TABLE_DEFAULT_STATE,
     toStored: toStoredOrders,
     fromStored: fromStoredOrders,
   });
 
-  const columnStates: ColumnStates = viewState.columnStates;
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
   const search: string = viewState.search;
   const page: number = viewState.page;
-  const [limit] = useState(15);
+  const pageSize = viewState.pageSize;
 
-  // ✅ Правило №22: ввод поиска — локальное транзиентное состояние,
-  // не участвующее в round-trip через серверную схему настроек.
-  const [searchInput, setSearchInput] = useState<string>("");
-  const searchInputInitializedRef = useRef<boolean>(false);
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  useEffect(() => {
-    if (!isRestored || searchInputInitializedRef.current) return;
-    searchInputInitializedRef.current = true;
-    setSearchInput(search);
-  }, [isRestored, search]);
+  const [deleteOrderId, setDeleteOrderId] = useState<string | null>(null);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(
+    null,
+  );
+  const [copyingOrder, setCopyingOrder] =
+    useState<SalesOrderResponseSchema | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
+
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
+    COLUMNS,
+    "orders-table-widths",
+  );
 
   const setPage = useCallback(
-    (next: number): void => {
-      setViewState((prev) => ({ ...prev, page: next }));
-    },
+    (next: number) => setViewState((prev) => ({ ...prev, page: next })),
     [setViewState],
   );
 
-  const setSearch = useCallback(
-    (next: string): void => {
-      setViewState((prev) => ({ ...prev, search: next }));
-    },
-    [setViewState],
-  );
+  const {
+    searchInput,
+    setSearchInput,
+    headerFilters,
+    setFilter,
+    resetAllFilters,
+    totalActiveFilters,
+  } = useTableFilters({
+    columnStates,
+    defaultColumnStates: ORDERS_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    onResetAll: () => setViewState(ORDERS_TABLE_DEFAULT_STATE),
+    storageKey: "orders", // ✅ localStorage (filters-orders); отличается от tableKey — нормально
+  });
 
-  const setColumnStates = useCallback<Dispatch<SetStateAction<ColumnStates>>>(
-    (action) => {
+  // ✅ Без any — типизированный сеттер (гайд п.3)
+  const setColumnStates = useCallback(
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
       setViewState((prev) => ({
         ...prev,
         columnStates:
@@ -245,137 +138,27 @@ export const OrdersPage = () => {
     [setViewState],
   );
 
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingOrder, setEditingOrder] =
-    useState<SalesOrderResponseSchema | null>(null);
-  const [deleteOrderId, setDeleteOrderId] = useState<string | null>(null);
-  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(
-    null,
-  );
-  const [readOnly, setReadOnly] = useState(false);
-  const [readOnlyReason, setReadOnlyReason] = useState<string>("");
-  const [copyingOrder, setCopyingOrder] =
-    useState<SalesOrderResponseSchema | null>(null);
-  const [isCopyOpen, setIsCopyOpen] = useState(false);
-
-  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
-    COLUMNS,
-    "orders-table-widths",
-  );
-
-  // ✅ Производные значения через useMemo (Правило №46)
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
   const sortColumnId = useMemo(
     () =>
-      Object.keys(columnStates).find((id) => columnStates[id].sort !== null) ??
-      null,
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
     [columnStates],
   );
-
   const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
 
-  const strFilter = useCallback(
-    (columnId: string): string | undefined => {
-      const value = columnStates[columnId]?.filter;
-      return typeof value === "string" && value.length > 0 ? value : undefined;
-    },
-    [columnStates],
-  );
-  // ✅ Числовые фильтры: меню хранит значение как number ИЛИ string —
-  // приводим оба варианта к строке-транспорту для API и персистенции.
-  const numberFilter = useCallback(
-    (columnId: string): string | undefined => {
-      const value = columnStates[columnId]?.filter;
-      if (typeof value === "number" && Number.isFinite(value)) {
-        return String(value);
-      }
-      if (typeof value === "string" && value.trim().length > 0) {
-        return value.trim();
-      }
-      return undefined;
-    },
-    [columnStates],
-  );
-  const hasActiveFiltersOrSort = useMemo(
-    () =>
-      sortColumnId !== null ||
-      Object.values(columnStates).some(
-        (s) => s.filter !== null && s.filter !== "",
-      ),
-    [columnStates, sortColumnId],
-  );
-
-  // ✅ Единый набор условий выборки: используется списком и поиском позиции
-  // записи после сохранения, поэтому номер страницы считается по тому же
-  // порядку, который видит пользователь.
-  const queryFilters: OrdersQueryFilters = useMemo(
-    () => ({
-      search: search || undefined,
-      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
-      sort_order: sortColumnId
-        ? sortDirection === "desc"
-          ? SortOrder.desc
-          : SortOrder.asc
-        : undefined,
-      filter_doc_number: strFilter("doc_number"),
-      filter_doc_date: strFilter("doc_date"),
-      filter_customer_name: strFilter("customer_name"),
-      filter_supplier_name: strFilter("supplier_name"),
-      filter_doc_status: strFilter("doc_status"),
-      filter_updated_at: strFilter("updated_at"),
-      filter_total_amount: numberFilter("total_amount"),
-    }),
-    [search, sortColumnId, sortDirection, strFilter, numberFilter],
-  );
-
-  const { data, isLoading, refetch } = useGetSalesOrdersSalesOrdersGet(
-    {
-      skip: (page - 1) * limit,
-      limit,
-      ...queryFilters,
-    },
-    {
-      query: {
-        enabled: isRestored,
-        placeholderData: keepPreviousData,
-      },
-    },
-  );
-
-  const deleteMutation = useDeleteSalesOrderSalesOrdersOrderIdDelete();
-  const acquireLockMutation =
-    useAcquireSalesOrderLockSalesOrdersOrderIdLockPost();
-  const releaseLockMutation =
-    useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete();
-
-  // ✅ Правило №46, п. 2.3: стабильная ссылка на список для зависимостей.
-  const pageMeta = data?.data;
-  const items: SalesOrderResponseSchema[] = useMemo(
-    () => pageMeta?.items ?? [],
-    [pageMeta?.items],
-  );
-  const total: number = pageMeta?.total ?? 0;
-  const totalPages: number = Math.max(1, Math.ceil(total / limit));
-
-  // Защита от выхода за границы: сохранённый номер страницы может оказаться
-  // больше последней существующей после удалений или смены фильтров.
-  useEffect(() => {
-    if (!isRestored || data === undefined) return;
-    if (page > totalPages) setPage(totalPages);
-  }, [isRestored, data, page, totalPages, setPage]);
-
-  // ✅ Обработчик меню колонки: одна сортировка на таблицу + сброс страницы
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
   const handleColumnChange = useCallback(
-    (columnId: string, patch: Partial<ColumnState>) => {
-      setColumnStates((prev) => {
-        const next: ColumnStates = {
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
           ...prev,
           [columnId]: { ...prev[columnId], ...patch },
         };
         if (patch.sort !== undefined && patch.sort !== null) {
-          for (const key of Object.keys(next)) {
-            if (key !== columnId) {
-              next[key] = { ...next[key], sort: null };
-            }
+          for (const key of Object.keys(next) as ColumnId[]) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
           }
         }
         return next;
@@ -385,49 +168,153 @@ export const OrdersPage = () => {
     [setColumnStates, setPage],
   );
 
-  const resetFiltersAndSort = useCallback(() => {
-    setColumnStates(buildInitialColumnStates());
-    setPage(1);
-  }, [setColumnStates, setPage]);
+  const queryFilters: OrdersQueryFilters = useMemo(
+    () => ({
+      search: search || undefined,
+      // ✅ Без as-каста: значение уже SalesOrderSortField (enum) — гайд п.3, п.9, v2.6
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      sort_order: sortColumnId
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
+        : undefined,
 
-  // ✅ Правило №18 и №23: умная навигация и подсветка.
-  // Состав страницы берётся из результата refetch, а не из data в замыкании;
-  // позиция ищется с теми же sort/фильтрами, что и видимый список.
+      // ✅ Существующие фильтры
+      filter_customer_id: headerFilters.customerId,
+      filter_supplier_id: headerFilters.supplierId,
+      filter_manager_id: headerFilters.managerId,
+      // ✅ doc_date — тип date, бэкенд принимает yyyy-MM-dd
+      filter_doc_date_from: headerFilters.dateRange?.from
+        ? format(headerFilters.dateRange.from, "yyyy-MM-dd")
+        : undefined,
+      filter_doc_date_to: headerFilters.dateRange?.to
+        ? format(headerFilters.dateRange.to, "yyyy-MM-dd")
+        : undefined,
+
+      // ✅ НОВЫЕ ФИЛЬТРЫ
+      filter_doc_status: headerFilters.docStatus,
+      // ✅ delivery_due_date — тип datetime, бэкенд принимает UTC (см. crud.py)
+      filter_delivery_due_date_from: headerFilters.deliveryDateRange?.from
+        ? startOfDay(headerFilters.deliveryDateRange.from).toISOString()
+        : undefined,
+      filter_delivery_due_date_to: headerFilters.deliveryDateRange?.to
+        ? endOfDay(headerFilters.deliveryDateRange.to).toISOString()
+        : undefined,
+    }),
+    [search, sortColumnId, sortDirection, headerFilters],
+  );
+
+  const { data, isLoading, isFetching, refetch } =
+    useGetSalesOrdersSalesOrdersGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
+
+  const deleteMutation = useDeleteSalesOrderSalesOrdersOrderIdDelete();
+  const acquireLockMutation =
+    useAcquireSalesOrderLockSalesOrdersOrderIdLockPost();
+  const releaseLockMutation =
+    useReleaseSalesOrderLockSalesOrdersOrderIdLockDelete();
+
+  // ✅ Стабильные ссылки для useDocumentModal → openEdit стабилен → RENDER_BY_ID/columns не пересоздаются (гайд п.29)
+  const acquireLock = useCallback(
+    (args: { id: string }) =>
+      acquireLockMutation.mutateAsync({ orderId: args.id }),
+    [acquireLockMutation],
+  );
+  const releaseLock = useCallback(
+    (args: { id: string }) =>
+      releaseLockMutation.mutateAsync({ orderId: args.id }),
+    [releaseLockMutation],
+  );
+
+  const {
+    isModalOpen,
+    editingItem: editingOrder,
+    readOnly,
+    readOnlyReason,
+    openEdit,
+    openCreate,
+    handleModalClose,
+  } = useDocumentModal<SalesOrderResponseSchema>({
+    entityName: "Заказ",
+    acquireLockFn: acquireLock,
+    releaseLockFn: releaseLock,
+  });
+
+  useReleaseLockOnUnload({
+    isOpen: isModalOpen,
+    docId: editingOrder?.id,
+    readOnly: readOnly,
+    apiBaseUrl: "/api/v1/sales/orders",
+  });
+
+  const items = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  // ✅ Сброс страницы, если page > totalPages (гайд п.15)
+  useEffect(() => {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
+  // ✅ Сброс подсветки через 3 секунды (гайд п.15)
+  useEffect(() => {
+    if (highlightedOrderId) {
+      const timer = setTimeout(() => setHighlightedOrderId(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [highlightedOrderId]);
+
+  // ✅ handleSaved(id, name?) — единое имя, полные тексты (гайд п.14)
   const handleSaved = useCallback(
-    async (id: string, docNumber?: string): Promise<void> => {
+    async (id: string, name?: string) => {
       await queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
       const refreshed = await refetch();
-      const currentItems: SalesOrderResponseSchema[] =
-        refreshed.data?.data?.items ?? [];
+      const currentItems = refreshed.data?.data?.items ?? [];
 
       if (currentItems.some((item) => item.id === id)) {
         setHighlightedOrderId(id);
-        toast({ title: "Успешно сохранено" });
+        toast({
+          title: "Сохранено",
+          description: name ? `Заказ «${name}» сохранён` : undefined,
+        });
         return;
       }
 
       try {
-        const fullList = await getSalesOrdersSalesOrdersGet({
-          limit: 1000,
-          skip: 0,
-          ...queryFilters,
-        });
-        const foundIndex: number = (fullList.data?.items ?? []).findIndex(
-          (item) => item.id === id,
+        // ✅ Позиционные аргументы: orderId, затем query-параметры.
+        // Явная аннотация проверяет на этапе компиляции, что набор параметров
+        // позиции совпадает с набором параметров списка (инвариант №18).
+        const positionParams: OrderPositionParams = queryFilters;
+        const res = await getSalesOrderPositionSalesOrdersOrderIdPositionGet(
+          id,
+          positionParams,
         );
-        if (foundIndex === -1) {
+
+        const position: number | null = res.data?.position ?? null;
+        const totalFromPos: number = res.data?.total ?? 0;
+
+        if (position === null) {
           toast({
             title: "Сохранено",
             description:
-              "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска.",
+              totalActiveFilters > 0 || search
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
           });
           return;
         }
 
-        const targetPage: number = Math.floor(foundIndex / limit) + 1;
+        const targetPage: number = Math.floor(position / pageSize) + 1;
+        const totalPagesFromPos: number = Math.max(
+          1,
+          Math.ceil(totalFromPos / pageSize),
+        );
         toast({
           title: "Сохранено",
-          description: `Запись «${docNumber ?? ""}» теперь на странице ${targetPage}.`,
+          description: `Заказ «${name ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
           action: (
             <Button
               variant="outline"
@@ -442,426 +329,177 @@ export const OrdersPage = () => {
           ),
         });
       } catch (error: unknown) {
-        const err = error as { response?: { data?: { detail?: string } } };
+        const err = error as {
+          response?: { status?: number; data?: { detail?: string } };
+        };
         toast({
           variant: "destructive",
           title: "Ошибка навигации",
           description:
-            err?.response?.data?.detail || "Не удалось определить страницу",
+            err?.response?.status === 404
+              ? "Запись не найдена или недоступна."
+              : err?.response?.data?.detail ||
+              "Не удалось определить страницу записи",
         });
       }
     },
-    [queryClient, refetch, queryFilters, limit, setPage, toast],
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
   );
 
-  // ✅ Правило №25: refetch после удаления + безопасная обработка ошибок
-  const handleDelete = async (): Promise<void> => {
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
     if (!deleteOrderId) return;
     try {
       await deleteMutation.mutateAsync({ orderId: deleteOrderId });
       await refetch();
-      setDeleteOrderId(null);
       toast({ title: "Заказ удалён" });
-    } catch (error: unknown) {
-      const err = error as { response?: { data?: { detail?: string } } };
-      toast({
-        variant: "destructive",
-        title: "Ошибка удаления",
-        description: err?.response?.data?.detail || "Не удалось удалить",
-      });
-    }
-  };
-
-  const openEdit = async (item: SalesOrderResponseSchema): Promise<void> => {
-    setEditingOrder(item);
-    if (item.is_editing_locked) {
-      setReadOnly(true);
-      setReadOnlyReason(
-        "Документ редактируется другим пользователем. Вы можете только просматривать данные.",
-      );
-      setIsModalOpen(true);
-      return;
-    }
-    try {
-      await acquireLockMutation.mutateAsync({ orderId: item.id });
-      setReadOnly(false);
-      setReadOnlyReason("");
-      setIsModalOpen(true);
     } catch (error: unknown) {
       const err = error as {
         response?: { status?: number; data?: { detail?: string } };
       };
-      const status = err?.response?.status;
-      if (status === 403) {
-        setReadOnly(true);
-        setReadOnlyReason(
-          "У вас нет прав на изменение этого документа. Доступен только просмотр.",
-        );
-        setIsModalOpen(true);
-      } else if (status === 423) {
-        setReadOnly(true);
-        setReadOnlyReason(
-          "Документ редактируется другим пользователем. Открыт в режиме только для чтения.",
-        );
-        setIsModalOpen(true);
-        toast({
-          variant: "destructive",
-          title: "Документ занят",
-          description: "Документ редактируется другим пользователем.",
-        });
-      } else {
-        toast({
-          variant: "destructive",
-          title: "Ошибка блокировки",
-          description:
-            err?.response?.data?.detail || "Не удалось открыть документ",
-        });
-      }
+      toast({
+        variant: "destructive",
+        title: "Ошибка удаления",
+        description:
+          err?.response?.status === 423
+            ? "Заказ заблокирован другим пользователем и не может быть удалён"
+            : err?.response?.data?.detail || "Не удалось удалить заказ",
+      });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteOrderId(null);
     }
-  };
+  }, [deleteOrderId, deleteMutation, refetch, toast]);
 
-  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
-  useOpenDocumentFromQuery<SalesOrderResponseSchema>({
-    fetchById: async (id) => {
-      const res = await getSalesOrderSalesOrdersOrderIdGet(id);
-      return res.data ?? null;
-    },
-    openEdit,
-  });
-
-  const openCopy = (item: SalesOrderResponseSchema): void => {
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: SalesOrderResponseSchema) => {
     setCopyingOrder(item);
     setIsCopyOpen(true);
-  };
+  }, []);
 
-  const handleCopyModalOpenChange = (open: boolean): void => {
+  const handleCopyModalClose = useCallback((open: boolean) => {
     setIsCopyOpen(open);
     if (!open) setCopyingOrder(null);
-  };
+  }, []);
 
-  const handleModalClose = async (open: boolean): Promise<void> => {
-    if (!open && editingOrder && !readOnly) {
-      try {
-        await releaseLockMutation.mutateAsync({ orderId: editingOrder.id });
-      } catch {
-        // Игнорируем ошибки освобождения
-      }
-    }
-    setIsModalOpen(open);
-    if (!open) {
-      setEditingOrder(null);
-      setReadOnly(false);
-      setReadOnlyReason("");
-    }
-  };
-
-  // ✅ Правило №17: единственный таймер подсветки с автосбросом
-  useEffect(() => {
-    if (
-      highlightedOrderId &&
-      items.some((item) => item.id === highlightedOrderId)
-    ) {
-      const timer = setTimeout(() => setHighlightedOrderId(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [items, highlightedOrderId]);
-
-  const openCreate = (): void => {
-    setEditingOrder(null);
-    setReadOnly(false);
-    setIsModalOpen(true);
-  };
-
-  const formatDate = (iso: string | null | undefined): string => {
-    if (!iso) return "—";
-    return new Date(iso).toLocaleString("ru-RU", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const formatDocDate = (iso: string | null | undefined): string => {
-    if (!iso) return "—";
-    return new Date(iso).toLocaleDateString("ru-RU");
-  };
-
-  const renderSortableHeader = (columnId: string) => {
-    const col = SORT_FILTER_COLUMNS.find((c) => c.id === columnId);
-    if (!col) return null;
-    return (
-      <TableHead
-        style={{ width: widths[columnId as keyof typeof widths] }}
-        className="relative"
-      >
-        <ColumnHeaderMenu
-          column={col}
-          state={columnStates[columnId]}
-          onChange={handleColumnChange}
-        />
-        <div
-          className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-          onMouseDown={(e) => handleMouseDown(columnId, e)}
-        />
-      </TableHead>
-    );
-  };
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в OrdersTable.emptyState
+  //    и в мобильной ветке (OrdersCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Заказов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся заказы, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Заказы продаж</h1>
-          <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-            Всего: {total}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={resetWidths}>
-            Сбросить ширину
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={resetFiltersAndSort}
-            disabled={!hasActiveFiltersOrSort}
-          >
-            Сбросить фильтры/сортировку
-          </Button>
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4 mr-2" /> Создать заказ
-          </Button>
-        </div>
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <OrdersHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          activeFiltersCount={totalActiveFilters}
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          statusFilter={headerFilters.docStatus}
+          onStatusFilterChange={(v) => setFilter("docStatus", v)}
+          deliveryDateRange={headerFilters.deliveryDateRange}
+          onDeliveryDateRangeChange={(r) => setFilter("deliveryDateRange", r)}
+          customerIdFilter={headerFilters.customerId}
+          onCustomerIdFilterChange={(v) => setFilter("customerId", v)}
+          supplierIdFilter={headerFilters.supplierId}
+          onSupplierIdFilterChange={(v) => setFilter("supplierId", v)}
+          managerIdFilter={headerFilters.managerId}
+          onManagerIdFilterChange={(v) => setFilter("managerId", v)}
+          dateRange={headerFilters.dateRange}
+          onDateRangeChange={(r) => setFilter("dateRange", r)}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
+        />
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(searchInput);
-          setPage(1);
-        }}
-        className="flex gap-2"
-      >
-        <Input
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Поиск по номеру и контакту..."
-          className="max-w-md"
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {!isRestored || isLoading ? (
+          <DocumentListSkeleton rows={5} />
+        ) : isMobile ? (
+          items.length ? (
+            <OrdersCards
+              items={items}
+              isFetching={isFetching}
+              highlightedId={highlightedOrderId}
+              onEdit={openEdit}
+              onCopy={openCopy}
+              onDelete={setDeleteOrderId}
+              sortColumnId={sortColumnId}
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              {emptyState}
+            </div>
+          )
+        ) : (
+          <OrdersTable
+            items={items}
+            isFetching={isFetching}
+            widths={widths}
+            handleMouseDown={handleMouseDown}
+            columnStates={columnStates}
+            handleColumnChange={handleColumnChange}
+            highlightedId={highlightedOrderId}
+            onEdit={openEdit}
+            onCopy={openCopy}
+            onDelete={setDeleteOrderId}
+            sortColumnId={sortColumnId}
+            emptyState={emptyState}
+          />
+        )}
+      </div>
+
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
+          onJumpInputChange={setJumpInput}
         />
-        <Button type="submit">
-          <Search className="h-4 w-4 mr-2" /> Найти
-        </Button>
-      </form>
-
-      {!isRestored || isLoading ? (
-        <div className="flex items-center justify-center h-40">
-          <Loader2 className="h-6 w-6 animate-spin" />
-        </div>
-      ) : (
-        <div className="rounded-md border overflow-auto max-h-[calc(100vh-260px)]">
-          <Table className="table-fixed w-full">
-            <TableHeader className="sticky top-0 bg-background z-10 shadow-sm">
-              <TableRow className="h-10 hover:bg-transparent">
-                {renderSortableHeader("doc_number")}
-                {renderSortableHeader("doc_date")}
-                {renderSortableHeader("customer_name")}
-                {renderSortableHeader("supplier_name")}
-                {renderSortableHeader("doc_status")}
-                {renderSortableHeader("total_amount")}
-                {renderSortableHeader("updated_at")}
-                <TableHead
-                  style={{ width: widths.actions }}
-                  className="relative"
-                >
-                  Действия
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={8}
-                    className="text-center py-8 text-muted-foreground"
-                  >
-                    {hasActiveFiltersOrSort || search
-                      ? "Нет записей, соответствующих условиям"
-                      : "Заказы не найдены"}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow
-                    key={item.id}
-                    className={
-                      highlightedOrderId === item.id
-                        ? "bg-yellow-100 dark:bg-yellow-900/30 transition-colors duration-300"
-                        : ""
-                    }
-                  >
-                    <TableCell
-                      style={{ width: widths.doc_number }}
-                      className="py-1 align-top overflow-hidden"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openEdit(item)}
-                        className="text-left text-link hover:text-link-hover hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-1 rounded-sm transition-colors"
-                        title={item.doc_number ?? "Без номера"}
-                      >
-                        {item.is_editing_locked && (
-                          <Lock className="inline h-3 w-3 mr-1 text-amber-500" />
-                        )}
-                        {item.doc_number ?? "Без номера"}
-                      </button>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.doc_date }}
-                      className="py-1 align-top"
-                    >
-                      {formatDocDate(item.doc_date)}
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.customer_name }}
-                      className="py-1 align-top overflow-hidden"
-                    >
-                      <div className="truncate">
-                        {(
-                          item as SalesOrderResponseSchema & {
-                            customer_name?: string;
-                          }
-                        ).customer_name ?? "—"}
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.supplier_name }}
-                      className="py-1 align-top overflow-hidden"
-                    >
-                      <div className="truncate">
-                        {(
-                          item as SalesOrderResponseSchema & {
-                            supplier_name?: string;
-                          }
-                        ).supplier_name ?? "—"}
-                      </div>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.doc_status }}
-                      className="py-1 align-top"
-                    >
-                      <Badge variant="secondary">
-                        {DOC_STATUS_LABELS[item.doc_status] ?? item.doc_status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.total_amount }}
-                      className="py-1 align-top text-right"
-                    >
-                      {Number(item.total_amount).toFixed(2)}
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.updated_at }}
-                      className="py-1 align-top text-xs text-muted-foreground"
-                    >
-                      {formatDate(item.updated_at)}
-                    </TableCell>
-                    <TableCell
-                      style={{ width: widths.actions }}
-                      className="py-1 align-top"
-                    >
-                      <div className="flex gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7"
-                          onClick={() => openCopy(item)}
-                          title="Копировать"
-                        >
-                          <Copy className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => setDeleteOrderId(item.id)}
-                          title="Удалить"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-
-      {/* ✅ Пагинация по образцу AdminRolesPage (Правило №15) */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-1 mt-3">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === 1}
-            onClick={() => setPage(1)}
-            aria-label="Первая страница"
-          >
-            <ChevronsLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === 1}
-            onClick={() => setPage(page - 1)}
-            aria-label="Предыдущая страница"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            let pageNum = i + 1;
-            if (totalPages > 5 && page > 3) pageNum = page - 2 + i;
-            if (pageNum > totalPages) return null;
-            return (
-              <Button
-                key={pageNum}
-                size="sm"
-                variant={page === pageNum ? "default" : "outline"}
-                className="h-8 w-8 p-0 tabular-nums"
-                onClick={() => setPage(pageNum)}
-                aria-current={page === pageNum ? "page" : undefined}
-              >
-                {pageNum}
-              </Button>
-            );
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === totalPages}
-            onClick={() => setPage(page + 1)}
-            aria-label="Следующая страница"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === totalPages}
-            onClick={() => setPage(totalPages)}
-            aria-label="Последняя страница"
-          >
-            <ChevronsRight className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
+      </div>
 
       <EditSalesOrderModal
         open={isModalOpen}
@@ -870,16 +508,19 @@ export const OrdersPage = () => {
         onSaved={handleSaved}
         readOnly={readOnly}
         readOnlyReason={readOnlyReason}
+        isMobile={isMobile}
       />
 
       {isCopyOpen && copyingOrder && (
         <EditSalesOrderModal
           key={`copy-${copyingOrder.id}`}
           open={isCopyOpen}
-          onOpenChange={handleCopyModalOpenChange}
+          onOpenChange={handleCopyModalClose}
           initialData={null}
           copyFromOrder={copyingOrder}
           onSaved={handleSaved}
+          readOnly={false}
+          isMobile={isMobile}
         />
       )}
 
@@ -890,9 +531,10 @@ export const OrdersPage = () => {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить заказ?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
             <AlertDialogDescription>
-              Заказ будет помечен как удалённый (мягкое удаление). Запись
-              останется в БД для аудита, но перестанет отображаться в списках.
+              Заказ будет помечен как удалённый (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -914,4 +556,4 @@ export const OrdersPage = () => {
       </AlertDialog>
     </div>
   );
-};
+}

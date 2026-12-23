@@ -111,6 +111,7 @@ class SalesOrderUpdateSchema(BaseModel):
     # Оптимистическая блокировка (Правило №40)
     version: int = Field(..., ge=1)
 
+
 class SalesOrderResponseSchema(BaseModel):
     """Ответ: заказ с денормализованными именами и строками."""
 
@@ -162,6 +163,7 @@ class SalesOrderResponseSchema(BaseModel):
         default_factory=list[SalesOrderLineResponseSchema]
     )
 
+
 class SalesOrderSortField(str, Enum):
     """Допустимые поля сортировки списка заказов."""
     doc_number = "doc_number"
@@ -171,3 +173,16 @@ class SalesOrderSortField(str, Enum):
     doc_status = "doc_status"
     total_amount = "total_amount"
     updated_at = "updated_at"
+    # ✅ Ревизия №18: сортировка по сроку исполнения
+    delivery_due_date = "delivery_due_date"
+
+
+# ✅ Ревизия №18 (гайд п.32): позиция записи в том же наборе, что и список
+class SalesOrderPositionResponseSchema(BaseModel):
+    """Позиция записи в том же наборе, что и список (ревизия №18).
+
+    position: 0-based индекс; None — запись видима, но вне активных фильтров.
+    total: размер отфильтрованного набора.
+    """
+    position: int | None = Field(default=None, ge=0)
+    total: int = Field(..., ge=0)

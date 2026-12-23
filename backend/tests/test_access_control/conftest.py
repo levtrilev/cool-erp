@@ -95,7 +95,7 @@ async def setup_test_data(db_session: AsyncSession):
             domain_ids[domain_key] = str(row)
 
         doctypes_data = [
-            {"doctype": "bp_companies", "doctype_name": "Компании", "domain_id": domain_ids["business_partners"]},
+            {"doctype": "bp_companies", "doctype_name": "Контрагенты", "domain_id": domain_ids["business_partners"]},
             {"doctype": "inv_warehouses", "doctype_name": "Склады", "domain_id": domain_ids["inventory"]},
             {"doctype": "sales_goods", "doctype_name": "Товары", "domain_id": domain_ids["sales"]},
         ]

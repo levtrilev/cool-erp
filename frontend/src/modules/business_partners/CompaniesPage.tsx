@@ -1,28 +1,9 @@
-import { useState, useEffect, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  Search,
-  Plus,
-  Trash2,
-  Loader2,
-  Lock,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Copy,
-} from "lucide-react";
+// frontend/src/modules/business_partners/CompaniesPage.tsx
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { startOfDay, endOfDay } from "date-fns";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,56 +15,190 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
-import { useOpenDocumentFromQuery } from "@/lib/document-form/useOpenDocumentFromQuery";
+import { Pagination } from "@/lib/reusable/DocumentTable/Pagination";
+import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentTable/DocumentListSkeleton";
+import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
 
-// ✅ Orval-хуки (Правило №9). Имена уточнить после generate:api.
 import {
   useListCompaniesBusinessPartnersCompaniesGet,
   useDeleteCompanyBusinessPartnersCompaniesCompanyIdDelete,
   useAcquireCompanyLockBusinessPartnersCompaniesCompanyIdLockPost,
   useReleaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete,
-  listCompaniesBusinessPartnersCompaniesGet,
-  getCompanyBusinessPartnersCompaniesCompanyIdGet,
+  getCompanyPositionBusinessPartnersCompaniesCompanyIdPositionGet,
 } from "@/api/generated/business-partners-companies/business-partners-companies";
 import type { BpCompanyResponseSchema } from "@/api/generated/coolERP.schemas";
+import { SortOrder } from "@/api/generated/coolERP.schemas";
+import {
+  type ColumnState,
+  type ColumnStates,
+} from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
+import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+
 import { EditCompanyModal } from "./EditCompanyModal";
+import { CompaniesTable } from "./components/CompaniesTable";
+import { CompaniesCards } from "./components/CompaniesCards";
+import { CompaniesHeader } from "./CompaniesHeader";
+import {
+  COLUMNS,
+  SORT_FIELD_BY_COLUMN,
+  type ColumnId,
+} from "./companies.constants";
+import {
+  type CompaniesTableViewState,
+  type CompaniesQueryFilters,
+  COMPANIES_TABLE_DEFAULT_STATE,
+  toStoredCompanies,
+  fromStoredCompanies,
+} from "./companies.utils";
+
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18, гайд п.32)
+type CompanyPositionParams = NonNullable<
+  Parameters<
+    typeof getCompanyPositionBusinessPartnersCompaniesCompanyIdPositionGet
+  >[1]
+>;
 
 export function CompaniesPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
 
-  // --- Состояния поиска и пагинации (Правило №22) ---
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const {
+    state: viewState,
+    setState: setViewState,
+    isRestored,
+  } = useTablePreferences<CompaniesTableViewState>({
+    tableKey: "companies",
+    defaultState: COMPANIES_TABLE_DEFAULT_STATE,
+    toStored: toStoredCompanies,
+    fromStored: fromStoredCompanies,
+  });
 
-  // Состояние для копирования
-  const [copyFromData, setCopyFromData] =
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
+  const search: string = viewState.search;
+  const page: number = viewState.page;
+  const pageSize = viewState.pageSize;
+
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const [deleteCompanyId, setDeleteCompanyId] = useState<string | null>(null);
+  const [highlightedId, setHighlightedCompanyId] = useState<string | null>(
+    null,
+  );
+  const [copyingCompany, setCopyingCompany] =
     useState<BpCompanyResponseSchema | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
-  // --- Модалка и блокировка (Правило №39) ---
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingCompany, setEditingCompany] =
-    useState<BpCompanyResponseSchema | null>(null);
-  const [readOnly, setReadOnly] = useState(false);
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
+    COLUMNS,
+    "companies-table-widths",
+  );
 
-  // --- Удаление (Правило №16) ---
-  const [deleteCompanyId, setDeleteCompanyId] = useState<string | null>(null);
+  const setPage = useCallback(
+    (next: number) => setViewState((prev) => ({ ...prev, page: next })),
+    [setViewState],
+  );
 
-  // --- Подсветка строки (Правило №17) ---
-  const [highlightedCompanyId, setHighlightedCompanyId] = useState<
-    string | null
-  >(null);
+  const {
+    searchInput,
+    setSearchInput,
+    headerFilters,
+    setFilter,
+    resetAllFilters,
+    totalActiveFilters,
+  } = useTableFilters({
+    columnStates,
+    defaultColumnStates: COMPANIES_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    onResetAll: () => setViewState(COMPANIES_TABLE_DEFAULT_STATE),
+    storageKey: "companies",
+  });
 
-  // --- Orval-хуки ---
-  const { data, isLoading, isError, refetch } =
-    useListCompaniesBusinessPartnersCompaniesGet({
-      skip: (page - 1) * limit,
-      limit,
+  // ✅ Без any — типизированный сеттер (гайд п.3)
+  const setColumnStates = useCallback(
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
+      setViewState((prev) => ({
+        ...prev,
+        columnStates:
+          typeof action === "function" ? action(prev.columnStates) : action,
+      }));
+    },
+    [setViewState],
+  );
+
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
+  const sortColumnId = useMemo(
+    () =>
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
+    [columnStates],
+  );
+  const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
+
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
+  const handleColumnChange = useCallback(
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
+          ...prev,
+          [columnId]: { ...prev[columnId], ...patch },
+        };
+        if (patch.sort !== undefined && patch.sort !== null) {
+          for (const key of Object.keys(next) as ColumnId[]) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
+          }
+        }
+        return next;
+      });
+      setPage(1);
+    },
+    [setColumnStates, setPage],
+  );
+
+  const queryFilters: CompaniesQueryFilters = useMemo(
+    () => ({
       search: search || undefined,
-    });
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      sort_order: sortColumnId
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
+        : undefined,
+      filter_section_id: headerFilters.sectionId,
+      filter_region_id: headerFilters.regionId,
+      filter_is_customer: headerFilters.status === "customer" ? true : undefined,
+      filter_is_supplier: headerFilters.status === "supplier" ? true : undefined,
+      // ✅ Отправляем ISO-строки (UTC)
+      filter_updated_from: headerFilters.dateRange?.from
+        ? startOfDay(headerFilters.dateRange.from).toISOString()
+        : undefined,
+      filter_updated_to: headerFilters.dateRange?.to
+        ? endOfDay(headerFilters.dateRange.to).toISOString()
+        : undefined,
+    }),
+    [search, sortColumnId, sortDirection, headerFilters],
+  );
+
+  const { data, isLoading, isFetching, refetch } =
+    useListCompaniesBusinessPartnersCompaniesGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
 
   const deleteMutation =
     useDeleteCompanyBusinessPartnersCompaniesCompanyIdDelete();
@@ -92,550 +207,304 @@ export function CompaniesPage() {
   const releaseLockMutation =
     useReleaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete();
 
-  const companies: BpCompanyResponseSchema[] = data?.data?.items ?? [];
-  const total: number = data?.data?.total ?? 0;
-  const totalPages: number = Math.ceil(total / limit);
+  const {
+    isModalOpen,
+    editingItem: editingCompany,
+    readOnly,
+    readOnlyReason,
+    openEdit,
+    openCreate,
+    handleModalClose,
+  } = useDocumentModal<BpCompanyResponseSchema>({
+    entityName: "Компания",
+    acquireLockFn: (args) =>
+      acquireLockMutation.mutateAsync({ companyId: args.id }),
+    releaseLockFn: (args) =>
+      releaseLockMutation.mutateAsync({ companyId: args.id }),
+  });
 
-  // --- Автосброс подсветки (Правило №17) ---
+  useReleaseLockOnUnload({
+    isOpen: isModalOpen,
+    docId: editingCompany?.id,
+    readOnly: readOnly,
+    apiBaseUrl: "/api/v1/business-partners/companies",
+  });
+
+  const companies = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages: number = Math.max(1, Math.ceil(total / pageSize));
+
   useEffect(() => {
-    if (highlightedCompanyId) {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
+  useEffect(() => {
+    if (highlightedId) {
       const timer = setTimeout(() => setHighlightedCompanyId(null), 3000);
       return () => clearTimeout(timer);
     }
-  }, [highlightedCompanyId]);
+  }, [highlightedId]);
 
-  // --- Поиск ---
-  const handleSearch = (e: FormEvent) => {
-    e.preventDefault();
-    setPage(1);
-    setSearch(searchInput);
-  };
-
-  // --- Создание: блокировка не нужна ---
-  const handleCreate = () => {
-    setEditingCompany(null);
-    setReadOnly(false);
-    setIsModalOpen(true);
-  };
-
-  // Обработчик копирования
-  const handleCopy = (item: BpCompanyResponseSchema) => {
-    setCopyFromData(item);
-    setIsCopyOpen(true);
-  };
-
-  // Обработчик закрытия модалки копирования
-  const handleCopyModalClose = (open: boolean) => {
-    setIsCopyOpen(open);
-    if (!open) {
-      setCopyFromData(null);
-    }
-  };
-
-  // ✅ Правило №39: открытие с проверкой и захватом блокировки
-  const openEdit = async (item: BpCompanyResponseSchema) => {
-    setEditingCompany(item);
-
-    // 1. Уже заблокирован → открываем в режиме только чтения
-    if (item.is_editing_locked) {
-      setReadOnly(true);
-      setIsModalOpen(true);
-      toast({
-        variant: "destructive",
-        title: "Карточка занята",
-        description:
-          "Компания редактируется другим пользователем. Открыта в режиме только для чтения.",
+  // ✅ handleSaved(id, name?) — серверная позиция (ревизия №18, гайд п.14, п.32)
+  const handleSaved = useCallback(
+    async (newId: string, newName?: string): Promise<void> => {
+      await queryClient.invalidateQueries({
+        queryKey: ["business-partners-companies"],
       });
-      return;
-    }
 
-    // 2. Свободна → захватываем блокировку
-    try {
-      await acquireLockMutation.mutateAsync({ companyId: item.id });
-      setReadOnly(false);
-      setIsModalOpen(true);
-    } catch (error: unknown) {
-      // ✅ Правило №36
-      const err = error as {
-        response?: { status?: number; data?: { detail?: string } };
-      };
+      const refreshed = await refetch();
+      const currentItems: BpCompanyResponseSchema[] =
+        refreshed.data?.data?.items ?? [];
 
-      if (err?.response?.status === 423) {
-        setReadOnly(true);
-        setIsModalOpen(true);
+      if (currentItems.some((item) => item.id === newId)) {
+        setHighlightedCompanyId(newId);
         toast({
-          variant: "destructive",
-          title: "Карточка занята",
-          description:
-            "Компания редактируется другим пользователем. Открыта в режиме только для чтения.",
-        });
-      } else {
-        toast({
-          variant: "destructive",
-          title: "Ошибка блокировки",
-          description:
-            err?.response?.data?.detail ||
-            "Не удалось открыть карточку компании",
-        });
-      }
-    }
-  };
-
-  // Открытие документа из URL (?id=...) — ссылка «Открыть» на /replication
-  useOpenDocumentFromQuery<BpCompanyResponseSchema>({
-    fetchById: async (id) => {
-      const res = await getCompanyBusinessPartnersCompaniesCompanyIdGet(id);
-      return res.data ?? null;
-    },
-    openEdit,
-  });
-
-  // ✅ Правило №39: освобождение блокировки при закрытии
-  const handleModalClose = async (open: boolean) => {
-    if (!open && editingCompany && !readOnly) {
-      try {
-        await releaseLockMutation.mutateAsync({
-          companyId: editingCompany.id,
-        });
-      } catch {
-        // Таймаут 30 минут сам снимет блокировку
-      }
-    }
-
-    setIsModalOpen(open);
-    if (!open) {
-      setEditingCompany(null);
-      setReadOnly(false);
-    }
-  };
-
-  // ✅ Умная навигация (Правило №18, №23)
-  const handleCompanySaved = async (
-    newId: string,
-    newName: string,
-  ): Promise<void> => {
-    const result = await refetch();
-    const currentItems: BpCompanyResponseSchema[] =
-      result.data?.data?.items ?? [];
-
-    if (currentItems.some((item) => item.id === newId)) {
-      setHighlightedCompanyId(newId);
-      toast({
-        title: "Сохранено",
-        description: `Компания "${newName}" обновлена`,
-      });
-      return;
-    }
-
-    try {
-      const allData = await listCompaniesBusinessPartnersCompaniesGet({
-        limit: 1000,
-        skip: 0,
-      });
-      const allItems: BpCompanyResponseSchema[] = allData?.data?.items ?? [];
-      const itemIndex: number = allItems.findIndex((item) => item.id === newId);
-
-      if (itemIndex < 0) {
-        toast({
-          variant: "destructive",
-          title: "Ошибка",
-          description: "Не удалось найти сохранённую компанию",
+          title: "Сохранено",
+          description: newName ? `Компания «${newName}» сохранена` : undefined,
         });
         return;
       }
 
-      const targetPage: number = Math.floor(itemIndex / limit) + 1;
-      toast({
-        title: "Сохранено",
-        description: `Компания "${newName}" на странице ${targetPage}`,
-        action: (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setPage(targetPage);
-              setTimeout(() => setHighlightedCompanyId(newId), 500);
-            }}
-          >
-            Перейти
-          </Button>
-        ),
-      });
-    } catch {
-      toast({
-        variant: "destructive",
-        title: "Ошибка",
-        description: "Не удалось найти сохранённую компанию",
-      });
-    }
-  };
+      try {
+        // ✅ Позиционные аргументы: companyId, затем query-параметры.
+        // Явная аннотация проверяет на этапе компиляции, что набор параметров
+        // позиции совпадает с набором параметров списка (инвариант №18).
+        const positionParams: CompanyPositionParams = queryFilters;
+        const res =
+          await getCompanyPositionBusinessPartnersCompaniesCompanyIdPositionGet(
+            newId,
+            positionParams,
+          );
 
-  // ✅ Удаление с обработкой 423 (Правило №16 + №39)
-  const handleDelete = () => {
-    if (!deleteCompanyId) return;
+        const position: number | null = res.data?.position ?? null;
+        const totalFromPos: number = res.data?.total ?? 0;
 
-    deleteMutation.mutate(
-      { companyId: deleteCompanyId },
-      {
-        onSuccess: async () => {
-          toast({ title: "Удалено", description: "Компания удалена" });
-          queryClient.invalidateQueries({
-            queryKey: ["business-partners-companies"],
-          });
-          await refetch(); // Правило №25
-          setDeleteCompanyId(null);
-        },
-        onError: (error: unknown) => {
-          const err = error as {
-            response?: { status?: number; data?: { detail?: string } };
-          };
-          let message: string =
-            err?.response?.data?.detail || "Не удалось удалить компанию";
-
-          if (err?.response?.status === 423) {
-            message =
-              "Компания заблокирована другим пользователем и не может быть удалена";
-          }
-
+        if (position === null) {
           toast({
-            variant: "destructive",
-            title: "Ошибка удаления",
-            description: message,
+            title: "Сохранено",
+            description:
+              totalActiveFilters > 0 || search
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
           });
-        },
-      },
-    );
-  };
+          return;
+        }
 
-  // ✅ Изменяемая ширина колонок (Правило №29)
-  const columns = [
-    { id: "name", initialWidth: 220, minWidth: 140 },
-    { id: "inn", initialWidth: 130, minWidth: 110 },
-    { id: "is_customer", initialWidth: 90, minWidth: 80 },
-    { id: "is_supplier", initialWidth: 100, minWidth: 80 },
-    { id: "phone", initialWidth: 150, minWidth: 110 },
-    { id: "updated_at", initialWidth: 150, minWidth: 120 },
-    { id: "actions", initialWidth: 80, minWidth: 60 },
-  ];
-  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
-    columns,
-    "companies-table-widths",
+        const targetPage: number = Math.floor(position / pageSize) + 1;
+        const totalPagesFromPos: number = Math.max(
+          1,
+          Math.ceil(totalFromPos / pageSize),
+        );
+        toast({
+          title: "Сохранено",
+          description: `Запись «${newName ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
+          action: (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPage(targetPage);
+                setHighlightedCompanyId(newId);
+              }}
+            >
+              Перейти
+            </Button>
+          ),
+        });
+      } catch (error: unknown) {
+        const err = error as {
+          response?: { status?: number; data?: { detail?: string } };
+        };
+        toast({
+          variant: "destructive",
+          title: "Ошибка навигации",
+          description:
+            err?.response?.status === 404
+              ? "Запись не найдена или недоступна."
+              : err?.response?.data?.detail ||
+              "Не удалось определить страницу записи",
+        });
+      }
+    },
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
   );
 
-  if (isError) {
-    return <div className="p-4 text-destructive">Ошибка загрузки данных</div>;
-  }
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
+    if (!deleteCompanyId) return;
+    try {
+      await deleteMutation.mutateAsync({ companyId: deleteCompanyId });
+      await queryClient.invalidateQueries({
+        queryKey: ["business-partners-companies"],
+      });
+      await refetch();
+      toast({ title: "Компания удалена" });
+    } catch (error: unknown) {
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
+      toast({
+        variant: "destructive",
+        title: "Ошибка удаления",
+        description:
+          err?.response?.status === 423
+            ? "Компания заблокирована другим пользователем и не может быть удалена"
+            : err?.response?.data?.detail || "Не удалось удалить компанию",
+      });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteCompanyId(null);
+    }
+  }, [deleteCompanyId, deleteMutation, queryClient, refetch, toast]);
+
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: BpCompanyResponseSchema) => {
+    setCopyingCompany(item);
+    setIsCopyOpen(true);
+  }, []);
+
+  const handleCopyModalOpenChange = useCallback((open: boolean) => {
+    setIsCopyOpen(open);
+    if (!open) setCopyingCompany(null);
+  }, []);
+
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в CompaniesTable.emptyState
+  //    и в мобильной ветке (CompaniesCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Контрагентов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся контрагенты, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="container mx-auto px-4 py-3">
-      {/* Заголовок и панель действий */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2 mb-2">
-        <div>
-          <h1 className="text-xl font-bold">Компании</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Всего: {total}</p>
-        </div>
-        <div className="flex gap-2 w-full md:w-auto">
-          <form
-            onSubmit={handleSearch}
-            className="flex gap-2 flex-1 md:flex-initial"
-          >
-            <Input
-              placeholder="Поиск компании..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full md:w-64"
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <CompaniesHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          activeFiltersCount={totalActiveFilters}
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          sectionIdFilter={headerFilters.sectionId}
+          onSectionIdFilterChange={(v) => setFilter("sectionId", v)}
+          regionIdFilter={headerFilters.regionId}
+          onRegionIdFilterChange={(v) => setFilter("regionId", v)}
+          statusFilter={headerFilters.status}
+          onStatusFilterChange={(v) => setFilter("status", v)}
+          dateRange={headerFilters.dateRange}
+          onDateRangeChange={(r) => setFilter("dateRange", r)}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
+        />
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {!isRestored || isLoading ? (
+          <DocumentListSkeleton rows={5} />
+        ) : isMobile ? (
+          companies.length ? (
+            <CompaniesCards
+              items={companies}
+              isFetching={isFetching}
+              highlightedId={highlightedId}
+              onEdit={openEdit}
+              onCopy={openCopy}
+              onDelete={setDeleteCompanyId}
+              sortColumnId={sortColumnId}
             />
-            <Button type="submit" variant="secondary">
-              <Search className="h-4 w-4 mr-2" /> Найти
-            </Button>
-          </form>
-          <Button onClick={handleCreate}>
-            <Plus className="h-4 w-4 mr-2" /> Создать
-          </Button>
-        </div>
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              {emptyState}
+            </div>
+          )
+        ) : (
+          <CompaniesTable
+            items={companies}
+            isFetching={isFetching}
+            widths={widths}
+            handleMouseDown={handleMouseDown}
+            columnStates={columnStates}
+            handleColumnChange={handleColumnChange}
+            highlightedId={highlightedId}
+            onEdit={openEdit}
+            onCopy={openCopy}
+            onDelete={setDeleteCompanyId}
+            sortColumnId={sortColumnId}
+            emptyState={emptyState}
+          />
+        )}
       </div>
-      {/* Таблица (Правило №13) */}
-      <div className="rounded-md border bg-card">
-        <div className="flex justify-end p-2 border-b">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={resetWidths}
-            className="text-xs"
-          >
-            Сбросить ширину
-          </Button>
-        </div>
 
-        <Table className="table-fixed w-full">
-          <TableHeader>
-            <TableRow className="h-10 hover:bg-transparent">
-              <TableHead
-                className="relative"
-                style={{ width: `${widths.name}px` }}
-              >
-                Название
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20 active:bg-primary/40 transition-colors"
-                  onMouseDown={(e) => handleMouseDown("name", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: `${widths.inn}px` }}
-              >
-                ИНН
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("inn", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: `${widths.is_customer}px` }}
-              >
-                Клиент
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("is_customer", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: `${widths.is_supplier}px` }}
-              >
-                Поставщик
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("is_supplier", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: `${widths.phone}px` }}
-              >
-                Телефон
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("phone", e)}
-                />
-              </TableHead>
-              <TableHead
-                className="relative"
-                style={{ width: `${widths.updated_at}px` }}
-              >
-                Обновлено
-                <div
-                  className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/20"
-                  onMouseDown={(e) => handleMouseDown("updated_at", e)}
-                />
-              </TableHead>
-              <TableHead style={{ width: `${widths.actions}px` }} />
-            </TableRow>
-          </TableHeader>
-
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={7} className="text-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin mx-auto" />
-                </TableCell>
-              </TableRow>
-            ) : companies.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  Компании не найдены
-                </TableCell>
-              </TableRow>
-            ) : (
-              companies.map((item) => (
-                <TableRow
-                  key={item.id}
-                  className={
-                    highlightedCompanyId === item.id
-                      ? "bg-yellow-100 dark:bg-yellow-900/30 transition-colors duration-300"
-                      : ""
-                  }
-                >
-                  {/* ✅ Правило №39: название-ссылка + иконка замка */}
-                  <TableCell
-                    style={{ width: `${widths.name}px` }}
-                    className="py-1 align-top overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openEdit(item)}
-                      className="text-left text-link hover:text-link-hover hover:underline underline-offset-2 font-medium cursor-pointer w-full truncate block focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-1 rounded-sm transition-colors"
-                      title={item.name}
-                    >
-                      {item.is_editing_locked && (
-                        <Lock className="inline h-3 w-3 mr-1 text-amber-500" />
-                      )}
-                      {item.name}
-                    </button>
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: `${widths.inn}px` }}
-                    className="py-1 align-top overflow-hidden text-muted-foreground"
-                  >
-                    <div
-                      className="block w-full truncate"
-                      title={item.inn || undefined}
-                    >
-                      {item.inn || "—"}
-                    </div>
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: `${widths.is_customer}px` }}
-                    className="py-1 align-top text-muted-foreground"
-                  >
-                    {item.is_customer ? "Да" : "—"}
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: `${widths.is_supplier}px` }}
-                    className="py-1 align-top text-muted-foreground"
-                  >
-                    {item.is_supplier ? "Да" : "—"}
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: `${widths.phone}px` }}
-                    className="py-1 align-top overflow-hidden text-muted-foreground"
-                  >
-                    <div
-                      className="block w-full truncate"
-                      title={item.phone || undefined}
-                    >
-                      {item.phone || "—"}
-                    </div>
-                  </TableCell>
-
-                  <TableCell
-                    style={{ width: `${widths.updated_at}px` }}
-                    className="py-1 align-top overflow-hidden text-muted-foreground"
-                  >
-                    <div className="block w-full truncate">
-                      {new Date(item.updated_at).toLocaleString("ru-RU", {
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </div>
-                  </TableCell>
-
-                  {/* ✅ Правило №39: только удаление, без кнопки редактирования */}
-                  <TableCell
-                    style={{ width: `${widths.actions}px` }}
-                    className="py-1 align-top"
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => handleCopy(item)}
-                      title="Копировать роль"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      onClick={() => setDeleteCompanyId(item.id)}
-                      title="Удалить"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
+          onJumpInputChange={setJumpInput}
+        />
       </div>
-      {/* Пагинация */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-1 mt-3">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === 1}
-            onClick={() => setPage(1)}
-          >
-            <ChevronsLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === 1}
-            onClick={() => setPage(page - 1)}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            let pageNum: number = i + 1;
-            if (totalPages > 5 && page > 3) pageNum = page - 2 + i;
-            if (pageNum > totalPages || pageNum < 1) return null;
-            return (
-              <Button
-                key={pageNum}
-                size="sm"
-                variant={page === pageNum ? "default" : "outline"}
-                className="h-8 w-8 p-0"
-                onClick={() => setPage(pageNum)}
-              >
-                {pageNum}
-              </Button>
-            );
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === totalPages}
-            onClick={() => setPage(page + 1)}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-8 p-0"
-            disabled={page === totalPages}
-            onClick={() => setPage(totalPages)}
-          >
-            <ChevronsRight className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
-      {/* Модалка (Правило №35, №39) */}
+
       <EditCompanyModal
         open={isModalOpen}
         onOpenChange={handleModalClose}
         initialData={editingCompany}
-        onSaved={handleCompanySaved}
+        onSaved={handleSaved}
         readOnly={readOnly}
+        readOnlyReason={readOnlyReason}
       />
-      {/* Рендер модалки копирования */}
-      <EditCompanyModal
-        open={isCopyOpen}
-        onOpenChange={handleCopyModalClose}
-        initialData={null} // Режим создания (не редактирования)
-        copyFromData={copyFromData} // Данные для копирования
-        onSaved={handleCompanySaved}
-        readOnly={false} // Копия не блокируется
-      />
-      {/* Подтверждение удаления (Правило №16) */}
+
+      {isCopyOpen && copyingCompany && (
+        <EditCompanyModal
+          key={`copy-${copyingCompany.id}`}
+          open={isCopyOpen}
+          onOpenChange={handleCopyModalOpenChange}
+          initialData={null}
+          copyFromCompany={copyingCompany}
+          onSaved={handleSaved}
+          readOnly={false}
+        />
+      )}
+
       <AlertDialog
         open={!!deleteCompanyId}
         onOpenChange={(open) => !open && setDeleteCompanyId(null)}
@@ -643,9 +512,10 @@ export function CompaniesPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить компанию?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
             <AlertDialogDescription>
-              Компания будет удалена. Связанные документы могут быть затронуты.
-              Это действие нельзя отменить.
+              Компания будет помечена как удалённая (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -656,10 +526,11 @@ export function CompaniesPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="animate-spin mr-2 h-4 w-4" />
               ) : (
-                "Удалить"
+                <Trash2 className="mr-2 h-4 w-4" />
               )}
+              Удалить
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

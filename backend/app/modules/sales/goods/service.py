@@ -5,8 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access.schemas import AccessResult, DocumentAccessView, UserProtocol
 from app.core.access.service import AccessService
+from app.core.audit import service as audit_service
 from app.core.events.outbox import outbox
-from app.modules.sales.goods.crud import crud_goods
+from app.modules.sales.goods.crud import (
+    crud_goods,
+    GoodsNotFoundError,  # ✅ импорт наверху
+)
 from app.modules.sales.goods.models import SalesGoodsModel
 from app.modules.sales.goods.schemas import (
     SalesGoodsCreateSchema,
@@ -124,6 +128,12 @@ class GoodsService:
         if user_id != user.id:
             raise PermissionError("Некорректный пользователь операции")
 
+        # ✅ 1. Загружаем товар один раз (для снимка аудита)
+        goods_before = await crud_goods.get(db, id=goods_id)
+        if goods_before is None:
+            raise GoodsNotFoundError("Товар не найден")
+
+        # ✅ 2. Удаляем
         deleted = await crud_goods.mark_deleted(
             db,
             goods_id=goods_id,
@@ -131,6 +141,17 @@ class GoodsService:
             tenant_id=current_tenant_id,
             user_id=user_id,
             is_superadmin=is_superadmin,
+        )
+
+        # ✅ 3. Аудит внутри сервиса
+        await audit_service.log_data_delete_snapshot(
+            db,
+            tenant_id=deleted.tenant_id,
+            user_id=user_id,
+            entity_type="goods",
+            entity_id=deleted.id,
+            entity_name=deleted.name,
+            obj=goods_before,
         )
 
         await self._publish_event(

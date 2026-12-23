@@ -59,3 +59,11 @@ export const DOC_STATUS_LABELS: Record<string, string> = {
 export const tagsArraySchema = z.array(
   z.string().regex(tagPattern, "Формат тега: пространство:значение"),
 );
+
+export const throwNoTenantError = (): never => {
+  const error = new Error("Не определена текущая организация") as Error & {
+    response?: { data?: { detail?: string } };
+  };
+  error.response = { data: { detail: "Не определена текущая организация" } };
+  throw error;
+};

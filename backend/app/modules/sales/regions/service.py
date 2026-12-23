@@ -13,9 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access.schemas import UserProtocol
+from app.core.audit import service as audit_service
 from app.core.events.outbox import outbox
 from app.core.sections.models import SectionModel, SectionType
-from app.modules.sales.regions.crud import crud_region
+from app.modules.sales.regions.crud import (
+    crud_region,
+    RegionNotFoundError,
+)
 from app.modules.sales.regions.models import SalesRegionModel
 from app.modules.sales.regions.schemas import (
     SalesRegionCreateSchema,
@@ -39,7 +43,7 @@ class RegionService:
         obj_in: SalesRegionCreateSchema,
         user: UserProtocol,
     ) -> SalesRegionModel:
-        """Создание региона + публикация события для репликации."""
+        """Создание региона + событие репликации + аудит."""
         # Определяем целевую организацию
         tenant_id: uuid.UUID = obj_in.tenant_id or user.tenant_id
 
@@ -65,6 +69,17 @@ class RegionService:
         await db.flush()
         await db.refresh(region)
 
+        # ✅ АУДИТ создания — в той же транзакции
+        await audit_service.log_data_create(
+            db,
+            tenant_id=region.tenant_id,
+            user_id=user.id,
+            entity_type="region",
+            entity_id=region.id,
+            entity_name=region.name,
+            changes=obj_in.model_dump(mode="json", exclude_unset=True),
+        )
+
         # Публикация события для репликации
         await self._publish_event(db, "sales.region.created", region)
         return region
@@ -81,7 +96,7 @@ class RegionService:
         obj_in: SalesRegionUpdateSchema,
         user: UserProtocol,
     ) -> SalesRegionModel:
-        """Обновление региона с проверкой блокировок."""
+        """Обновление региона с блокировками, доступом и аудитом."""
         # ✅ ТЗ §4.3.6: Перемещение документа в раздел «Общий»
         # доступно только Суперадмину
         if obj_in.section_id is not None:
@@ -89,13 +104,38 @@ class RegionService:
                 db, section_id=obj_in.section_id, user=user
             )
 
-        # Обновление с оптимистической и пессимистической блокировками
-        # (проверки выполняются внутри crud_region.save_with_version)
+        # ✅ 1. Собираем old_values ДО save_with_version
+        region_before = await crud_region.get_for_user(
+            db,
+            region_id=region_id,
+            user=user,
+        )
+        if region_before is None:
+            raise RegionNotFoundError("Регион не найден")
+
+        patch = obj_in.model_dump(exclude_unset=True)
+        old_values: dict[str, object] = {}
+        for field in patch:
+            old_values[field] = getattr(region_before, field, None)
+
+        # ✅ 2. Сохранение с проверкой версии/блокировки
         updated = await crud_region.save_with_version(
             db,
             region_id=region_id,
             obj_in=obj_in,
             user=user,
+        )
+
+        # ✅ 3. Аудит обновления — в той же транзакции
+        await audit_service.log_data_update(
+            db,
+            tenant_id=updated.tenant_id,
+            user_id=user.id,
+            entity_type="region",
+            entity_id=updated.id,
+            entity_name=updated.name,
+            old_values=old_values,
+            new_values=patch,
         )
 
         # Публикация события для репликации
@@ -113,26 +153,36 @@ class RegionService:
         region_id: uuid.UUID,
         user: UserProtocol,
     ) -> SalesRegionModel:
-        """Мягкое удаление региона."""
-        # Удаление с проверкой блокировки
-        # (проверки выполняются внутри crud_region.mark_deleted)
+        """Мягкое удаление с проверкой блокировки и снимком аудита."""
+        # ✅ 1. Загружаем регион один раз (для снимка)
+        region_before = await crud_region.get_for_user(
+            db,
+            region_id=region_id,
+            user=user,
+        )
+        if region_before is None:
+            raise RegionNotFoundError("Регион не найден")
+
+        # ✅ 2. Удаление (проверка блокировки внутри)
         deleted = await crud_region.mark_deleted(
             db,
             region_id=region_id,
             user=user,
         )
 
-        # Публикация события удаления для репликации
-        # ✅ Для удаления не нужен полный контракт — только id и флаг
-        await outbox.publish(
+        # ✅ 3. Аудит удаления — снимок полей
+        await audit_service.log_data_delete_snapshot(
             db,
-            event_type="sales.region.deleted",
-            source_domain="sales",
-            aggregate_type="sales_regions",
-            aggregate_id=region_id,
-            payload={"id": str(region_id), "is_deleted": True},
-            ordering_key=f"sales:sales_regions:{region_id}",
+            tenant_id=deleted.tenant_id,
+            user_id=user.id,
+            entity_type="region",
+            entity_id=deleted.id,
+            entity_name=deleted.name,
+            obj=region_before,
         )
+
+        # ✅ 4. Публикация события через _publish_event
+        await self._publish_event(db, "sales.region.deleted", deleted, is_deleted=True)
         return deleted
 
     # ==================================================================
@@ -179,6 +229,8 @@ class RegionService:
         db: AsyncSession,
         event_type: str,
         region: SalesRegionModel,
+        *,
+        is_deleted: bool = False,
     ) -> None:
         """
         Публикация события изменения региона для репликации.
@@ -206,7 +258,7 @@ class RegionService:
                 "author_id": str(region.author_id),
                 "or_tags": list(region.or_tags or []),
                 "and_tags": list(region.and_tags or []),
-                "is_deleted": False,
+                "is_deleted": is_deleted,
             },
             ordering_key=f"sales:sales_regions:{region.id}",
         )

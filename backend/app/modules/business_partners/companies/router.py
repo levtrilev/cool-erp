@@ -2,11 +2,12 @@
 и контролем доступа (ТЗ RBAC/ABAC §8)."""
 from typing import cast
 import uuid
+from datetime import datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.core.access.schemas import UserProtocol
 from app.core.auth.dependencies import DBSession, CurrentUser
-from app.core.schemas import ApiResponse, PaginatedResponse
+from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder
 from app.modules.business_partners.companies.crud import crud_company
 from app.modules.business_partners.companies.exceptions import (
     CompanyEditingLockedError,
@@ -16,8 +17,10 @@ from app.modules.business_partners.companies.exceptions import (
 )
 from app.modules.business_partners.companies.schemas import (
     BpCompanyCreateSchema,
+    BpCompanyPositionResponseSchema,
     BpCompanyResponseSchema,
     BpCompanyUpdateSchema,
+    BpCompanySortField,
 )
 from app.modules.business_partners.companies.service import company_service
 
@@ -35,6 +38,7 @@ router = APIRouter(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[BpCompanyResponseSchema]],
+    operation_id="listCompaniesBusinessPartnersCompaniesGet",
 )
 async def list_companies(
     db: DBSession,
@@ -42,8 +46,18 @@ async def list_companies(
     skip: int = 0,
     limit: int = 100,
     search: str | None = None,
+    # ✅ СОРТИРОВКА
+    sort_by: BpCompanySortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    # ✅ ФИЛЬТРЫ
+    filter_section_id: uuid.UUID | None = None,
+    filter_region_id: uuid.UUID | None = None,
+    filter_is_customer: bool | None = None,
+    filter_is_supplier: bool | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
 ) -> ApiResponse[PaginatedResponse[BpCompanyResponseSchema]]:
-    """Список компаний с контролем доступа через AccessService (все 5 слоёв)."""
+    """Список компаний с контролем доступа, фильтрами и сортировкой."""
     items, total = await crud_company.get_multi(
         db,
         user=cast(UserProtocol, session),
@@ -52,10 +66,18 @@ async def list_companies(
         skip=skip,
         limit=limit,
         search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_section_id=filter_section_id,
+        filter_region_id=filter_region_id,
+        filter_is_customer=filter_is_customer,
+        filter_is_supplier=filter_is_supplier,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     return ApiResponse(
         success=True,
-        message="Компании получены",
+        message="Контрагенты получены",
         data=PaginatedResponse(
             items=[BpCompanyResponseSchema.model_validate(i) for i in items],
             total=total,
@@ -65,9 +87,59 @@ async def list_companies(
     )
 
 
+# ✅ ВАЖНО: /{company_id}/position ДО /{company_id} (п.32)
+@router.get(
+    "/{company_id}/position",
+    response_model=ApiResponse[BpCompanyPositionResponseSchema],
+    operation_id="getCompanyPositionBusinessPartnersCompaniesCompanyIdPositionGet",
+)
+async def get_company_position(
+    company_id: uuid.UUID,
+    db: DBSession,
+    session: CurrentUser,
+    search: str | None = None,
+    sort_by: BpCompanySortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_section_id: uuid.UUID | None = None,
+    filter_region_id: uuid.UUID | None = None,
+    filter_is_customer: bool | None = None,
+    filter_is_supplier: bool | None = None,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
+) -> ApiResponse[BpCompanyPositionResponseSchema]:
+    """Позиция записи для умной навигации (ревизия №18). Read-only."""
+    try:
+        position, total = await crud_company.get_position(
+            db,
+            company_id=company_id,
+            user=cast(UserProtocol, session),
+            tenant_id=session.tenant_id,
+            is_superadmin=bool(session.is_superadmin),
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            filter_section_id=filter_section_id,
+            filter_region_id=filter_region_id,
+            filter_is_customer=filter_is_customer,
+            filter_is_supplier=filter_is_supplier,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
+        )
+    except CompanyNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    return ApiResponse(
+        success=True,
+        message="Позиция получена",
+        data=BpCompanyPositionResponseSchema(position=position, total=total),
+    )
+
+
 @router.get(
     "/{company_id}",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="getCompanyBusinessPartnersCompaniesCompanyIdGet",
 )
 async def get_company(
     company_id: uuid.UUID,
@@ -99,6 +171,7 @@ async def get_company(
 @router.post(
     "/",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="createCompanyBusinessPartnersCompaniesPost",
 )
 async def create_company(
     data: BpCompanyCreateSchema,
@@ -130,6 +203,7 @@ async def create_company(
 @router.put(
     "/{company_id}",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="updateCompanyBusinessPartnersCompaniesCompanyIdPut",
 )
 async def update_company(
     company_id: uuid.UUID,
@@ -168,6 +242,7 @@ async def update_company(
 @router.delete(
     "/{company_id}",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="deleteCompanyBusinessPartnersCompaniesCompanyIdDelete",
 )
 async def delete_company(
     company_id: uuid.UUID,
@@ -204,6 +279,7 @@ async def delete_company(
 @router.post(
     "/{company_id}/lock",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="acquireCompanyLockBusinessPartnersCompaniesCompanyIdLockPost",
 )
 async def acquire_company_lock(
     company_id: uuid.UUID,
@@ -238,6 +314,7 @@ async def acquire_company_lock(
 @router.delete(
     "/{company_id}/lock",
     response_model=ApiResponse[BpCompanyResponseSchema],
+    operation_id="releaseCompanyLockBusinessPartnersCompaniesCompanyIdLockDelete",
 )
 async def release_company_lock(
     company_id: uuid.UUID,

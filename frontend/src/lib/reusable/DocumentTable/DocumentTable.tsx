@@ -76,7 +76,7 @@ export interface DocumentTableProps<T, TId extends string = string> {
     emptyState?: React.ReactNode;
 }
 
-const DEFAULT_MAX_HEIGHT_CLASS = "max-h-[calc(100dvh-310px)]";
+const DEFAULT_MAX_HEIGHT_CLASS = "max-h-[calc(100dvh-350px)]";
 const DEFAULT_MIN_HEIGHT_CLASS = "min-h-[340px]";
 
 /**

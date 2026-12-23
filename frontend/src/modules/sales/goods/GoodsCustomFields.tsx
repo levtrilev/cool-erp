@@ -1,3 +1,4 @@
+// frontend/src/modules/sales/goods/GoodsCustomFields.tsx
 import { useCallback } from "react";
 import type { Control, FieldErrors, UseFormSetValue } from "react-hook-form";
 import { Controller } from "react-hook-form";
@@ -11,17 +12,30 @@ import {
 } from "@/api/generated/sales-item-types/sales-item-types";
 import type { GoodFormData } from "./schemas";
 
+// ✅ Стабильный fetchFn (гайд п.4, v2.6) — module-level, ссылка не меняется
+async function fetchItemTypes(params: { skip: number; limit: number; search?: string }) {
+  const response = await getSalesItemTypesSalesItemTypesGet({
+    skip: params.skip,
+    limit: params.limit,
+    search: params.search,
+  });
+  return {
+    items: (response?.data?.items ?? []).map((item) => ({
+      id: item.id,
+      name: item.name,
+    })),
+    total: response?.data?.total ?? 0,
+  };
+}
+
 interface GoodsCustomFieldsProps {
   control: Control<GoodFormData>;
   errors: FieldErrors<GoodFormData>;
   readOnly: boolean;
-  /** Запись в форму из бизнес-логики (автозаполнение base_uom). */
   setValue: UseFormSetValue<GoodFormData>;
-  /** Денормализованное имя типа (Правило №27, №42). */
   itemTypeName?: string;
 }
 
-/** Бизнес-поля карточки товара (рендерятся внутри DocumentFormShell). */
 export const GoodsCustomFields = ({
   control,
   errors,
@@ -29,7 +43,6 @@ export const GoodsCustomFields = ({
   setValue,
   itemTypeName,
 }: GoodsCustomFieldsProps) => {
-  // ✅ P2: base_uom заполняется из выбранного типа номенклатуры
   const syncBaseUom = useCallback(
     (itemTypeId: string): void => {
       if (!itemTypeId) {
@@ -38,7 +51,6 @@ export const GoodsCustomFields = ({
       }
       void (async () => {
         try {
-          // ✅ Path-параметр передаётся позиционно (не как объект).
           const response =
             await getSalesItemTypeSalesItemTypesItemTypeIdGet(itemTypeId);
           setValue("base_uom", response?.data?.base_uom ?? "");
@@ -96,7 +108,9 @@ export const GoodsCustomFields = ({
           </p>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-4">
+
+      {/* ✅ Изменено на grid-cols-1 (на мобилке) и sm:grid-cols-2 (на десктопе) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label>Тип номенклатуры</Label>
           <Controller
@@ -104,18 +118,7 @@ export const GoodsCustomFields = ({
             control={control}
             render={({ field }) => (
               <ReferenceSelect
-                fetchFn={async (params) => {
-                  const response = await getSalesItemTypesSalesItemTypesGet({
-                    skip: params.skip,
-                    limit: params.limit,
-                    search: params.search,
-                  });
-                  const items = (response?.data?.items ?? []).map((item) => ({
-                    id: item.id,
-                    name: item.name,
-                  }));
-                  return { items, total: response?.data?.total ?? 0 };
-                }}
+                fetchFn={fetchItemTypes}
                 queryKey={["sales-item-types"]}
                 value={field.value ?? ""}
                 onValueChange={(value) => {
@@ -123,7 +126,7 @@ export const GoodsCustomFields = ({
                   syncBaseUom(value);
                 }}
                 placeholder="Выберите тип номенклатуры..."
-                selectedLabel={itemTypeName ?? "Выберите тип номенклатуры..."}
+                selectedLabel={itemTypeName}
                 heading="Типы номенклатуры"
                 limit={50}
                 disabled={readOnly}
@@ -143,7 +146,6 @@ export const GoodsCustomFields = ({
                 value={field.value ?? ""}
                 placeholder="—"
                 maxLength={64}
-                // ✅ P2: поле только для чтения, заполняется из типа номенклатуры
                 disabled
               />
             )}

@@ -8,14 +8,19 @@
 ✅ Контракт статусов (правило №39, эталон sales-orders/notes):
 - 403 — недостаточно прав на редактирование (ТЗ §5.4: режим «только чтение»)
 - 423 — документ захвачен другим пользователем (пессимистическая блокировка)
+✅ Ревизия №18 (гайд п.32):
+- GET /{region_id}/position — серверная позиция записи
+- Параметры позиции совпадают с параметрами списка (search, sort_by, sort_order, filter_updated_from/to)
+- Порядок роутов: /{region_id}/position ДО /{region_id}
 """
 
+from datetime import datetime
 from typing import cast
 import uuid
 from fastapi import APIRouter, HTTPException, status
 from app.core.access.schemas import ACCESS_LEVEL_AUTHOR, UserProtocol
 from app.core.auth.dependencies import DBSession, CurrentUser
-from app.core.schemas import ApiResponse, PaginatedResponse
+from app.core.schemas import ApiResponse, PaginatedResponse, SortOrder
 from app.modules.sales.regions.crud import (
     crud_region,
     RegionEditingLockedError,
@@ -24,7 +29,9 @@ from app.modules.sales.regions.crud import (
 )
 from app.modules.sales.regions.schemas import (
     SalesRegionCreateSchema,
+    SalesRegionPositionResponseSchema,
     SalesRegionResponseSchema,
+    SalesRegionSortField,
     SalesRegionUpdateSchema,
 )
 from app.modules.sales.regions.service import region_service
@@ -41,6 +48,7 @@ router = APIRouter(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[SalesRegionResponseSchema]],
+    operation_id="listRegionsSalesRegionsGet",
 )
 async def list_regions(
     db: DBSession,
@@ -48,6 +56,10 @@ async def list_regions(
     skip: int = 0,
     limit: int = 100,
     search: str | None = None,
+    sort_by: SalesRegionSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
 ) -> ApiResponse[PaginatedResponse[SalesRegionResponseSchema]]:
     """
     Список регионов с фильтрацией через AccessService.
@@ -63,6 +75,10 @@ async def list_regions(
         skip=skip,
         limit=limit,
         search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        filter_updated_from=filter_updated_from,
+        filter_updated_to=filter_updated_to,
     )
     return ApiResponse(
         success=True,
@@ -77,11 +93,58 @@ async def list_regions(
 
 
 # ==================================================================
+# ✅ РЕВИЗИЯ №18: ПОЗИЦИЯ ЗАПИСИ (гайд п.32)
+# ⚠️ Порядок роутов: /{region_id}/position ДО /{region_id}
+# ==================================================================
+@router.get(
+    "/{region_id}/position",
+    response_model=ApiResponse[SalesRegionPositionResponseSchema],
+    operation_id="getRegionPositionSalesRegionsRegionIdPositionGet",
+)
+async def get_region_position(
+    region_id: uuid.UUID,
+    db: DBSession,
+    session: CurrentUser,
+    search: str | None = None,
+    sort_by: SalesRegionSortField | None = None,
+    sort_order: SortOrder = SortOrder.ASC,
+    filter_updated_from: datetime | None = None,
+    filter_updated_to: datetime | None = None,
+) -> ApiResponse[SalesRegionPositionResponseSchema]:
+    """Позиция записи для умной навигации (ревизия №18). Read-only.
+
+    Параметры совпадают с параметрами списка: search, sort_by, sort_order,
+    filter_updated_from/to. Возвращает 404, если запись невидима или не существует.
+    """
+    try:
+        position, total = await crud_region.get_position(
+            db,
+            region_id=region_id,
+            user=cast(UserProtocol, session),
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            filter_updated_from=filter_updated_from,
+            filter_updated_to=filter_updated_to,
+        )
+    except RegionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    return ApiResponse(
+        success=True,
+        message="Позиция получена",
+        data=SalesRegionPositionResponseSchema(position=position, total=total),
+    )
+
+
+# ==================================================================
 # СОЗДАНИЕ
 # ==================================================================
 @router.post(
     "/",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="createRegionSalesRegionsPost",
 )
 async def create_region(
     data: SalesRegionCreateSchema,
@@ -124,6 +187,7 @@ async def create_region(
 @router.get(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="getRegionSalesRegionsRegionIdGet",
 )
 async def get_region(
     region_id: uuid.UUID,
@@ -157,6 +221,7 @@ async def get_region(
 @router.put(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="updateRegionSalesRegionsRegionIdPut",
 )
 async def update_region(
     region_id: uuid.UUID,
@@ -279,6 +344,7 @@ async def update_region(
 @router.delete(
     "/{region_id}",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="deleteRegionSalesRegionsRegionIdDelete",
 )
 async def delete_region(
     region_id: uuid.UUID,
@@ -338,6 +404,7 @@ async def delete_region(
 @router.post(
     "/{region_id}/lock",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="acquireRegionLockSalesRegionsRegionIdLockPost",
 )
 async def acquire_region_lock(
     region_id: uuid.UUID,
@@ -393,6 +460,7 @@ async def acquire_region_lock(
 @router.delete(
     "/{region_id}/lock",
     response_model=ApiResponse[SalesRegionResponseSchema],
+    operation_id="releaseRegionLockSalesRegionsRegionIdLockDelete",
 )
 async def release_region_lock(
     region_id: uuid.UUID,
