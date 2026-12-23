@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import async_session
 from app.core.events.models import (
@@ -39,6 +39,13 @@ class Replicator:
     MAX_ATTEMPTS: int = 5           # Максимум попыток обработки задачи
     MAX_RETRY_DELAY: int = 60       # Максимальная задержка (секунды)
 
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
+        # Фабрика сессий инъектируется в тестах; по умолчанию — фабрика приложения
+        self._session_factory = session_factory or async_session
+
     async def run(self) -> None:
         """Главный цикл репликатора."""
         logger.info("[Replicator] Запуск фонового процесса репликации")
@@ -59,7 +66,7 @@ class Replicator:
 
     async def _process_outbox(self) -> None:
         """Обработка необработанных событий из core_outbox."""
-        async with async_session() as db:
+        async with self._session_factory() as db:
             stmt = (
                 select(CoreOutboxModel)
                 .where(CoreOutboxModel.processed == False)  # noqa: E712
@@ -139,7 +146,7 @@ class Replicator:
 
     async def _process_tasks(self) -> None:
         """Применение задач из очереди со строгим порядком."""
-        async with async_session() as db:
+        async with self._session_factory() as db:
             # Выборка задач, готовых к применению:
             # sequence_no = last_applied_sequence + 1
             stmt = text("""
@@ -157,6 +164,20 @@ class Replicator:
                       -- Есть запись и это следующая задача
                       (p.last_applied_sequence IS NOT NULL
                        AND t.sequence_no = p.last_applied_sequence + 1)
+                      OR
+                      -- Устойчивость к разрывам (ТЗ §6.4): незавершённых
+                      -- предшественников в группе нет (например, их удалила
+                      -- деструктивная остановка) — задача применяется как
+                      -- текущая первая, но не ниже уже применённого
+                      (NOT EXISTS (
+                          SELECT 1 FROM core_replication_tasks t2
+                          WHERE t2.ordering_key = t.ordering_key
+                            AND t2.target_domain = t.target_domain
+                            AND t2.sequence_no < t.sequence_no
+                            AND t2.status IN ('pending', 'waiting', 'processing', 'failed')
+                      )
+                      AND (p.last_applied_sequence IS NULL
+                           OR t.sequence_no > p.last_applied_sequence))
                   )
                 ORDER BY t.created_at ASC
                 LIMIT :batch_size
@@ -168,6 +189,7 @@ class Replicator:
             if not rows:
                 # Обновляем статус "ожидающих" задач (у которых предыдущая ещё не применена)
                 await self._mark_waiting_tasks(db)
+                await db.commit()
                 return
 
             for row in rows:
@@ -205,6 +227,16 @@ class Replicator:
                   WHERE pz.tenant_id = t.tenant_id
                     AND pz.aggregate_type = t.aggregate_type
                     AND pz.target_domain = t.target_domain
+              )
+              -- В waiting переводим только задачи с незавершённым
+              -- предшественником; задачи без предшественников готовы к
+              -- применению (gap-терпимость, ТЗ §6.4) и остаются pending
+              AND EXISTS (
+                  SELECT 1 FROM core_replication_tasks t2
+                  WHERE t2.ordering_key = t.ordering_key
+                    AND t2.target_domain = t.target_domain
+                    AND t2.sequence_no < t.sequence_no
+                    AND t2.status IN ('pending', 'waiting', 'processing', 'failed')
               )
         """)
         await db.execute(stmt)
@@ -280,11 +312,27 @@ class Replicator:
             task.processed_at = datetime.now(timezone.utc)
             return
 
-        # Задача ещё не готова (предыдущая не применена)
+        # Задача ещё не готова: есть незавершённый предшественник. Если
+        # предшественников нет (разрыв после деструктивной остановки),
+        # применяем задачу как текущую первую (gap-терпимость, ТЗ §6.4).
         if task.sequence_no > expected_seq:
-            task.status = "waiting"
-            task.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
-            return
+            predecessor_stmt = (
+                select(CoreReplicationTaskModel.id)
+                .where(
+                    CoreReplicationTaskModel.ordering_key == task.ordering_key,
+                    CoreReplicationTaskModel.target_domain == task.target_domain,
+                    CoreReplicationTaskModel.sequence_no < task.sequence_no,
+                    CoreReplicationTaskModel.status.in_(
+                        ["pending", "waiting", "processing", "failed"]
+                    ),
+                )
+                .limit(1)
+            )
+            predecessor_result = await db.execute(predecessor_stmt)
+            if predecessor_result.first() is not None:
+                task.status = "waiting"
+                task.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+                return
 
         # Применяем
         task.status = "processing"

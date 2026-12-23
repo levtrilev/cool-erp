@@ -159,6 +159,11 @@ class SubscriptionResponseSchema(BaseModel):
     updated_at: datetime
     # Есть ли класс обработчика в каталоге (ТЗ §4.1: без класса задачи не создаются)
     handler_registered: bool
+    # Счётчики строки подписки (tenant-скоуп зрителя: админ — свой tenant,
+    # суперадмин — все тенанты). None — счётчик не вычислим: lagging_count —
+    # нет провайдера догона; replica_count — нет обработчика в каталоге.
+    lagging_count: int | None = None
+    replica_count: int | None = None
 
 
 class PauseResponseSchema(BaseModel):

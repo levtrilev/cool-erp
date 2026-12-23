@@ -1,7 +1,9 @@
 // Страница администратора репликации (ТЗ replication_admin_ui_1.0 §6–§7).
-// Свёрнутый режим — карточки сводки; развёрнутый — иерархия L1→L2 + таблица
-// задач (L3) с комбинируемыми фильтрами. Управление подписками — суперадмин;
-// пауза/возобновление/догон — админ (свой tenant) и суперадмин (любой).
+// Карточки сводки + объединённая панель «Все подписки репликации» (иерархия
+// L1→L2 со строками подписок и действиями) + таблица задач (L3) с комбинируемыми
+// фильтрами. Управление подписками — суперадмин; догон из строки подписки —
+// админ (свой tenant) и суперадмин (все тенанты); пауза/возобновление —
+// карточка «Паузы и догон».
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -20,6 +22,7 @@ import {
 import { ChevronDown, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { useGetCurrentUserAuthUserGet } from "@/api/generated/authentication/authentication";
 import {
+  useCatchUpReplicationCatchUpPost,
   useGetSummaryReplicationSummaryGet,
   useListSubscriptionsReplicationSubscriptionsGet,
   useListTasksReplicationTasksGet,
@@ -38,10 +41,12 @@ import { PauseControls } from "./PauseControls";
 import { DocumentViewerModal } from "./DocumentViewerModal";
 import { DisableModal } from "./DisableModal";
 import { invalidateReplicationQueries } from "./replicationCache";
+import { extractReplicationError } from "./replicationErrors";
 import { STATUS_LABELS } from "./replication.constants";
 
 const NONE = "__none__";
-const PAGE_SIZE = 20;
+// 10 строк — таблица задач умещается на экране без прокрутки
+const PAGE_SIZE = 10;
 // Догон и другие действия репликатора асинхронны: endpoint только публикует
 // события, а задачи создаются фоновым циклом (POLL_INTERVAL=2s). Периодический
 // refetch показывает их в сводке и списке без ручного обновления страницы.
@@ -60,8 +65,13 @@ export const ReplicationAdminPage = () => {
   const [periodTo, setPeriodTo] = useState("");
   const [page, setPage] = useState(1);
 
-  // свёрнутый/развёрнутый режим сводки
-  const [expanded, setExpanded] = useState(false);
+  // объединённая панель «Все подписки репликации»: открыта по умолчанию
+  // (домены видны сразу, подписки — по клику на домен)
+  const [panelOpen, setPanelOpen] = useState(true);
+  // идёт догон из строки подписки: кнопки «Догнать» отключаются
+  const [catchUpBusy, setCatchUpBusy] = useState(false);
+  // ошибка действия строки (догон)
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // модальные окна (суперадмин)
   const [createOpen, setCreateOpen] = useState(false);
@@ -108,7 +118,14 @@ export const ReplicationAdminPage = () => {
       refetchInterval: MONITORING_REFRESH_INTERVAL_MS,
     },
   });
-  const subsQuery = useListSubscriptionsReplicationSubscriptionsGet();
+  // Счётчики подписок зависят от состояния реплики, которое репликатор
+  // обновляет асинхронно (~2 c после «Догнать»): периодический refetch
+  // держит бейджи «Отставших»/«В реплике» в актуальном состоянии
+  const subsQuery = useListSubscriptionsReplicationSubscriptionsGet({
+    query: {
+      refetchInterval: MONITORING_REFRESH_INTERVAL_MS,
+    },
+  });
 
   const patchMutation = useUpdateSubscriptionReplicationSubscriptionsSubIdPatch({
     mutation: {
@@ -116,8 +133,40 @@ export const ReplicationAdminPage = () => {
     },
   });
 
+  // «Догнать» в строке подписки: tenant_id=null — суперадмин догоняет все
+  // тенанты, админ — сервер принудительно берёт его tenant (ТЗ §7)
+  const catchUpMutation = useCatchUpReplicationCatchUpPost({
+    mutation: {
+      onSuccess: () => invalidateReplicationQueries(queryClient),
+      onError: (err) => setActionError(extractReplicationError(err)),
+      onSettled: () => setCatchUpBusy(false),
+    },
+  });
+
   const refreshAll = () => {
     invalidateReplicationQueries(queryClient);
+  };
+
+  const subs = subsQuery.data?.data ?? [];
+
+  const handleToggleActive = (sub: SubscriptionResponseSchema) => {
+    if (sub.is_active) {
+      setDisableTarget(sub);
+    } else {
+      patchMutation.mutate({ subId: sub.id, data: { is_active: true } });
+    }
+  };
+
+  const handleCatchUp = (sub: SubscriptionResponseSchema) => {
+    setActionError(null);
+    setCatchUpBusy(true);
+    catchUpMutation.mutate({
+      data: {
+        aggregate_type: sub.aggregate_type,
+        target_domain: sub.target_domain,
+        tenant_id: null,
+      },
+    });
   };
 
   const selectType = (agg: string) => {
@@ -154,30 +203,44 @@ export const ReplicationAdminPage = () => {
       {/* Сводка (свёрнутый режим) */}
       <ReplicationSummaryCards summary={summary} />
 
-      {/* Иерархия L1→L2 (развёрнутый режим) */}
-      <div>
-        <button
-          type="button"
-          className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? (
-            <ChevronDown className="h-4 w-4" />
-          ) : (
-            <ChevronRight className="h-4 w-4" />
-          )}
-          {expanded ? "Свернуть иерархию" : "Развернуть иерархию по доменам"}
-        </button>
-        {expanded && (
-          <div className="mt-2">
+      {/* Объединённая панель: иерархия по доменам + строки подписок (ТЗ §6.2) */}
+      <Card>
+        <CardHeader className="pb-2">
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 text-left"
+            onClick={() => setPanelOpen((v) => !v)}
+          >
+            {panelOpen ? (
+              <ChevronDown className="h-4 w-4 shrink-0" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            )}
+            <CardTitle className="text-base">
+              Все подписки репликации
+            </CardTitle>
+          </button>
+        </CardHeader>
+        {panelOpen && (
+          <CardContent className="space-y-3">
+            {actionError && (
+              <p className="text-sm text-destructive">{actionError}</p>
+            )}
             <ReplicationHierarchy
               domains={summary?.domains ?? []}
+              subs={subs}
+              isSuperadmin={isSuperadmin}
               onSelectType={selectType}
               selectedType={aggregateType === NONE ? null : aggregateType}
+              onToggleActive={handleToggleActive}
+              onStop={setStopTarget}
+              onCatchUp={handleCatchUp}
+              catchUpBusy={catchUpBusy}
+              togglePending={patchMutation.isPending}
             />
-          </div>
+          </CardContent>
         )}
-      </div>
+      </Card>
 
       {/* Фильтры + таблица задач (L3) */}
       <Card>
@@ -271,71 +334,6 @@ export const ReplicationAdminPage = () => {
 
       {/* Паузы и догон */}
       <PauseControls isSuperadmin={isSuperadmin} />
-
-      {/* Подписки (суперадмин: start/stop/вкл-выкл; просмотр — все) */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Подписки репликации</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-2">
-            {(subsQuery.data?.data ?? []).length === 0 && (
-              <p className="text-sm text-muted-foreground">Подписок нет.</p>
-            )}
-            {(subsQuery.data?.data ?? []).map((sub) => (
-              <div
-                key={sub.id}
-                className="flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-sm"
-              >
-                <span className="font-medium">
-                  {sub.source_domain} → {sub.target_domain}
-                </span>
-                <span className="text-muted-foreground">
-                  {sub.aggregate_type} · {sub.target_table}
-                </span>
-                {!sub.handler_registered && (
-                  <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-100">
-                    нет обработчика
-                  </Badge>
-                )}
-                <Badge variant={sub.is_active ? "default" : "outline"}>
-                  {sub.is_active ? "активна" : "выключена"}
-                </Badge>
-                {isSuperadmin && (
-                  <div className="ml-auto flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={patchMutation.isPending}
-                      onClick={() =>
-                        sub.is_active
-                          ? setDisableTarget(sub)
-                          : patchMutation.mutate({
-                              subId: sub.id,
-                              data: { is_active: true },
-                            })
-                      }
-                    >
-                      {sub.is_active
-                        ? "Выключить(сохранить данные)"
-                        : "Включить"}
-                    </Button>
-                    {sub.is_active && (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => setStopTarget(sub)}
-                      >
-                        Выключить(удалить данные)
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
 
       <SubscriptionModal
         open={createOpen}

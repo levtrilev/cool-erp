@@ -22,6 +22,7 @@ import {
 } from "@/api/generated/replication-admin/replication-admin";
 import { useReadTenantsTenantsGet } from "@/api/generated/tenants/tenants";
 import { invalidateReplicationQueries } from "./replicationCache";
+import { extractReplicationError } from "./replicationErrors";
 
 interface Props {
   isSuperadmin: boolean;
@@ -49,6 +50,16 @@ export const PauseControls = ({ isSuperadmin }: Props) => {
     (s) => `${s.aggregate_type}|${s.target_domain}` === pairKey,
   );
 
+  // Имя тенанта по id для строк «Активные паузы» (GET /tenants доступен
+  // всем: суперадмин — все организации, админ — своя)
+  const tenantNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const tenant of tenantsQuery.data?.data?.items ?? []) {
+      map.set(tenant.id, tenant.name);
+    }
+    return map;
+  }, [tenantsQuery.data]);
+
   const refresh = () => {
     invalidateReplicationQueries(queryClient);
   };
@@ -56,19 +67,19 @@ export const PauseControls = ({ isSuperadmin }: Props) => {
   const pauseMutation = useCreatePauseReplicationPausesPost({
     mutation: {
       onSuccess: refresh,
-      onError: (err) => setError(extractError(err)),
+      onError: (err) => setError(extractReplicationError(err)),
     },
   });
   const resumeMutation = useDeletePauseReplicationPausesPauseIdDelete({
     mutation: {
       onSuccess: refresh,
-      onError: (err) => setError(extractError(err)),
+      onError: (err) => setError(extractReplicationError(err)),
     },
   });
   const catchUpMutation = useCatchUpReplicationCatchUpPost({
     mutation: {
       onSuccess: refresh,
-      onError: (err) => setError(extractError(err)),
+      onError: (err) => setError(extractReplicationError(err)),
     },
   });
 
@@ -173,7 +184,7 @@ export const PauseControls = ({ isSuperadmin }: Props) => {
                 {pause.aggregate_type} → {pause.target_domain}
               </Badge>
               <span className="text-muted-foreground">
-                tenant: {pause.tenant_id}
+                tenant: {tenantNames.get(pause.tenant_id) ?? pause.tenant_id}
               </span>
               {pause.note && (
                 <span className="text-muted-foreground">({pause.note})</span>
@@ -195,13 +206,3 @@ export const PauseControls = ({ isSuperadmin }: Props) => {
     </Card>
   );
 };
-
-function extractError(err: unknown): string {
-  const detail = (err as { response?: { data?: { detail?: unknown } } }).response
-    ?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (detail && typeof detail === "object" && "message" in detail) {
-    return String((detail as { message: unknown }).message);
-  }
-  return JSON.stringify(detail ?? err);
-}

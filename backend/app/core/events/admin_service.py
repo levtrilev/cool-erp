@@ -18,7 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.domains.models import DomainModel
 from app.core.doctypes.models import DoctypeModel
-from app.core.events.backfill import get_backfill_provider, run_backfill
+from app.core.events.backfill import (
+    get_backfill_provider,
+    get_pair_stats,
+    run_backfill,
+)
 from app.core.events.handlers import (
     HANDLER_CATALOG,
     get_last_sync_report,
@@ -234,24 +238,6 @@ class ReplicationAdminService:
             row.aggregate_type: row.cnt for row in stuck_rows.all()
         }
 
-        # карта aggregate_type → (домен-мастер, имя типа)
-        domain_map: dict[str, tuple[str, str | None]] = {}
-        if type_status:
-            dt_rows = await db.execute(
-                select(
-                    DoctypeModel.doctype,
-                    DoctypeModel.doctype_name,
-                    DomainModel.name,
-                )
-                .join(
-                    DomainModel,
-                    DoctypeModel.domain_id == DomainModel.id,
-                )
-                .where(DoctypeModel.doctype.in_(list(type_status)))
-            )
-            for row in dt_rows.all():
-                domain_map[row.doctype] = (row.name, row.doctype_name)
-
         # подписки для L2 (платформенный уровень, группировка по aggregate_type)
         all_subs = (
             await db.execute(select(CoreReplicationSubscriptionModel))
@@ -270,22 +256,53 @@ class ReplicationAdminService:
         subs_total = len(all_subs)
         subs_active = sum(1 for s in all_subs if s.is_active)
 
+        # Типы иерархии: все типы, у которых есть задачи ИЛИ подписки.
+        # Типы только с подписками видны с нулевыми счётчиками — иначе
+        # остановленная подписка (её задачи удалены) исчезала бы из
+        # иерархии, и включить её обратно из интерфейса было бы нельзя.
+        hierarchy_types = set(type_status) | set(subs_by_type)
+
+        # карта aggregate_type → (домен-мастер, имя типа)
+        domain_map: dict[str, tuple[str, str | None]] = {}
+        if hierarchy_types:
+            dt_rows = await db.execute(
+                select(
+                    DoctypeModel.doctype,
+                    DoctypeModel.doctype_name,
+                    DomainModel.name,
+                )
+                .join(
+                    DomainModel,
+                    DoctypeModel.domain_id == DomainModel.id,
+                )
+                .where(DoctypeModel.doctype.in_(list(hierarchy_types)))
+            )
+            for row in dt_rows.all():
+                domain_map[row.doctype] = (row.name, row.doctype_name)
+
         # иерархия L1→L2
         is_superuser = _is_superuser(user)
         by_domain: dict[str, DomainSummarySchema] = {}
         overall_status: dict[str, int] = {}
         overall_stuck = 0
-        for agg_type, status_map in type_status.items():
+        for agg_type in hierarchy_types:
+            status_map = type_status.get(agg_type, {})
             for st, cnt in status_map.items():
                 overall_status[st] = overall_status.get(st, 0) + cnt
             stuck = stuck_by_type.get(agg_type, 0)
             overall_stuck += stuck
 
-            domain_name, doctype_name = domain_map.get(
-                agg_type, (UNRECOGNIZED_DOMAIN, None)
-            )
-            if domain_name == UNRECOGNIZED_DOMAIN and not is_superuser:
+            if agg_type in domain_map:
+                domain_name, doctype_name = domain_map[agg_type]
+            elif agg_type in subs_by_type:
+                # тип вне реестра doctypes, но с подпиской — группируем
+                # по исходному домену из подписки (ТЗ §6.2)
+                domain_name = subs_by_type[agg_type][0].source_domain
+                doctype_name = None
+            elif is_superuser:
                 # служебная группа видна только суперадмину (ТЗ §6.2)
+                domain_name, doctype_name = UNRECOGNIZED_DOMAIN, None
+            else:
                 continue
 
             counts = _counts_from_status_map(status_map)
@@ -328,13 +345,19 @@ class ReplicationAdminService:
         last_report = get_last_sync_report()
         configuration_error = bool(last_report and last_report.configuration_error)
 
+        # Детерминированный порядок (GROUP BY без ORDER BY в БД порядок не
+        # гарантирует): домены — по имени, типы внутри домена — по aggregate_type
+        domains = sorted(by_domain.values(), key=lambda d: d.domain)
+        for dom in domains:
+            dom.types.sort(key=lambda t: t.aggregate_type)
+
         return ReplicationSummarySchema(
             counts=overall_counts,
             subscriptions_active=subs_active,
             subscriptions_total=subs_total,
             pauses_active=pauses_active,
             configuration_error=configuration_error,
-            domains=list(by_domain.values()),
+            domains=domains,
         )
 
     # ============================================================
@@ -375,7 +398,10 @@ class ReplicationAdminService:
         rows = await db.execute(
             select(CoreReplicationTaskModel)
             .where(*filters)
-            .order_by(CoreReplicationTaskModel.created_at.desc())
+            .order_by(
+                CoreReplicationTaskModel.created_at.desc(),
+                CoreReplicationTaskModel.id.desc(),
+            )
             .offset(skip)
             .limit(limit)
         )
@@ -405,15 +431,28 @@ class ReplicationAdminService:
     async def list_subscriptions(
         self,
         db: AsyncSession,
+        *,
+        user: UserModel,
     ) -> list[SubscriptionResponseSchema]:
-        """Список подписок + признак «обработчик зарегистрирован»."""
+        """Список подписок + признак «обработчик зарегистрирован» + счётчики.
+
+        Счётчики (отстающие записи, активные строки реплики) — в tenant-скоупе
+        зрителя: админ — свой tenant, суперадмин — все тенанты (как догон).
+        """
+        scope = _resolve_tenant_scope(user, None)
+        # created_at может совпадать (например, seed одним INSERT) — id даёт
+        # детерминированный тай-брейкер: порядок выдачи никогда не меняется
         rows = await db.execute(
             select(CoreReplicationSubscriptionModel).order_by(
-                CoreReplicationSubscriptionModel.created_at
+                CoreReplicationSubscriptionModel.created_at,
+                CoreReplicationSubscriptionModel.id,
             )
         )
         result: list[SubscriptionResponseSchema] = []
         for sub in rows.scalars().all():
+            stats = await get_pair_stats(
+                db, sub.aggregate_type, sub.target_domain, scope
+            )
             result.append(
                 SubscriptionResponseSchema(
                     id=sub.id,
@@ -427,6 +466,8 @@ class ReplicationAdminService:
                     handler_registered=(
                         (sub.target_domain, sub.aggregate_type) in HANDLER_CATALOG
                     ),
+                    lagging_count=stats.lagging_count,
+                    replica_count=stats.replica_count,
                 )
             )
         return result
@@ -751,7 +792,12 @@ class ReplicationAdminService:
         stmt = select(CoreReplicationPauseModel)
         if scope is not None:
             stmt = stmt.where(CoreReplicationPauseModel.tenant_id == scope)
-        rows = await db.execute(stmt.order_by(CoreReplicationPauseModel.paused_at.desc()))
+        rows = await db.execute(
+            stmt.order_by(
+                CoreReplicationPauseModel.paused_at.desc(),
+                CoreReplicationPauseModel.id.desc(),
+            )
+        )
         return [PauseResponseSchema.model_validate(p) for p in rows.scalars().all()]
 
     async def create_pause(

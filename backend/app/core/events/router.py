@@ -184,9 +184,12 @@ async def list_subscriptions(
     user: AdminOrSuperUser,
     db: DBSession,
 ) -> ApiResponse[list[SubscriptionResponseSchema]]:
-    """Список подписок (просмотр — админ или суперадмин)."""
+    """Список подписок (просмотр — админ или суперадмин).
+
+    Счётчики «Отставших» и «В реплике» — в tenant-скоупе зрителя.
+    """
     try:
-        subs = await admin_service.list_subscriptions(db)
+        subs = await admin_service.list_subscriptions(db, user=user)
     except Exception as exc:
         _raise_http(exc)
     return ApiResponse(success=True, message="Подписки получены", data=subs)

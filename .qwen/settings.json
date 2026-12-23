@@ -74,11 +74,15 @@
     ],
     "allow": [
       "Edit(**)",
-      "Wright(**)",
+      "Write(**)",
       "Bash(git *)",
       "Bash(python *)",
+      "Bash(pytest *)",
+      "Bash(npm test*)",
+      "Bash(npm run *)",
+      "Bash(*pytest*)",
       "Bash(c:\\21\\coolerp\\backend\\.venv\\scripts\\python.exe *)",
-      "Bash(npm run *)"
+      "Bash(backend\\.venv\\scripts\\python.exe *)"
     ]
   }
 }
