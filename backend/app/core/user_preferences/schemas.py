@@ -8,8 +8,8 @@ from typing import Literal, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Рекурсивный JSON-тип для JSONB без Any (Правило №44).
-JsonPrimitive: TypeAlias = str | int | float | bool | None
-JsonValue: TypeAlias = JsonPrimitive | list["JsonValue"] | dict[str, "JsonValue"]
+type JsonPrimitive = str | int | float | bool | None
+type JsonValue = JsonPrimitive | list[JsonValue] | dict[str, JsonValue]
 
 ThemeMode: TypeAlias = Literal["light", "dark", "system"]
 NavigationLayout: TypeAlias = Literal["sidebar", "topbar"]
@@ -71,6 +71,7 @@ class TablePreferenceSchema(BaseModel):
     search: str = Field(default="", max_length=512)
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=15, ge=1, le=200)
+    header_filters: dict[str, JsonValue] | None = None 
 
     @field_validator("column_states")
     @classmethod
