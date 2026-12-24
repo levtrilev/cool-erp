@@ -37,6 +37,7 @@ _SYSTEM_TENANT_ID = uuid.UUID(int=0)
     "/login",
     status_code=status.HTTP_200_OK,
     response_model=ApiResponse[UserResponseSchema],
+    operation_id="loginAuthLoginPost",
 )
 async def login(
     request: Request,
@@ -162,6 +163,7 @@ async def login(
 @router.post(
     "/logout",
     response_model=ApiResponse[dict[str, str]],
+    operation_id="logoutAuthLogoutPost",
 )
 async def logout(
     request: Request,
@@ -224,6 +226,7 @@ async def logout(
 @router.get(
     "/user",
     response_model=ApiResponse[UserResponseSchema],
+    operation_id="getCurrentUserAuthUserGet",
 )
 async def get_current_user(
     current_user: CurrentUser,
