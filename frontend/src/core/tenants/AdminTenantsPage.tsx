@@ -355,11 +355,25 @@ export function AdminTenantsPage() {
           await refetch();
           setDeleteTenantId(null);
         },
-        onError: () => {
+        onError: (error: unknown) => {
+          let message = "Не удалось удалить организацию";
+
+          if (error && typeof error === "object" && "response" in error) {
+            const response = (error as { response?: { data?: { detail?: unknown } } }).response;
+            const detail = response?.data?.detail;
+
+            // ✅ Показываем причину из бэкенда (ValueError → 400 с понятным текстом)
+            if (typeof detail === "string") {
+              message = detail;
+            } else if (Array.isArray(detail) && detail.length > 0) {
+              message = (detail[0] as { msg?: string }).msg || message;
+            }
+          }
+
           toast({
             variant: "destructive",
             title: "Ошибка",
-            description: "Не удалось удалить организацию",
+            description: message,
           });
         },
       },

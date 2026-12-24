@@ -23,7 +23,12 @@ class TenantService:
         tenant_id: uuid.UUID,
         current_session: UserProtocol,
     ) -> TenantModel:
-        """Удаление организации с аудитом (только если нет пользователей)."""
+        """Удаление организации с аудитом.
+
+        Блокируется только наличием пользователей организации. Инфраструктурные
+        зависимости (permissions, roles, sections) удаляются каскадно в той же
+        транзакции; связанные бизнес-записи по-прежнему блокируются FK.
+        """
         if not current_session.is_superadmin:
             raise PermissionError("Удаление организаций доступно только суперадмину")
 

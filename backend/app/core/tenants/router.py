@@ -269,7 +269,8 @@ async def delete_tenant(
     session: CurrentUser,
 ) -> ApiResponse[dict[str, str]]:
     """
-    Удаление организации (только если в ней нет пользователей).
+    Удаление организации (только если в ней нет пользователей;
+    permissions/roles/sections удаляются каскадно).
     """
     try:
         deleted_tenant = await tenant_service.delete(

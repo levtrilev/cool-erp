@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/use-toast";
 import { ReferenceSelect } from "@/lib/reusable/ReferenceSelect";
 
@@ -26,6 +27,7 @@ const createUserSchema = z.object({
   email: z.string().email("Некорректный email"),
   password: z.string().min(8, "Пароль должен содержать минимум 8 символов"),
   tenant_id: z.string().min(1, "Выберите организацию").uuid("Некорректный ID организации"),
+  is_admin: z.boolean(),
 });
 
 type CreateUserFormData = z.infer<typeof createUserSchema>;
@@ -57,6 +59,7 @@ export const CreateUserModal = ({
       email: "",
       password: "",
       tenant_id: "", // ✅ Строка по умолчанию
+      is_admin: false,
     },
   });
 
@@ -75,16 +78,16 @@ export const CreateUserModal = ({
           email: data.email,
           password: data.password,
           tenant_id: data.tenant_id,
-          is_admin: false,
+          is_admin: data.is_admin,
           is_superadmin: false,
         },
       },
       {
-        onSuccess: async (response: unknown) => {
-          // ✅ Безопасное извлечение ID из ответа
-          const newId = response && typeof response === "object" && "id" in response 
-            ? (response as { id: string }).id 
-            : undefined;
+        onSuccess: async (response) => {
+          // customInstance снимает обёртку AxiosResponse; бизнес-обёртка ApiResponse<T>
+          // сохраняется — id созданного пользователя лежит в response.data.id
+          // (см. комментарий в custom-instance.ts)
+          const newId = response?.data?.id;
 
           if (!newId) {
             toast({
@@ -204,6 +207,28 @@ export const CreateUserModal = ({
                 {errors.tenant_id.message}
               </p>
             )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Controller
+              name="is_admin"
+              control={control}
+              render={({ field }) => (
+                <Checkbox
+                  id="create-user-is-admin"
+                  checked={field.value === true}
+                  onCheckedChange={(checked) =>
+                    field.onChange(checked === true)
+                  }
+                />
+              )}
+            />
+            <Label
+              htmlFor="create-user-is-admin"
+              className="cursor-pointer font-normal"
+            >
+              Администратор
+            </Label>
           </div>
 
           <DialogFooter className="gap-2">

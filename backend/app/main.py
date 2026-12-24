@@ -57,9 +57,6 @@ from app.core.currencies.router import router as currencies_router
 from app.core.user_preferences.router import router as user_preferences_router
 from app.modules.sales.item_types.router import router as sales_item_types_router
 
-# Хранилище сессий в оперативной памяти сервера (токен -> метаданные)
-sessions_storage: dict[str, dict[str, str | int | bool]] = {}
-
 register_all_replication_handlers()
 register_all_backfill_providers()
 

@@ -20,6 +20,7 @@ import { readTenantsTenantsGet } from "@/api/generated/tenants/tenants";
 import { useEffect, useState } from "react";
 import { Plus, Tag, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { UserResponseSchema } from "@/api/generated/coolERP.schemas";
 import { useUpdateUserUsersUserIdPut } from "@/api/generated/users/users";
 // import { ReadUsersUsersGetResponse } from "@/api/generated/zod/users/users.schema";
@@ -38,6 +39,7 @@ const editUserSchema = z.object({
     .or(z.literal("")),
   tenant_id: z.string().uuid("Выберите организацию"),
   tags: z.array(z.string()).optional(),
+  is_admin: z.boolean(),
 });
 
 type EditUserFormData = z.infer<typeof editUserSchema>;
@@ -88,6 +90,7 @@ export const EditUserModal = ({
       email: "",
       password: "",
       tenant_id: "",
+      is_admin: false,
     },
   });
 
@@ -103,6 +106,7 @@ export const EditUserModal = ({
         password: "",
         tenant_id: user.tenant_id || "", // ✅ Controller автоматически подхватит это значение
         tags: (user as unknown as { tags?: string[] })?.tags ?? [],
+        is_admin: user.is_admin ?? false,
       });
     }
   }, [open, user, reset]);
@@ -152,6 +156,10 @@ export const EditUserModal = ({
       ...(data.password ? { password: data.password } : {}),
       tenant_id: data.tenant_id,
       tags: data.tags ?? [],
+      // is_admin шлём только при изменении — чтобы не засорять аудит diff'ами
+      ...(data.is_admin !== (user.is_admin ?? false)
+        ? { is_admin: data.is_admin }
+        : {}),
     };
 
     updateUserMutation.mutate(
@@ -374,6 +382,28 @@ export const EditUserModal = ({
                 );
               }}
             />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Controller
+              name="is_admin"
+              control={control}
+              render={({ field }) => (
+                <Checkbox
+                  id="edit-user-is-admin"
+                  checked={field.value === true}
+                  onCheckedChange={(checked) =>
+                    field.onChange(checked === true)
+                  }
+                />
+              )}
+            />
+            <Label
+              htmlFor="edit-user-is-admin"
+              className="cursor-pointer font-normal"
+            >
+              Администратор
+            </Label>
           </div>
 
           <DialogFooter className="gap-2">

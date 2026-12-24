@@ -1,19 +1,21 @@
 """backend/app/core/users/crud.py"""
 import uuid
-from typing import Any, Optional
+from typing import Optional
 
 import bcrypt
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth.models import UserSession
 from app.core.crud.base import CRUDBase
 from app.core.tenants.models import TenantModel
 from app.core.users.models import UserModel
 from app.core.users.schemas import UserRegisterSchema, UserUpdateSchema
 
-# Глобальное хранилище сессий (в памяти: {session_id: {"user_id": UUID, ...}})
-# TODO(ARCH): заменить на Redis — при uvicorn --workers > 1 сессии не шарятся между процессами.
-sessions_storage: dict[str, dict[str, Any]] = {}
+
+# Ограничение диагностики ссылок на пользователя: столько ссылок максимум
+# проверяется и перечисляется в сообщении о невозможности удаления.
+MAX_REPORTED_REFERENCES: int = 20
 
 
 class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
@@ -21,7 +23,7 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
     #    - Никаких commit()/rollback()/refresh() — только flush().
     #    - Аудит (DataAuditLog / AccessAuditLog) пишется в РОУТЕРЕ через
     #      app/core/audit/service.py, в ТОЙ ЖЕ транзакции, что и бизнес-операция.
-    #    - Побочные эффекты (очистка сессий) — тоже в РОУТЕРЕ, ПОСЛЕ commit.
+    #    - Побочные эффекты (очистка сессий) — в сервисе, в той же транзакции.
 
     async def get_by_email(self, db: AsyncSession, email: str) -> Optional[UserModel]:
         """Проверка существования пользователя по email."""
@@ -122,12 +124,11 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
             crud_user.update_user() → flush
             audit_service.log_data_update(old_values, new_values)
             db.commit() → db.refresh()
-            if trigger_logout: clear_user_sessions()  # ✅ ПОСЛЕ commit
 
-        ⚠️ ПОБОЧНЫЕ ЭФФЕКТЫ: очистка сессий (trigger_logout) НЕ выполняется здесь.
-        Возвращаем флаг `trigger_logout` — роутер вызовет `clear_user_sessions`
-        ТОЛЬКО после успешного commit. Иначе при откате транзакции пользователь
-        останется с прежними данными, но уже разлогиненным.
+        ⚠️ ПОБОЧНЫЕ ЭФФЕКТЫ: очистка сессий НЕ выполняется здесь.
+        Возвращаем флаг `trigger_logout` — сервис вызывает `clear_user_sessions`
+        В ТОЙ ЖЕ транзакции (до commit роутера): при откате сессии восстанавливаются
+        вместе с данными пользователя.
 
         Возвращает: (обновлённый пользователь, флаг «нужно ли разлогинить»).
         """
@@ -171,25 +172,75 @@ class CRUDUser(CRUDBase[UserModel, UserRegisterSchema, UserUpdateSchema]):
         ⚠️ ТРАНЗАКЦИЯ: только flush(), НЕ commit().
         Транзакцией и аудитом владеет роутер (`delete_user` в router.py):
             crud_user.remove() → flush
-            audit_service.log_data_delete() → db.add
+            audit_service.log_data_delete_snapshot() → db.add
             db.commit()
-            clear_user_sessions()   # ✅ ПОСЛЕ commit
 
-        ⚠️ ПОБОЧНЫЕ ЭФФЕКТЫ: очистка сессий НЕ выполняется здесь —
-        роутер вызовет `clear_user_sessions` после успешного commit.
+        ⚠️ Сессии пользователя удаляются ORM-каскадом (UserModel.sessions,
+        cascade="all, delete-orphan") — отдельный вызов clear_user_sessions не нужен.
         """
         user = await super().remove(db, id=id)   # ✅ CRUDBase.remove делает flush, не commit
         return user
 
-    def clear_user_sessions(self, user_id: uuid.UUID) -> None:
-        """Удаляет все сессии пользователя из памяти.
+    async def clear_user_sessions(self, db: AsyncSession, user_id: uuid.UUID) -> None:
+        """Удаляет все сессии пользователя из таблицы user_sessions.
 
-        ✅ Публичный метод: роутер вызывает его ПОСЛЕ commit (транзакция уже
-        зафиксирована, отката не будет — разлогин безопасен).
+        ⚠️ ТРАНЗАКЦИЯ: только flush() — commit выполняет вызывающая сторона
+        (сервис/роутер) в транзакции бизнес-операции (Правило №40).
+        При откате транзакции сессии восстанавливаются вместе с данными.
         """
-        for session_id, session_data in list(sessions_storage.items()):
-            if session_data.get("user_id") == user_id:
-                sessions_storage.pop(session_id, None)
+        await db.execute(
+            delete(UserSession).where(UserSession.user_id == user_id)
+        )
+        await db.flush()
+
+    async def find_blocking_references(
+        self,
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        limit: int = MAX_REPORTED_REFERENCES,
+    ) -> list[str]:
+        """Список «таблица (колонка)» с записями, ссылающимися на пользователя
+        и блокирующими его удаление: FK на public.users без ON DELETE
+        CASCADE / SET NULL (сессии и preferences каскадятся и не считаются).
+
+        Источник истины — каталог pg_constraint: список future-proof, новые
+        модули с FK на users автоматически попадут в диагностику.
+
+        Проверка прерывается, как только накоплено `limit` ссылок — сообщение
+        остаётся читаемым, а проверка не растёт с числом док-таблиц.
+
+        ✅ чистое чтение (каталог + проверка строк) — без flush/commit.
+        """
+        fk_stmt = sql_text(
+            """
+            SELECT tn.nspname AS schema_name,
+                   c.relname  AS table_name,
+                   a.attname  AS column_name
+            FROM pg_constraint pc
+            JOIN pg_class c ON c.oid = pc.conrelid
+            JOIN pg_namespace tn ON tn.oid = c.relnamespace
+            JOIN pg_attribute a
+              ON a.attrelid = pc.conrelid AND a.attnum = ANY(pc.conkey)
+            WHERE pc.confrelid = 'public.users'::regclass
+              AND pc.contype = 'f'
+              AND pc.confdeltype IN ('a', 'r')
+            ORDER BY c.relname, a.attname
+            """
+        )
+        result = await db.execute(fk_stmt)
+
+        refs: list[str] = []
+        for row in result.all():
+            if len(refs) >= limit:
+                break
+            check_stmt = sql_text(
+                f'SELECT 1 FROM "{row.schema_name}"."{row.table_name}" '
+                f'WHERE "{row.column_name}" = :uid LIMIT 1'
+            )
+            exists = (await db.execute(check_stmt, {"uid": user_id})).first()
+            if exists is not None:
+                refs.append(f"{row.table_name} ({row.column_name})")
+        return refs
 
     async def _sync_role_names(
         self,
