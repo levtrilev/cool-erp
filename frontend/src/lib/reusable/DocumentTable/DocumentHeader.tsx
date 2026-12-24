@@ -26,8 +26,6 @@ export interface DocumentHeaderProps {
     onToggleFilters: () => void;
     /** Слот для бизнес-фильтров (SearchInput, AuthorFilter и т.д.) */
     children: ReactNode;
-    sortLabel?: string;
-    sortDirection?: "asc" | "desc";
 }
 
 export const DocumentHeader = ({
@@ -46,8 +44,6 @@ export const DocumentHeader = ({
     filtersOpen,
     onToggleFilters,
     children,
-    sortLabel,
-    sortDirection,
 }: DocumentHeaderProps) => {
     return (
         <div className="flex flex-col gap-4 shrink-0">
@@ -64,41 +60,20 @@ export const DocumentHeader = ({
                 </div>
 
                 <div className="flex gap-2 w-full sm:w-auto justify-end flex-wrap items-center">
-                    {/* ✅ Бейдж активной сортировки */}
-                    {sortLabel && (
-                        <div className="hidden lg:flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 px-2.5 py-1.5 rounded-md border">
-                            <span>Сортировка:</span>
-                            <span className="font-semibold text-foreground flex items-center gap-1">
-                                {sortLabel}
-                                <span aria-hidden>
-                                    {sortDirection === "asc" ? "↑" : "↓"}
-                                </span>
-                            </span>
-                        </div>
-                    )}
-
-                    {/* ✅ Сброс (десктоп): показываем, если есть фильтры ИЛИ сортировка */}
-                    {(activeFiltersCount > 0 || !!sortLabel) && onResetFilters && (
+                    {activeFiltersCount > 0 && onResetFilters && (
                         <div className="hidden lg:flex items-center gap-2">
-                            {activeFiltersCount > 0 && (
-                                <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 px-2.5 py-1.5 rounded-md border">
-                                    <span>Фильтров:</span>
-                                    <span className="font-semibold text-foreground">{activeFiltersCount}</span>
-                                </div>
-                            )}
-                            <TooltipProvider>
-                                {withTooltip(
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={onResetFilters}
-                                        className="text-muted-foreground hover:text-foreground h-9 px-2"
-                                    >
-                                        <X className="h-4 w-4 mr-1" /> Сбросить
-                                    </Button>,
-                                    "Сбросить все фильтры и сортировку",
-                                )}
-                            </TooltipProvider>
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/60 px-2.5 py-1.5 rounded-md border">
+                                <span>Фильтров:</span>
+                                <span className="font-semibold text-foreground">{activeFiltersCount}</span>
+                            </div>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={onResetFilters}
+                                className="text-muted-foreground hover:text-foreground h-9 px-2"
+                            >
+                                <X className="h-4 w-4 mr-1" /> Сбросить
+                            </Button>
                         </div>
                     )}
 
@@ -161,7 +136,7 @@ export const DocumentHeader = ({
             >
                 {children}
 
-                {/* Сброс для мобилки — только фильтры (сортировка на мобилке не управляется) */}
+                {/* Сброс для мобилки */}
                 <div className="col-span-2 lg:hidden mt-2">
                     {activeFiltersCount > 0 && onResetFilters && (
                         <Button
