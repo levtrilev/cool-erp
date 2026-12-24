@@ -7,14 +7,14 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import type { TablePreferenceSchemaInput } from "@/api/generated/coolERP.schemas";
+import type { TablePreferenceSchema } from "@/api/generated/coolERP.schemas";
 import { useUiPreferences } from "./useUiPreferences";
 import type { UiTablePreference } from "./types";
 
 export interface TablePreferencesConfig<TState extends object> {
   tableKey: string;
   defaultState: TState;
-  toStored: (state: TState) => TablePreferenceSchemaInput;
+  toStored: (state: TState) => TablePreferenceSchema;
   fromStored: (
     stored: UiTablePreference | undefined,
     defaults: TState,
@@ -46,8 +46,15 @@ export function useTablePreferences<TState extends object>(
   );
 
   // ✅ Актуальное состояние с учётом ещё не отрендеренных обновлений.
+  // Обработчики страниц вызывают сеттер несколько раз подряд в одном событии
+  // (сортировка + сброс страницы, поиск + сброс страницы). Функциональный
+  // апдейтер обязан видеть результат предыдущего вызова, иначе второе
+  // обновление перезаписывает первое и изменение «теряется».
   const latestRef = useRef<TState>(state);
 
+  // Синхронизация с внешними изменениями: когда производное состояние
+  // поменялось не нами (ответ сервера, откат после ошибки PATCH, другая
+  // вкладка), принимаем его за новую базу для последующих обновлений.
   useEffect(() => {
     latestRef.current = state;
   }, [state]);

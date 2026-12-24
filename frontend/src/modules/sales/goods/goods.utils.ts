@@ -3,16 +3,13 @@ import { listGoodsSalesGoodsGet } from "@/api/generated/sales-goods/sales-goods"
 import {
   SalesGoodsSortField,
   type SalesGoodsResponseSchema,
-  type TablePreferenceSchemaInput,
+  type TablePreferenceSchema,
 } from "@/api/generated/coolERP.schemas";
 import {
   columnStatesToStored,
   columnStatesFromStored,
-} from "@/lib/ui-preferences/tableColumnStates";
+} from "@/lib/ui-preferences/tableColumnStates_d";
 import type { ColumnStates } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
-import type { HeaderFiltersState } from "@/lib/ui-preferences/useTableFilters";
-import type { UiTablePreference } from "@/lib/ui-preferences/types";
-import type { DateRange } from "@/lib/reusable/DateRange";
 import {
   SORT_FILTER_COLUMNS,
   buildInitialColumnStates,
@@ -25,7 +22,6 @@ export interface GoodsTableViewState {
   search: string;
   page: number;
   pageSize: number;
-  headerFilters: HeaderFiltersState;   // ← добавить
 }
 
 export type GoodsQueryFilters = Omit<
@@ -38,51 +34,22 @@ export const GOODS_TABLE_DEFAULT_STATE: GoodsTableViewState = {
   search: "",
   page: 1,
   pageSize: 15,
-  headerFilters: {},                   // ← добавить
 };
 
 export const toStoredGoods = (
   state: GoodsTableViewState,
-): TablePreferenceSchemaInput => ({     // ← Input вместо TablePreferenceSchema
+): TablePreferenceSchema => ({
   column_states: columnStatesToStored(state.columnStates),
   search: state.search,
   page: state.page,
   page_size: state.pageSize,
-  header_filters: state.headerFilters as TablePreferenceSchemaInput["header_filters"],  // ← добавить
 });
 
-/**
- * ✅ DateRange требует from (может быть undefined, но поле обязательно).
- * Возвращаем DateRange | undefined, а не { from?: Date; to?: Date }.
- */
-const normalizeRange = (
-  range: DateRange | undefined,
-): DateRange | undefined =>
-  range
-    ? {
-      from: range.from
-        ? new Date(range.from as unknown as string)
-        : undefined,
-      to: range.to
-        ? new Date(range.to as unknown as string)
-        : undefined,
-    }
-    : undefined;
-
 export const fromStoredGoods = (
-  stored: UiTablePreference | undefined,   // ← UiTablePreference вместо TablePreferenceSchema
+  stored: TablePreferenceSchema | undefined,
   defaults: GoodsTableViewState,
 ): GoodsTableViewState => {
   if (stored === undefined) return defaults;
-
-  // ✅ Нормализация dateRange: из JSONB приходят ISO-строки,
-  // HeaderFiltersState.dateRange — DateRange с Date.
-  const raw = (stored.header_filters as HeaderFiltersState | undefined) ?? {};
-  const headerFilters: HeaderFiltersState = {
-    ...raw,
-    dateRange: normalizeRange(raw.dateRange),
-  };
-
   return {
     // ✅ Явный generic ColumnId — иначе TS выведет TId как первый id массива (гайд п.10)
     columnStates: columnStatesFromStored<ColumnId>(
@@ -92,7 +59,6 @@ export const fromStoredGoods = (
     search: stored.search ?? "",
     page: stored.page ?? 1,
     pageSize: stored.page_size ?? 15,
-    headerFilters,                     // ← добавить
   };
 };
 
