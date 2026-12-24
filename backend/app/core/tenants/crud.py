@@ -2,7 +2,11 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, or_, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.elements import ColumnElement
+from app.core.permissions.models import PermissionModel
+from app.core.roles.models import RoleModel
+from app.core.sections.models import SectionModel
 from app.core.tenants.models import TenantModel
 from app.core.users.models import UserModel
 from typing import Optional
@@ -168,29 +172,49 @@ class CRUDTenant:
         """
         Удаление организации.
         Проверяет, нет ли связанных пользователей. Если есть - возвращает None и не удаляет.
+        Инфраструктурные зависимости тенанта (permissions → roles → sections,
+        порядок по FK) удаляются каскадно в той же транзакции. Связанные
+        бизнес-записи (документы, реплики, события) остаются блокироваться FK —
+        IntegrityError переводится в понятный ValueError.
         """
         # Сначала проверяем, есть ли пользователи в этой организации
         result = await db.execute(
             select(UserModel).where(UserModel.tenant_id == id).limit(1)
         )
         has_users = result.scalar_one_or_none()
-        
+
         if has_users:
             # Если есть пользователи, не удаляем
             return None
-        
+
         # Если пользователей нет, удаляем организацию
         result = await db.execute(
             select(TenantModel).where(TenantModel.id == id)
         )
-        
+
         # ✅ ЯВНАЯ ТИПИЗАЦИЯ для Pylance/Pyright
         db_obj: Optional[TenantModel] = result.scalar_one_or_none()
-        
+
         if db_obj:
-            await db.execute(delete(TenantModel).where(TenantModel.id == id))
-            await db.flush()
-        
+            # Каскад инфраструктурных зависимостей (порядок по FK):
+            # permissions ссылаются на roles, roles/sections — на tenant
+            await db.execute(
+                delete(PermissionModel).where(PermissionModel.tenant_id == id)
+            )
+            await db.execute(delete(RoleModel).where(RoleModel.tenant_id == id))
+            await db.execute(
+                delete(SectionModel).where(SectionModel.tenant_id == id)
+            )
+
+            try:
+                await db.execute(delete(TenantModel).where(TenantModel.id == id))
+                await db.flush()
+            except IntegrityError as exc:
+                raise ValueError(
+                    "Невозможно удалить организацию: в ней остались связанные "
+                    "записи (документы, реплики или события репликации)."
+                ) from exc
+
         return db_obj
 
 

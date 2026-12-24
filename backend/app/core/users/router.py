@@ -5,11 +5,12 @@ from typing import Mapping, cast
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import text as sql_text
+from sqlalchemy.exc import IntegrityError
 
 from app.core.access.schemas import UserProtocol
 from app.core.auth.dependencies import CurrentUser, DBSession
 from app.core.schemas import ApiResponse, PaginatedResponse
-from app.core.users.crud import crud_user
+from app.core.users.crud import MAX_REPORTED_REFERENCES, crud_user
 from app.core.users.schemas import (
     PublicRegisterResponseSchema,
     PublicRegisterSchema,
@@ -334,13 +335,35 @@ async def delete_user(
             current_session=cast(UserProtocol, session),
         )
         await db.commit()
-        crud_user.clear_user_sessions(deleted_user.id)
     except ValueError as e:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except PermissionError as e:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
+    except IntegrityError as e:
+        await db.rollback()
+        refs = await crud_user.find_blocking_references(db, user_id)
+        if refs:
+            detail = (
+                "Удаление пользователя невозможно: на пользователя ссылаются "
+                "записи: " + ", ".join(refs) + ". "
+                "Сначала удалите или переназначьте их."
+            )
+            if len(refs) >= MAX_REPORTED_REFERENCES:
+                detail += (
+                    f" Показаны первые {len(refs)} ссылок — "
+                    "список может быть длиннее."
+                )
+        else:
+            detail = (
+                "У пользователя есть связанные записи (документы, заметки или "
+                "другие данные). Сначала удалите или переназначьте их."
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        ) from e
     except Exception as e:
         await db.rollback()
         logger.error("Ошибка удаления пользователя %s: %s", user_id, str(e))

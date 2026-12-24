@@ -278,11 +278,25 @@ export const AdminUsersPage = () => {
           await refetch();
           setDeleteUserId(null);
         },
-        onError: () => {
+        onError: (error: unknown) => {
+          let message = "Не удалось удалить пользователя";
+
+          if (error && typeof error === "object" && "response" in error) {
+            const response = (error as { response?: { data?: { detail?: unknown } } }).response;
+            const detail = response?.data?.detail;
+
+            // ✅ Показываем причину из бэкенда (409: связанные записи и т.п.)
+            if (typeof detail === "string") {
+              message = detail;
+            } else if (Array.isArray(detail) && detail.length > 0) {
+              message = (detail[0] as { msg?: string }).msg || message;
+            }
+          }
+
           toast({
             variant: "destructive",
             title: "Ошибка",
-            description: "Не удалось удалить пользователя",
+            description: message,
           });
         },
       },

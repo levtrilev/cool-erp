@@ -37,7 +37,7 @@ async def _tenant(db: AsyncSession, name: str) -> TenantModel:
 async def _section(
     db: AsyncSession,
     name: str,
-    section_type: SectionType,
+    section_type: str,
     tenant_id: uuid.UUID | None,
 ) -> SectionModel:
     # Платформенный раздел должен быть ОДИН на БД (иначе ломается

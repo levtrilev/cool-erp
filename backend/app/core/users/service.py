@@ -35,6 +35,9 @@ class UserService:
         if not current_session.is_superadmin and user_in.tenant_id != current_session.tenant_id:
             raise PermissionError("Нет доступа к другой организации")
 
+        if user_in.is_superadmin and not current_session.is_superadmin:
+            raise PermissionError("Назначение суперадминистратора доступно только суперадмину")
+
         existing_user = await crud_user.get_by_email(db, email=user_in.email)
         if existing_user:
             raise ValueError("Пользователь с таким email уже существует")
@@ -129,7 +132,7 @@ class UserService:
 
         # ⚠️ НЕ коммитим здесь — коммит в роутере (Правило №40, ч.8.1)
         if trigger_logout:
-            crud_user.clear_user_sessions(updated_user.id)
+            await crud_user.clear_user_sessions(db, updated_user.id)
 
         return updated_user
 
@@ -171,8 +174,8 @@ class UserService:
         )
 
         # ⚠️ НЕ коммитим здесь — коммит в роутере (Правило №40, ч.8.1)
-
-        # 3. Очистка сессий после commit — перенесена в роутер
+        # Сессии удаляемого пользователя снимаются ORM-каскадом
+        # (UserModel.sessions, cascade="all, delete-orphan") в той же транзакции.
         return deleted_user
 
     async def public_register(

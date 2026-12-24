@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 import uuid
 from typing import Optional
 
@@ -11,23 +11,14 @@ class UserBaseSchema(BaseModel):
     email: str
     tenant_id: uuid.UUID
     role_ids: Optional[list[uuid.UUID]] = None
-    # ⚠️ role_names — ПРОИЗВОДНОЕ поле (вычисляется сервером из role_ids
-    #    через CRUDUser._sync_role_names). НЕ должно приходить от клиента.
-    #    В схемах запроса (UserRegisterSchema, UserUpdateSchema) его быть не должно.
-    #    В UserResponseSchema — нужен (ответ клиенту с уже вычисленными именами).
-    role_names: Optional[list[str]] = None
     tags: Optional[list[str]] = None
 
 # ==========================================
 # СХЕМЫ ДЛЯ СОЗДАНИЯ/ОБНОВЛЕНИЯ
 # ==========================================
 class UserRegisterSchema(UserBaseSchema):
-    """Схема для регистрации нового пользователя"""
-    #   ⚠️ role_names НЕ должен передаваться клиентом — это производное поле.
-    #    Наследуется из UserBaseSchema для совместимости с UserResponseSchema,
-    #   но при регистрации CRUDUser.register_new_user всегда пишет role_ids=[],
-    #    а role_names вычисляется сервером при первом обновлении ролей.
-    password: str
+    """Схема для регистрации нового пользователя администратором или суперадмином"""
+    password: str = Field(..., min_length=8)
     tenant_id: uuid.UUID
     is_admin: bool = False
     is_superadmin: bool = False
@@ -70,13 +61,14 @@ class UserUpdateSchema(BaseModel):
     """
     name: Optional[str] = None
     email: Optional[EmailStr] = None
-    password: Optional[str] = None
+    password: Optional[str] = Field(default=None, min_length=8)
     tenant_id: Optional[uuid.UUID] = None
     is_admin: Optional[bool] = None
     is_superadmin: Optional[bool] = None
     role_ids: Optional[list[uuid.UUID]] = None
-    role_names: Optional[list[str]] = None
     tags: Optional[list[str]] = None
+
+    model_config = ConfigDict(extra="forbid")
 
 # ==========================================
 # СХЕМЫ ОТВЕТА (используются в response_model)
