@@ -80,7 +80,7 @@ def _raise_http(exc: Exception) -> NoReturn:
 # Сводка + иерархия
 # ============================================================
 
-@router.get("/summary", response_model=ApiResponse[ReplicationSummarySchema])
+@router.get("/summary", operation_id="get_summary_replication_summary_get",  response_model=ApiResponse[ReplicationSummarySchema])
 async def get_summary(
     request: Request,
     user: AdminOrSuperUser,
@@ -115,6 +115,7 @@ async def get_summary(
 @router.get(
     "/tasks",
     response_model=ApiResponse[PaginatedResponse[TaskItemSchema]],
+    operation_id="list_tasks_replication_tasks_get",         
 )
 async def list_tasks(
     user: AdminOrSuperUser,
@@ -158,6 +159,8 @@ async def list_tasks(
 @router.get(
     "/tasks/{task_id}",
     response_model=ApiResponse[TaskItemSchema],
+    operation_id="get_task_replication_tasks__task_id__get",
+    
 )
 async def get_task(
     task_id: uuid.UUID,
@@ -179,6 +182,7 @@ async def get_task(
 @router.get(
     "/subscriptions",
     response_model=ApiResponse[list[SubscriptionResponseSchema]],
+    operation_id="list_subscriptions_replication_subscriptions_get",  
 )
 async def list_subscriptions(
     user: AdminOrSuperUser,
@@ -198,6 +202,7 @@ async def list_subscriptions(
 @router.get(
     "/subscription-options",
     response_model=ApiResponse[list[SubscriptionOptionSchema]],
+    operation_id="get_subscription_options_replication_subscription_options_get",   
 )
 async def get_subscription_options(
     user: SuperAdminUser,
@@ -222,6 +227,7 @@ async def get_subscription_options(
 @router.post(
     "/subscriptions",
     response_model=ApiResponse[SubscriptionResponseSchema],
+    operation_id="create_subscription_replication_subscriptions_post",
     status_code=status.HTTP_201_CREATED,
 )
 async def create_subscription(
@@ -261,6 +267,7 @@ async def create_subscription(
 @router.patch(
     "/subscriptions/{sub_id}",
     response_model=ApiResponse[SubscriptionResponseSchema],
+    operation_id="update_subscription_replication_subscriptions__sub_id__patch",
 )
 async def update_subscription(
     request: Request,
@@ -282,6 +289,7 @@ async def update_subscription(
 @router.delete(
     "/subscriptions/{sub_id}",
     response_model=ApiResponse[StopSubscriptionResponseSchema],
+    operation_id="stop_subscription_replication_subscriptions__sub_id__delete",
 )
 async def stop_subscription(
     request: Request,
@@ -306,7 +314,7 @@ async def stop_subscription(
 # Паузы
 # ============================================================
 
-@router.get("/pauses", response_model=ApiResponse[list[PauseResponseSchema]])
+@router.get("/pauses", operation_id="list_pauses_replication_pauses_get",  response_model=ApiResponse[list[PauseResponseSchema]])
 async def list_pauses(
     user: AdminOrSuperUser,
     db: DBSession,
@@ -323,6 +331,7 @@ async def list_pauses(
 @router.post(
     "/pauses",
     response_model=ApiResponse[PauseResponseSchema],
+    operation_id="create_pause_replication_pauses_post",
     status_code=status.HTTP_201_CREATED,
 )
 async def create_pause(
@@ -342,7 +351,7 @@ async def create_pause(
     return ApiResponse(success=True, message="Пауза создана", data=pause)
 
 
-@router.delete("/pauses/{pause_id}", response_model=ApiResponse[None])
+@router.delete("/pauses/{pause_id}", operation_id="delete_pause_replication_pauses__pause_id__delete", response_model=ApiResponse[None])
 async def delete_pause(
     request: Request,
     pause_id: uuid.UUID,
@@ -366,6 +375,7 @@ async def delete_pause(
 @router.post(
     "/catch-up",
     response_model=ApiResponse[CatchUpResponseSchema],
+    operation_id="catch_up_replication_catch_up_post",
 )
 async def catch_up(
     request: Request,

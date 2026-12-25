@@ -12,14 +12,7 @@ class Settings(BaseSettings):
     REPLICATION_STUCK_MINUTES: int = 60
     REPLICATION_BACKFILL_BATCH: int = 500
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        # .env общий для приложения и тестов (там же TEST_DATABASE_URL):
-        # неизвестные приложению ключи игнорируем; обязательные поля и
-        # типы по-прежнему проверяются строго.
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 # Теперь Pylance понимает, что Pydantic берет инициализацию на себя,
 # и ошибка reportCallIssue исчезнет.

@@ -30,7 +30,7 @@ Content-Type: application/json
 
 {
     "email": "levtrishankov@yandex.ru",
-    "password": "{{DEV_PASSWORD}}"
+    "password": "lev43856"
 }
 
 ###

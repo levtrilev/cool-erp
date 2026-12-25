@@ -27,6 +27,7 @@ import { OrdersPage } from "./modules/sales/orders/OrdersPage";
 import { WarehousesPage } from "./modules/inventory/warehouses/WarehousesPage";
 import { CompaniesPage } from "./modules/business_partners/CompaniesPage";
 import { RegionsPage } from "./modules/sales/regions/RegionsPage";
+import { RegisterPage } from "./core/users/RegisterPage";
 import { ItemTypesPage } from "./modules/sales/item_types/ItemTypesPage";
 import { AuditPage } from "@/core/audit/AuditPage";
 import { ReplicationAdminPage } from "@/core/replication/ReplicationAdminPage";
@@ -76,6 +77,7 @@ function App() {
           {/* === ПУБЛИЧНЫЕ РОУТЫ (без Layout) === */}
           <Route path="/" element={<PublicHomePage />} />
           <Route path="/auth/login" element={<LoginPage />} />
+          <Route path="/auth/register__" element={<RegisterPage />} />
 
           {/* === ЗАЩИЩЁННЫЕ РОУТЫ (с Layout) === */}
           <Route element={<AppLayout />}>

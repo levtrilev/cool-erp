@@ -1,7 +1,6 @@
 # type: ignore
 
 """Фикстуры для автоматизированных тестов."""
-import os
 import sys
 import uuid
 from pathlib import Path
@@ -14,7 +13,6 @@ if str(BACKEND_DIR) not in sys.path:
 
 import pytest
 import pytest_asyncio
-from dotenv import load_dotenv
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text  # ✅ ДОБАВЛЕНО: text
 from sqlalchemy.ext.asyncio import (
@@ -27,19 +25,10 @@ from sqlalchemy.pool import NullPool
 from app.core.database import Base, get_db
 from app.main import app
 
-# Тестовая БД из backend/.env (переменная TEST_DATABASE_URL).
-# Файл исключён из git (.gitignore) — пароли не коммитятся;
-# реальная переменная окружения имеет приоритет над .env (load_dotenv
-# не перезатирает уже заданные значения).
-load_dotenv(BACKEND_DIR / ".env")
-try:
-    TEST_DATABASE_URL: str = os.environ["TEST_DATABASE_URL"]
-except KeyError:
-    raise RuntimeError(
-        "TEST_DATABASE_URL не задан: добавьте строку "
-        "TEST_DATABASE_URL=postgresql+asyncpg://user:pass@host/db "
-        "в backend/.env"
-    ) from None
+# Тестовая БД — ⚠️ ИЗМЕНИТЕ под вашу конфигурацию
+TEST_DATABASE_URL = (
+    "postgresql+asyncpg://postgres:lev43856@localhost:5432/test_cool_erp"
+)
 
 
 # ==================================================================
