@@ -23,7 +23,6 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { ITEM_CLASS_LABELS, DOC_STATUS_LABELS } from "./schemas";
-import { SORT_FILTER_COLUMNS, type ColumnId } from "./item-types.constants";
 
 // ✅ Эталон классов для Input внутри FilterField (гайд п.4)
 const FILTER_INPUT_CLASS =
@@ -83,8 +82,7 @@ interface ItemTypesHeaderProps {
     activeFiltersCount?: number;
     onResetFilters?: () => void;
     onResetWidths?: () => void;
-    sortColumnId?: ColumnId | null;
-    sortDirection?: "asc" | "desc" | null;
+
     itemClassFilter?: string;
     onItemClassFilterChange: (value: string | undefined) => void;
 
@@ -115,8 +113,6 @@ export const ItemTypesHeader = ({
     activeFiltersCount = 0,
     onResetFilters,
     onResetWidths,
-    sortColumnId,
-    sortDirection,
     itemClassFilter,
     onItemClassFilterChange,
     sectionIdFilter,
@@ -131,9 +127,6 @@ export const ItemTypesHeader = ({
     filtersOpen,
     onToggleFilters,
 }: ItemTypesHeaderProps) => {
-    const sortLabel = sortColumnId
-        ? SORT_FILTER_COLUMNS.find((c) => c.id === sortColumnId)?.label
-        : undefined;
     return (
         <DocumentHeader
             icon={Layers}
@@ -146,8 +139,6 @@ export const ItemTypesHeader = ({
             activeFiltersCount={activeFiltersCount}
             onResetFilters={onResetFilters}
             onResetWidths={onResetWidths}
-            sortLabel={sortLabel}
-            sortDirection={sortDirection ?? undefined}
             isMobile={isMobile}
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}
