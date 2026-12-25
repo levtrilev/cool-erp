@@ -1,8 +1,9 @@
 // frontend/src/lib/ui-preferences/tableColumnStates.ts
 import {
   TableColumnStateSchemaSort,
-//   type TableColumnStateSchema,
+  type TablePreferenceSchemaColumnStates,
 } from "@/api/generated/coolERP.schemas";
+import type { ColumnStates, ColumnState, ColumnDef } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
 
 /** Плоские значения сортировки колонок (контракт ColumnHeaderMenu). */
 export type ColumnSort = "asc" | "desc";
@@ -49,3 +50,41 @@ export const columnFilterToApi = (filter: unknown): string | null => {
 export const columnFilterFromApi = (
   filter: string | null | undefined,
 ): string | null => filter ?? null;
+
+/**
+ * ColumnStates → формат хранения (API).
+ * ✅ Generic по TId: возвращает тот же union id, что и вход.
+ */
+export const columnStatesToStored = <TId extends string>(
+  states: ColumnStates<TId>,
+): TablePreferenceSchemaColumnStates =>
+  Object.fromEntries(
+    (Object.entries(states) as [string, ColumnState][]).map(([key, value]) => [
+      key,
+      {
+        sort: columnSortToApi(value.sort),
+        filter: columnFilterToApi(value.filter),
+      },
+    ]),
+  );
+
+/**
+ * Формат хранения (API) → ColumnStates.
+ * `columns` — список колонок таблицы, чтобы инициализировать
+ * отсутствующие в БД колонки дефолтом {sort:null, filter:null}.
+ * ✅ Generic по TId: возвращает ColumnStates<TId>, а не широкий ColumnStates.
+ */
+export const columnStatesFromStored = <TId extends string>(
+  stored: TablePreferenceSchemaColumnStates | undefined,
+  columns: readonly (ColumnDef & { id: TId })[],
+): ColumnStates<TId> => {
+  const result = {} as ColumnStates<TId>;
+  for (const column of columns) {
+    const raw = stored?.[column.id];
+    result[column.id] = {
+      sort: columnSortFromApi(raw?.sort),
+      filter: columnFilterFromApi(raw?.filter),
+    };
+  }
+  return result;
+};

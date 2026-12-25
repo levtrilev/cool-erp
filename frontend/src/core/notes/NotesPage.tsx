@@ -56,8 +56,7 @@ import {
   NoteSortField,
   SortOrder,
   type TableColumnStateSchema,
-  type TablePreferenceSchema,
-  type TablePreferenceSchemaColumnStates,
+  type TablePreferenceSchemaInput,
 } from "@/api/generated/coolERP.schemas";
 import { EditNoteModal } from "./EditNoteModalLite";
 import { useResizableColumns } from "@/components/hooks/useResizableColumns";
@@ -75,6 +74,7 @@ import {
   columnSortFromApi,
   columnSortToApi,
 } from "@/lib/ui-preferences/tableColumnStates";
+import type { UiTablePreference } from "@/lib/ui-preferences/types";
 
 /** Параметры спискового запроса берутся из Orval-функции, имя не угадывается. */
 type NotesListParams = NonNullable<Parameters<typeof getNotesNotesGet>[0]>;
@@ -156,7 +156,7 @@ const NOTES_TABLE_DEFAULT_STATE: NotesTableViewState = {
  * Сортировка проходит через карту enum (номинальные типы Orval),
  * фильтр нормализуется к строке (числа — строковым представлением).
  */
-const toStoredNotes = (state: NotesTableViewState): TablePreferenceSchema => ({
+const toStoredNotes = (state: NotesTableViewState): TablePreferenceSchemaInput => ({
   column_states: Object.fromEntries(
     Object.entries(state.columnStates).map(([key, value]) => [
       key,
@@ -173,13 +173,13 @@ const toStoredNotes = (state: NotesTableViewState): TablePreferenceSchema => ({
 
 /** Восстановление вида таблицы из документа настроек. */
 const fromStoredNotes = (
-  stored: TablePreferenceSchema | undefined,
+  stored: UiTablePreference | undefined,
   defaults: NotesTableViewState,
 ): NotesTableViewState => {
   if (stored === undefined) return defaults;
 
   const columnStates: ColumnStates = buildInitialColumnStates();
-  const storedColumns: TablePreferenceSchemaColumnStates =
+  const storedColumns: Record<string, TableColumnStateSchema> =
     stored.column_states ?? {};
 
   for (const column of SORT_FILTER_COLUMNS) {
@@ -538,7 +538,7 @@ export const NotesPage = () => {
             err?.response?.status === 404
               ? "Запись не найдена или недоступна."
               : err?.response?.data?.detail ||
-                "Не удалось определить страницу записи",
+              "Не удалось определить страницу записи",
         });
       }
     },
