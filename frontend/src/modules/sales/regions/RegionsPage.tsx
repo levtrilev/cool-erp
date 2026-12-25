@@ -1,8 +1,27 @@
 // frontend/src/modules/sales/regions/RegionsPage.tsx
-import { useCallback } from "react";
-import { keepPreviousData } from "@tanstack/react-query";
-import { useDocumentListPage } from "@/lib/document-form/useDocumentListPage";
-import { DocumentListPage } from "@/lib/reusable/DocumentTable/DocumentListPage";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useToast } from "@/components/ui/use-toast";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useResizableColumns } from "@/components/hooks/useResizableColumns";
+import { Pagination } from "@/lib/reusable/DocumentTable/Pagination";
+import { useReleaseLockOnUnload } from "@/lib/document-form/useReleaseLockOnUnload";
+import { useDocumentModal } from "@/lib/document-form/useDocumentModal";
+import { useTableFilters } from "@/lib/ui-preferences/useTableFilters";
+import { DocumentListSkeleton } from "@/lib/reusable/DocumentTable/DocumentListSkeleton";
+import { ListFilter, X, Loader2, Trash2 } from "lucide-react";
+import { useMediaQuery } from "@/components/hooks/useMediaQuery";
+
 import {
   useListRegionsSalesRegionsGet,
   useDeleteRegionSalesRegionsRegionIdDelete,
@@ -12,188 +31,491 @@ import {
 } from "@/api/generated/sales-regions/sales-regions";
 import type { SalesRegionResponseSchema } from "@/api/generated/coolERP.schemas";
 import { SortOrder } from "@/api/generated/coolERP.schemas";
-import { RegionsHeader } from "./RegionsHeader";
+import {
+  type ColumnState,
+  type ColumnStates,
+} from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
+import { useTablePreferences } from "@/lib/ui-preferences/useTablePreferences";
+
+import { EditRegionModal } from "./EditRegionModal";
 import { RegionsTable } from "./components/RegionsTable";
 import { RegionsCards } from "./components/RegionsCards";
-import { EditRegionModal } from "./EditRegionModal";
+import { RegionsHeader } from "./RegionsHeader";
 import {
   COLUMNS,
   SORT_FIELD_BY_COLUMN,
   type ColumnId,
-  type TableColumnId,
 } from "./regions.constants";
 import {
+  type RegionsTableViewState,
   type RegionsQueryFilters,
   REGIONS_TABLE_DEFAULT_STATE,
   toStoredRegions,
   fromStoredRegions,
 } from "./regions.utils";
 
+// ✅ Тип query-параметров эндпоинта позиции (ревизия №18, гайд п.32)
+type RegionPositionParams = NonNullable<
+  Parameters<
+    typeof getRegionPositionSalesRegionsRegionIdPositionGet
+  >[1]
+>;
+
 export function RegionsPage() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
+
+  const {
+    state: viewState,
+    setState: setViewState,
+    isRestored,
+  } = useTablePreferences<RegionsTableViewState>({
+    tableKey: "regions",
+    defaultState: REGIONS_TABLE_DEFAULT_STATE,
+    toStored: toStoredRegions,
+    fromStored: fromStoredRegions,
+  });
+
+  const columnStates: ColumnStates<ColumnId> = viewState.columnStates;
+  const search: string = viewState.search;
+  const page: number = viewState.page;
+  const pageSize = viewState.pageSize;
+
+  const [jumpInput, setJumpInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const [deleteRegionId, setDeleteRegionId] = useState<string | null>(null);
+  const [highlightedRegionId, setHighlightedRegionId] = useState<string | null>(
+    null,
+  );
+  const [copyingRegion, setCopyingRegion] =
+    useState<SalesRegionResponseSchema | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
+
+  // ✅ COLUMNS as const → TId = TableColumnId (включая "actions")
+  const { widths, handleMouseDown, resetWidths } = useResizableColumns(
+    COLUMNS,
+    "regions-table-widths",
+  );
+
+  const setPage = useCallback(
+    (next: number) => setViewState((prev) => ({ ...prev, page: next })),
+    [setViewState],
+  );
+
+  const {
+    searchInput,
+    setSearchInput,
+    resetAllFilters,
+    totalActiveFilters,
+  } = useTableFilters({
+    columnStates,
+    defaultColumnStates: REGIONS_TABLE_DEFAULT_STATE.columnStates,
+    search,
+    onSearchChange: (s) => setViewState((prev) => ({ ...prev, search: s })),
+    onColumnStatesChange: (states) =>
+      setViewState((prev) => ({ ...prev, columnStates: states })),
+    onPageReset: () => setPage(1),
+    onResetAll: () => setViewState(REGIONS_TABLE_DEFAULT_STATE),
+    storageKey: "regions",
+  });
+
+  // ✅ Без any — типизированный сеттер (гайд п.3)
+  const setColumnStates = useCallback(
+    (
+      action:
+        | ColumnStates<ColumnId>
+        | ((prev: ColumnStates<ColumnId>) => ColumnStates<ColumnId>),
+    ) => {
+      setViewState((prev) => ({
+        ...prev,
+        columnStates:
+          typeof action === "function" ? action(prev.columnStates) : action,
+      }));
+    },
+    [setViewState],
+  );
+
+  // ✅ Один каст на границе Object.keys (иначе string[]) — дальше ColumnId | null
+  const sortColumnId = useMemo(
+    () =>
+      (Object.keys(columnStates) as ColumnId[]).find(
+        (id) => columnStates[id].sort !== null,
+      ) ?? null,
+    [columnStates],
+  );
+  const sortDirection = sortColumnId ? columnStates[sortColumnId].sort : null;
+
+  // ✅ handleColumnChange: (columnId: ColumnId, ...) — без кастов внутри
+  const handleColumnChange = useCallback(
+    (columnId: ColumnId, patch: Partial<ColumnState>) => {
+      setColumnStates((prev: ColumnStates<ColumnId>) => {
+        const next: ColumnStates<ColumnId> = {
+          ...prev,
+          [columnId]: { ...prev[columnId], ...patch },
+        };
+        if (patch.sort !== undefined && patch.sort !== null) {
+          for (const key of Object.keys(next) as ColumnId[]) {
+            if (key !== columnId) next[key] = { ...next[key], sort: null };
+          }
+        }
+        return next;
+      });
+      setPage(1);
+    },
+    [setColumnStates, setPage],
+  );
+
+  const queryFilters: RegionsQueryFilters = useMemo(
+    () => ({
+      search: search || undefined,
+      // ✅ Без as-каста: значение уже SalesRegionSortField (enum) — гайд п.3, п.9, v2.6
+      sort_by: sortColumnId ? SORT_FIELD_BY_COLUMN[sortColumnId] : undefined,
+      sort_order: sortColumnId
+        ? sortDirection === "desc"
+          ? SortOrder.desc
+          : SortOrder.asc
+        : undefined,
+    }),
+    [search, sortColumnId, sortDirection],
+  );
+
+  const { data, isLoading, isFetching, refetch } =
+    useListRegionsSalesRegionsGet(
+      { skip: (page - 1) * pageSize, limit: pageSize, ...queryFilters },
+      { query: { enabled: isRestored, placeholderData: keepPreviousData } },
+    );
+
   const deleteMutation = useDeleteRegionSalesRegionsRegionIdDelete();
   const acquireLockMutation =
     useAcquireRegionLockSalesRegionsRegionIdLockPost();
   const releaseLockMutation =
     useReleaseRegionLockSalesRegionsRegionIdLockDelete();
 
-  const list = useDocumentListPage<
-    SalesRegionResponseSchema,
-    RegionsQueryFilters,
-    ColumnId,
-    TableColumnId
-  >({
-    tableKey: "regions",
-    defaultState: REGIONS_TABLE_DEFAULT_STATE,
-    toStored: toStoredRegions,
-    fromStored: fromStoredRegions,
-    columns: COLUMNS,
-    widthsKey: "regions-table-widths",
-
-    useList: (params, options) =>
-      useListRegionsSalesRegionsGet(params, {
-        query: {
-          enabled: options.query.enabled,
-          placeholderData: keepPreviousData,
-        },
-      }),
-    buildQueryFilters: ({ search, sortBy, sortOrder }) => ({
-      search: search || undefined,
-      sort_by: sortBy ? SORT_FIELD_BY_COLUMN[sortBy] : undefined,
-      sort_order: sortOrder
-        ? sortOrder === "desc"
-          ? SortOrder.desc
-          : SortOrder.asc
-        : undefined,
-    }),
-    getPosition: (id, params) =>
-      getRegionPositionSalesRegionsRegionIdPositionGet(id, params),
-
-    entityName: "Регион",
-    apiBaseUrl: "/api/v1/sales/regions",
-    acquireLockFn: (args) =>
+  // ✅ Стабильные ссылки для useDocumentModal → openEdit стабилен → RENDER_BY_ID/columns не пересоздаются (гайд п.29)
+  const acquireLock = useCallback(
+    (args: { id: string }) =>
       acquireLockMutation.mutateAsync({ regionId: args.id }),
-    releaseLockFn: (args) =>
+    [acquireLockMutation],
+  );
+  const releaseLock = useCallback(
+    (args: { id: string }) =>
       releaseLockMutation.mutateAsync({ regionId: args.id }),
-    deleteFn: (args) =>
-      deleteMutation.mutateAsync({ regionId: args.id }),
-    deletePending: deleteMutation.isPending,
+    [releaseLockMutation],
+  );
 
-    invalidateKey: ["sales-regions"],
-    savedTexts: { title: "Сохранено", entityLabel: "Регион" },
-    deleteTexts: {
-      deleted: "Регион удалён",
-      locked423:
-        "Регион заблокирован другим пользователем и не может быть удалён",
-      genericError: "Не удалось удалить регион",
-    },
-    emptyTexts: {
-      noData: "Регионов пока нет",
-      noMatch: "По вашему запросу ничего не найдено",
-      noDataHint: "Как только появятся регионы, они отобразятся здесь",
-      noMatchHint: "Попробуйте изменить параметры поиска или фильтры",
-      resetLabel: "Сбросить фильтры",
-    },
+  const {
+    isModalOpen,
+    editingItem: editingRegion,
+    readOnly,
+    readOnlyReason,
+    openEdit,
+    openCreate,
+    handleModalClose,
+  } = useDocumentModal<SalesRegionResponseSchema>({
+    entityName: "Регион",
+    acquireLockFn: acquireLock,
+    releaseLockFn: releaseLock,
   });
 
-  const renderHeader = useCallback(
-    () => (
-      <RegionsHeader
-        searchInput={list.searchInput}
-        onSearchInputChange={list.setSearchInput}
-        total={list.total}
-        isLoading={list.isFetching}
-        onRefresh={list.refetch}
-        onCreate={list.openCreate}
-        activeFiltersCount={list.totalActiveFilters}
-        onResetFilters={list.resetAllFilters}
-        onResetWidths={list.resetWidths}
-        sortColumnId={list.sortColumnId}
-        sortDirection={list.sortDirection}
-        isMobile={list.isMobile}
-        filtersOpen={list.filtersOpen}
-        onToggleFilters={() => list.setFiltersOpen((v) => !v)}
-      />
-    ),
-    [list],
+  useReleaseLockOnUnload({
+    isOpen: isModalOpen,
+    docId: editingRegion?.id,
+    readOnly: readOnly,
+    apiBaseUrl: "/api/v1/sales/regions",
+  });
+
+  const regions = data?.data?.items ?? [];
+  const total = data?.data?.total ?? 0;
+  const totalPages: number = Math.max(1, Math.ceil(total / pageSize));
+
+  useEffect(() => {
+    if (!isRestored || data === undefined) return;
+    if (page > totalPages) setPage(totalPages);
+  }, [isRestored, data, page, totalPages, setPage]);
+
+  useEffect(() => {
+    if (highlightedRegionId) {
+      const timer = setTimeout(() => setHighlightedRegionId(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [highlightedRegionId]);
+
+  // ✅ handleSaved(id, name?) — серверная позиция (ревизия №18, гайд п.14, п.32)
+  const handleSaved = useCallback(
+    async (id: string, name?: string): Promise<void> => {
+      await queryClient.invalidateQueries({ queryKey: ["sales-regions"] });
+      const refreshed = await refetch();
+      const currentItems: SalesRegionResponseSchema[] =
+        refreshed.data?.data?.items ?? [];
+
+      if (currentItems.some((item) => item.id === id)) {
+        setHighlightedRegionId(id);
+        toast({
+          title: "Сохранено",
+          description: name ? `Регион «${name}» сохранён` : undefined,
+        });
+        return;
+      }
+
+      try {
+        // ✅ Позиционные аргументы: regionId, затем query-параметры.
+        // Явная аннотация проверяет на этапе компиляции, что набор параметров
+        // позиции совпадает с набором параметров списка (инвариант №18).
+        const positionParams: RegionPositionParams = queryFilters;
+        const res = await getRegionPositionSalesRegionsRegionIdPositionGet(
+          id,
+          positionParams,
+        );
+
+        const position: number | null = res.data?.position ?? null;
+        const totalFromPos: number = res.data?.total ?? 0;
+
+        if (position === null) {
+          toast({
+            title: "Сохранено",
+            description:
+              totalActiveFilters > 0 || search
+                ? "Запись не отображается в текущем списке: она не подходит под активные фильтры или условия поиска"
+                : "Запись не найдена в списке. Обновите страницу",
+          });
+          return;
+        }
+
+        const targetPage: number = Math.floor(position / pageSize) + 1;
+        const totalPagesFromPos: number = Math.max(
+          1,
+          Math.ceil(totalFromPos / pageSize),
+        );
+        toast({
+          title: "Сохранено",
+          description: `Запись «${name ?? "—"}» на странице ${targetPage} из ${totalPagesFromPos} (позиция ${position + 1})`,
+          action: (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPage(targetPage);
+                setHighlightedRegionId(id);
+              }}
+            >
+              Перейти
+            </Button>
+          ),
+        });
+      } catch (error: unknown) {
+        const err = error as {
+          response?: { status?: number; data?: { detail?: string } };
+        };
+        toast({
+          variant: "destructive",
+          title: "Ошибка навигации",
+          description:
+            err?.response?.status === 404
+              ? "Запись не найдена или недоступна."
+              : err?.response?.data?.detail ||
+              "Не удалось определить страницу записи",
+        });
+      }
+    },
+    [
+      queryClient,
+      refetch,
+      queryFilters,
+      pageSize,
+      setPage,
+      toast,
+      totalActiveFilters,
+      search,
+    ],
+  );
+
+  // ✅ handleDelete — useCallback + finally (гайд п.18, п.30.1, п.30.4)
+  const handleDelete = useCallback(async () => {
+    if (!deleteRegionId) return;
+    try {
+      await deleteMutation.mutateAsync({ regionId: deleteRegionId });
+      await refetch();
+      toast({ title: "Регион удалён" });
+    } catch (error: unknown) {
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } };
+      };
+      toast({
+        variant: "destructive",
+        title: "Ошибка удаления",
+        description:
+          err?.response?.status === 423
+            ? "Регион заблокирован другим пользователем и не может быть удалён"
+            : err?.response?.data?.detail || "Не удалось удалить регион",
+      });
+    } finally {
+      // ✅ Диалог закрывается и при ошибке (гайд п.30.4)
+      setDeleteRegionId(null);
+    }
+  }, [deleteRegionId, deleteMutation, refetch, toast]);
+
+  // ✅ openCopy(item) — единое имя (гайд п.17)
+  const openCopy = useCallback((item: SalesRegionResponseSchema) => {
+    setCopyingRegion(item);
+    setIsCopyOpen(true);
+  }, []);
+
+  const handleCopyModalClose = useCallback((open: boolean) => {
+    setIsCopyOpen(open);
+    if (!open) setCopyingRegion(null);
+  }, []);
+
+  // ✅ Empty-state — вынесен в переменную, чтобы переиспользовать в RegionsTable.emptyState
+  //    и в мобильной ветке (RegionsCards не имеет emptyState)
+  const emptyState = (
+    <div className="flex flex-col items-center justify-center text-muted-foreground py-12 text-center px-4">
+      <ListFilter className="h-12 w-12 mb-4 opacity-20" />
+      <p className="text-lg font-medium">
+        {totalActiveFilters > 0 || search
+          ? "По вашему запросу ничего не найдено"
+          : "Регионов пока нет"}
+      </p>
+      <p className="text-sm mb-4">
+        {totalActiveFilters > 0 || search
+          ? "Попробуйте изменить параметры поиска или фильтры"
+          : "Как только появятся регионы, они отобразятся здесь"}
+      </p>
+      {(totalActiveFilters > 0 || search) && (
+        <Button variant="outline" onClick={resetAllFilters}>
+          <X className="h-4 w-4 mr-2" /> Сбросить фильтры
+        </Button>
+      )}
+    </div>
   );
 
   return (
-    <DocumentListPage
-      renderHeader={renderHeader}
-      renderTable={() => (
-        <RegionsTable
-          items={list.items}
-          isFetching={list.isFetching}
-          widths={list.widths}
-          handleMouseDown={list.handleMouseDown}
-          columnStates={list.columnStates}
-          handleColumnChange={list.handleColumnChange}
-          highlightedId={list.highlightedId}
-          onEdit={list.openEdit}
-          onCopy={list.openCopy}
-          onDelete={list.setDeleteId}
-          sortColumnId={list.sortColumnId}
-          emptyState={list.emptyState}
+    <div className="flex flex-col h-full gap-4 overflow-hidden">
+      <div className="shrink-0">
+        <RegionsHeader
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          total={total}
+          isLoading={isFetching}
+          onRefresh={refetch}
+          onCreate={openCreate}
+          activeFiltersCount={totalActiveFilters}
+          onResetFilters={resetAllFilters}
+          onResetWidths={resetWidths}
+          isMobile={isMobile}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((v) => !v)}
         />
-      )}
-      renderCards={() => (
-        <RegionsCards
-          items={list.items}
-          isFetching={list.isFetching}
-          highlightedId={list.highlightedId}
-          onEdit={list.openEdit}
-          onCopy={list.openCopy}
-          onDelete={list.setDeleteId}
-          sortColumnId={list.sortColumnId}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {!isRestored || isLoading ? (
+          <DocumentListSkeleton rows={5} />
+        ) : isMobile ? (
+          regions.length ? (
+            <RegionsCards
+              items={regions}
+              isFetching={isFetching}
+              highlightedId={highlightedRegionId}
+              onEdit={openEdit}
+              onCopy={openCopy}
+              onDelete={setDeleteRegionId}
+              sortColumnId={sortColumnId}
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              {emptyState}
+            </div>
+          )
+        ) : (
+          <RegionsTable
+            items={regions}
+            isFetching={isFetching}
+            widths={widths}
+            handleMouseDown={handleMouseDown}
+            columnStates={columnStates}
+            handleColumnChange={handleColumnChange}
+            highlightedId={highlightedRegionId}
+            onEdit={openEdit}
+            onCopy={openCopy}
+            onDelete={setDeleteRegionId}
+            sortColumnId={sortColumnId}
+            emptyState={emptyState}
+          />
+        )}
+      </div>
+
+      <div className="shrink-0">
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          isFetching={isFetching}
+          jumpInput={jumpInput}
+          onPageChange={setPage}
+          onPageSizeChange={(val) =>
+            setViewState((prev) => ({
+              ...prev,
+              pageSize: Number(val),
+              page: 1,
+            }))
+          }
+          onJumpInputChange={setJumpInput}
         />
-      )}
-      renderEditModal={() => (
+      </div>
+
+      <EditRegionModal
+        open={isModalOpen}
+        onOpenChange={handleModalClose}
+        initialData={editingRegion}
+        onSaved={handleSaved}
+        readOnly={readOnly}
+        readOnlyReason={readOnlyReason}
+      />
+
+      {isCopyOpen && copyingRegion && (
         <EditRegionModal
-          open={list.isModalOpen}
-          onOpenChange={list.handleModalClose}
-          initialData={list.editingItem}
-          onSaved={list.handleSaved}
-          readOnly={list.readOnly}
-          readOnlyReason={list.readOnlyReason}
-        />
-      )}
-      renderCopyModal={() => (
-        <EditRegionModal
-          key={`copy-${list.copyingItem?.id}`}
-          open={list.isCopyOpen}
-          onOpenChange={list.handleCopyModalClose}
+          key={`copy-${copyingRegion.id}`}
+          open={isCopyOpen}
+          onOpenChange={handleCopyModalClose}
           initialData={null}
-          copyFromRegion={list.copyingItem}
-          onSaved={list.handleSaved}
+          copyFromRegion={copyingRegion}
+          onSaved={handleSaved}
           readOnly={false}
         />
       )}
-      isRestored={list.isRestored}
-      isLoading={list.isLoading}
-      isFetching={list.isFetching}
-      isMobile={list.isMobile}
-      itemsLength={list.items.length}
-      emptyState={list.emptyState}
-      page={list.page}
-      pageSize={list.pageSize}
-      total={list.total}
-      jumpInput={list.jumpInput}
-      onPageChange={list.setPage}
-      onPageSizeChange={(val) =>
-        list.setViewState((prev) => ({
-          ...prev,
-          pageSize: val,
-          page: 1,
-        }))
-      }
-      onJumpInputChange={list.setJumpInput}
-      deleteId={list.deleteId}
-      onDeleteIdChange={list.setDeleteId}
-      onDelete={list.handleDelete}
-      deletePending={list.deletePending}
-      deleteDialogTitle="Удалить регион?"
-      deleteDialogDescription="Регион будет помечен как удалённый (мягкое удаление). Останется в БД для аудита, но перестанет отображаться в списках."
-      isCopyOpen={list.isCopyOpen}
-    />
+
+      <AlertDialog
+        open={!!deleteRegionId}
+        onOpenChange={(open) => !open && setDeleteRegionId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить регион?</AlertDialogTitle>
+            {/* ✅ Полный текст (гайд п.18, п.30.3) */}
+            <AlertDialogDescription>
+              Регион будет помечен как удалённый (мягкое удаление). Останется
+              в БД для аудита, но перестанет отображаться в списках.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMutation.isPending ? (
+                <Loader2 className="animate-spin mr-2 h-4 w-4" />
+              ) : (
+                <Trash2 className="mr-2 h-4 w-4" />
+              )}
+              Удалить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }

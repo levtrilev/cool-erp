@@ -57,6 +57,9 @@ backend/.env
 .env
 .env.local
 .env.*.local
+# REST Client env-переменные для api_test.http (пароли не в git)
+rest-client.env.json
+rest-client.private.env.json
 
 # Бэкапы и временные файлы разработки
 backend/requirements_bak.txt
