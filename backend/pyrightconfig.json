@@ -1,5 +1,5 @@
 {
-  "venvPath": "backend",
+  "venvPath": ".",
   "venv": "venv",
   "pythonVersion": "3.12",
   "typeCheckingMode": "strict"

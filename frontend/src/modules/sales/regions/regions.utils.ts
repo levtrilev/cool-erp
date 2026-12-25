@@ -3,15 +3,13 @@ import { listRegionsSalesRegionsGet } from "@/api/generated/sales-regions/sales-
 import {
   SalesRegionSortField,
   type SalesRegionResponseSchema,
-  type TablePreferenceSchemaInput,
+  type TablePreferenceSchema,
 } from "@/api/generated/coolERP.schemas";
 import {
   columnStatesToStored,
   columnStatesFromStored,
-} from "@/lib/ui-preferences/tableColumnStates";
+} from "@/lib/ui-preferences/tableColumnStates_d";
 import type { ColumnStates } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
-import type { HeaderFiltersState } from "@/lib/ui-preferences/useTableFilters";
-import type { UiTablePreference } from "@/lib/ui-preferences/types";
 import {
   SORT_FILTER_COLUMNS,
   buildInitialColumnStates,
@@ -24,7 +22,6 @@ export interface RegionsTableViewState {
   search: string;
   page: number;
   pageSize: number;
-  headerFilters: HeaderFiltersState;   // ← добавить
 }
 
 export type RegionsQueryFilters = Omit<
@@ -37,42 +34,22 @@ export const REGIONS_TABLE_DEFAULT_STATE: RegionsTableViewState = {
   search: "",
   page: 1,
   pageSize: 15,
-  headerFilters: {},                   // ← добавить
 };
 
 export const toStoredRegions = (
   state: RegionsTableViewState,
-): TablePreferenceSchemaInput => ({     // ← Input вместо TablePreferenceSchema
+): TablePreferenceSchema => ({
   column_states: columnStatesToStored(state.columnStates),
   search: state.search,
   page: state.page,
   page_size: state.pageSize,
-  header_filters: state.headerFilters as TablePreferenceSchemaInput["header_filters"],  // ← добавить
 });
 
 export const fromStoredRegions = (
-  stored: UiTablePreference | undefined,   // ← UiTablePreference вместо TablePreferenceSchema
+  stored: TablePreferenceSchema | undefined,
   defaults: RegionsTableViewState,
 ): RegionsTableViewState => {
   if (stored === undefined) return defaults;
-
-  // ✅ Нормализация dateRange: из JSONB приходят ISO-строки,
-  // HeaderFiltersState.dateRange — DateRange с Date.
-  const raw = (stored.header_filters as HeaderFiltersState | undefined) ?? {};
-  const headerFilters: HeaderFiltersState = {
-    ...raw,
-    dateRange: raw.dateRange
-      ? {
-        from: raw.dateRange.from
-          ? new Date(raw.dateRange.from as unknown as string)
-          : undefined,
-        to: raw.dateRange.to
-          ? new Date(raw.dateRange.to as unknown as string)
-          : undefined,
-      }
-      : undefined,
-  };
-
   return {
     // ✅ Явный generic ColumnId — иначе TS выведет TId как первый id массива (гайд п.10)
     columnStates: columnStatesFromStored<ColumnId>(
@@ -82,7 +59,6 @@ export const fromStoredRegions = (
     search: stored.search ?? "",
     page: stored.page ?? 1,
     pageSize: stored.page_size ?? 15,
-    headerFilters,                     // ← добавить
   };
 };
 
