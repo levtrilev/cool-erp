@@ -23,7 +23,7 @@ from app.core.schemas import ApiResponse, PaginatedResponse
 router = APIRouter(prefix="/currencies", tags=["currencies"])
 
 
-@router.get("/", response_model=ApiResponse[PaginatedResponse[CurrencyResponseSchema]], operation_id="listCurrencies",)
+@router.get("/", operation_id="getCurrenciesCurrenciesGet", response_model=ApiResponse[PaginatedResponse[CurrencyResponseSchema]],)
 async def get_currencies(
     db: DBSession,
     session: CurrentUser,
@@ -48,7 +48,7 @@ async def get_currencies(
     )
 
 
-@router.get("/{currency_id}", operation_id="getCurrency", response_model=ApiResponse[CurrencyResponseSchema])
+@router.get("/{currency_id}", operation_id="getCurrencyCurrenciesCurrencyIdGet", response_model=ApiResponse[CurrencyResponseSchema])
 async def get_currency(
     currency_id: uuid.UUID,
     db: DBSession,
@@ -65,7 +65,7 @@ async def get_currency(
     )
 
 
-@router.post("/", operation_id="createCurrency", response_model=ApiResponse[CurrencyResponseSchema], status_code=201)
+@router.post("/", operation_id="createCurrencyCurrenciesPost", response_model=ApiResponse[CurrencyResponseSchema], status_code=201)
 async def create_currency(
     obj_in: CurrencyCreateSchema,
     db: DBSession,
@@ -89,7 +89,7 @@ async def create_currency(
     )
 
 
-@router.put("/{currency_id}", operation_id="updateCurrency", response_model=ApiResponse[CurrencyResponseSchema])
+@router.put("/{currency_id}", operation_id="updateCurrencyCurrenciesCurrencyIdPut", response_model=ApiResponse[CurrencyResponseSchema])
 async def update_currency(
     currency_id: uuid.UUID,
     obj_in: CurrencyUpdateSchema,
@@ -118,7 +118,7 @@ async def update_currency(
     )
 
 
-@router.delete("/{currency_id}", operation_id="deleteCurrency", response_model=ApiResponse[CurrencyResponseSchema])
+@router.delete("/{currency_id}", operation_id="deleteCurrencyCurrenciesCurrencyIdDelete", response_model=ApiResponse[CurrencyResponseSchema])
 async def delete_currency(
     currency_id: uuid.UUID,
     db: DBSession,

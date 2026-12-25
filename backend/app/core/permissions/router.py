@@ -17,7 +17,8 @@ router = APIRouter(prefix="/permissions", tags=["Permissions"])
 
 @router.get(
     "/",
-    response_model=ApiResponse[PaginatedResponse[PermissionResponseSchema]]
+    response_model=ApiResponse[PaginatedResponse[PermissionResponseSchema]],
+    operation_id="getPermissionsPermissionsGet",      
 )
 async def get_permissions(
     db: DBSession,
@@ -52,7 +53,7 @@ async def get_permissions(
     )
 
 
-@router.get("/{permission_id}", response_model=ApiResponse[PermissionResponseSchema])
+@router.get("/{permission_id}", operation_id="getPermissionPermissionsPermissionIdGet", response_model=ApiResponse[PermissionResponseSchema])
 async def get_permission(
     permission_id: uuid.UUID,
     db: DBSession,
@@ -76,7 +77,7 @@ async def get_permission(
     )
 
 
-@router.post("/", response_model=ApiResponse[PermissionResponseSchema], status_code=201)
+@router.post("/", operation_id="createPermissionPermissionsPost",  response_model=ApiResponse[PermissionResponseSchema], status_code=201)
 async def create_permission(
     data: PermissionCreateSchema,
     db: DBSession,
@@ -100,7 +101,7 @@ async def create_permission(
     )
 
 
-@router.put("/{permission_id}", response_model=ApiResponse[PermissionResponseSchema])
+@router.put("/{permission_id}", operation_id="updatePermissionPermissionsPermissionIdPut", response_model=ApiResponse[PermissionResponseSchema])
 async def update_permission(
     permission_id: uuid.UUID,
     data: PermissionUpdateSchema,
@@ -126,7 +127,7 @@ async def update_permission(
     )
 
 
-@router.delete("/{permission_id}", response_model=ApiResponse[PermissionResponseSchema])
+@router.delete("/{permission_id}", operation_id="deletePermissionPermissionsPermissionIdDelete", response_model=ApiResponse[PermissionResponseSchema])
 async def delete_permission(
     permission_id: uuid.UUID,
     db: DBSession,
