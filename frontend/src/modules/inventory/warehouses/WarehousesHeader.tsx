@@ -11,6 +11,7 @@ import { getSectionsSectionsGet } from "@/api/generated/sections/sections";
 import { PeriodDatePicker } from "@/lib/reusable/PeriodDatePicker";
 import { DocumentHeader } from "@/lib/reusable/DocumentTable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/DocumentTable/FilterField";
+import { SORT_FILTER_COLUMNS, type ColumnId } from "./warehouses.constants";
 
 // ✅ Эталон классов для Input внутри FilterField (гайд п.4)
 const FILTER_INPUT_CLASS =
@@ -39,6 +40,8 @@ interface WarehousesHeaderProps {
     isMobile: boolean;
     filtersOpen: boolean;
     onToggleFilters: () => void;
+    sortColumnId?: ColumnId | null;
+    sortDirection?: "asc" | "desc" | null;
 }
 
 export const WarehousesHeader = ({
@@ -51,6 +54,8 @@ export const WarehousesHeader = ({
     activeFiltersCount = 0,
     onResetFilters,
     onResetWidths,
+    sortColumnId,
+    sortDirection,
     authorIdFilter,
     onAuthorIdFilterChange,
     sectionIdFilter,
@@ -61,6 +66,9 @@ export const WarehousesHeader = ({
     filtersOpen,
     onToggleFilters,
 }: WarehousesHeaderProps) => {
+    const sortLabel = sortColumnId
+        ? SORT_FILTER_COLUMNS.find((c) => c.id === sortColumnId)?.label
+        : undefined;
     return (
         <DocumentHeader
             icon={Warehouse}
@@ -76,6 +84,8 @@ export const WarehousesHeader = ({
             isMobile={isMobile}
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}
+            sortLabel={sortLabel}
+            sortDirection={sortDirection ?? undefined}
         >
             <FilterField
                 icon={Search}

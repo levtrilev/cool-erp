@@ -26,6 +26,7 @@ router = APIRouter(
 @router.get(
     "/",
     response_model=ApiResponse[PaginatedResponse[BpSalesRegionsReplicaResponseSchema]],
+    operation_id="listRegionsReplicaBusinessPartnersRegionsReplicaGet",
 )
 async def list_regions_replica(
     db: DBSession,
@@ -67,6 +68,7 @@ async def list_regions_replica(
 @router.get(
     "/{region_id}",
     response_model=ApiResponse[BpSalesRegionsReplicaResponseSchema],
+    operation_id="getRegionReplicaBusinessPartnersRegionsReplicaRegionIdGet",
 )
 async def get_region_replica(
     region_id: uuid.UUID,
