@@ -1,6 +1,6 @@
 // frontend/src/lib/ui-preferences/useTableFilters.ts
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { isDateRange, type DateRange } from "@/lib/reusable/DateRange"
+import { isDateRange, type DateRange } from "@/lib/reusable/DateRange";
 import type {
   ColumnState,
   ColumnStates,
@@ -51,6 +51,9 @@ export interface HeaderFiltersState {
 /**
  * ✅ Generic по TId: columnStates/defaultColumnStates/onColumnStatesChange
  * типизированы тем же union id, что и колонки таблицы.
+ *
+ * REL-7: headerFilters хранятся на сервере (в viewState → useTablePreferences),
+ * а не в localStorage. Хук только принимает их и сообщает об изменениях.
  */
 interface UseTableFiltersProps<TId extends string = string> {
   columnStates: ColumnStates<TId>;
@@ -58,11 +61,11 @@ interface UseTableFiltersProps<TId extends string = string> {
   search: string;
   onSearchChange: (search: string) => void;
   onColumnStatesChange: (states: ColumnStates<TId>) => void;
+  headerFilters: HeaderFiltersState;
+  onHeaderFiltersChange: (filters: HeaderFiltersState) => void;
   onPageReset: () => void;
   // ✅ Коллбэк для полного сброса (включая pageSize)
   onResetAll?: () => void;
-  // ✅ Ключ для сохранения фильтров в localStorage (например, "goods", "notes")
-  storageKey?: string;
 }
 
 export function useTableFilters<TId extends string = string>({
@@ -71,37 +74,17 @@ export function useTableFilters<TId extends string = string>({
   search,
   onSearchChange,
   onColumnStatesChange,
+  headerFilters,
+  onHeaderFiltersChange,
   onPageReset,
   onResetAll,
-  storageKey,
 }: UseTableFiltersProps<TId>) {
   // ── 1. Локальный стейт для строки поиска (с дебаунсом) ──
   const [searchInput, setSearchInput] = useState<string>("");
   const searchInputInitializedRef = useRef<boolean>(false);
   const prevSearchInputRef = useRef<string | null>(null);
 
-  // ── 2. Инициализация фильтров из localStorage при монтировании ──
-  // Если storageKey передан, пытаемся достать сохраненные фильтры.
-  const [headerFilters, setHeaderFilters] = useState<HeaderFiltersState>(() => {
-    if (!storageKey) return {};
-    try {
-      const stored = localStorage.getItem(`filters-${storageKey}`);
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  // ── 3. Сохранение фильтров в localStorage при их изменении ──
-  useEffect(() => {
-    if (!storageKey) return;
-    localStorage.setItem(
-      `filters-${storageKey}`,
-      JSON.stringify(headerFilters),
-    );
-  }, [headerFilters, storageKey]);
-
-  // ── 4. Инициализация строки поиска (один раз при первом рендере) ──
+  // ── 2. Инициализация строки поиска (один раз при первом рендере) ──
   useEffect(() => {
     if (searchInputInitializedRef.current) return;
     searchInputInitializedRef.current = true;
@@ -109,9 +92,7 @@ export function useTableFilters<TId extends string = string>({
     prevSearchInputRef.current = search;
   }, [search]);
 
-  // ── 5. Дебаунс поиска (300 мс) ──
-  // Когда пользователь печатает, мы ждем 300 мс, и только потом обновляем
-  // основной search (который уходит в API) и сбрасываем страницу на 1-ю.
+  // ── 3. Дебаунс поиска (300 мс) ──
   useEffect(() => {
     if (!searchInputInitializedRef.current) return;
     if (prevSearchInputRef.current === searchInput) return;
@@ -124,31 +105,26 @@ export function useTableFilters<TId extends string = string>({
     return () => clearTimeout(timer);
   }, [searchInput, onSearchChange, onPageReset]);
 
-  // ── 6. Обновление конкретного фильтра ──
+  // ── 4. Обновление конкретного фильтра ──
   // Принимает ключ (например, "customerId") и значение.
   const setFilter = useCallback(
     <K extends keyof HeaderFiltersState>(
       key: K,
       value: HeaderFiltersState[K],
     ) => {
-      setHeaderFilters((prev) => ({ ...prev, [key]: value }));
+      onHeaderFiltersChange({ ...headerFilters, [key]: value });
       onPageReset(); // При смене фильтра всегда возвращаемся на 1-ю страницу
     },
-    [onPageReset],
+    [headerFilters, onHeaderFiltersChange, onPageReset],
   );
 
-  // ── 7. Сброс всех фильтров ──
-  // Возвращает колонки к дефолту, очищает фильтры, поиск и localStorage.
+  // ── 5. Сброс всех фильтров ──
+  // Возвращает колонки к дефолту, очищает фильтры и поиск.
   const resetAllFilters = useCallback(() => {
     onColumnStatesChange(defaultColumnStates);
-    setHeaderFilters({});
+    onHeaderFiltersChange({});
     setSearchInput("");
     prevSearchInputRef.current = "";
-
-    // Очищаем localStorage, чтобы при F5 фильтры не восстановились
-    if (storageKey) {
-      localStorage.removeItem(`filters-${storageKey}`);
-    }
 
     if (onResetAll) {
       onResetAll();
@@ -158,32 +134,28 @@ export function useTableFilters<TId extends string = string>({
   }, [
     defaultColumnStates,
     onColumnStatesChange,
+    onHeaderFiltersChange,
     onPageReset,
     onResetAll,
-    storageKey,
   ]);
 
-  // ── 8. Подсчет активных фильтров в шапке ──
-  // Нужен для отображения счетчика «Фильтров: 3» в шапке.
+  // ── 6. Подсчет активных фильтров в шапке ──
   const activeHeaderFiltersCount = useMemo(() => {
     return Object.values(headerFilters).filter((v) => {
       if (v === undefined || v === null || v === "") return false;
-      // ✅ Форма диапазона инкапсулирована в обёртке dateRange,
-      // а не проверяется здесь через `"from" in v`.
       if (isDateRange(v)) return Boolean(v.from);
       return true;
     }).length;
   }, [headerFilters]);
 
-  // ── 9. Проверка активных фильтров в колонках (сортировка/фильтр) ──
+  // ── 7. Проверка активных фильтров в колонках (сортировка/фильтр) ──
   const hasActiveColumnFilters = useMemo(() => {
     return (Object.values(columnStates) as ColumnState[]).some((s) => {
-      return (s.filter !== null && String(s.filter) !== "") || s.sort !== null;
+      return s.filter !== null && String(s.filter) !== "";
     });
   }, [columnStates]);
 
-  // ── 10. Общий счетчик активных фильтров ──
-  // Шапка + колонки (если есть) + строка поиска.
+  // ── 8. Общий счетчик активных фильтров ──
   const totalActiveFilters =
     activeHeaderFiltersCount +
     (hasActiveColumnFilters ? 1 : 0) +

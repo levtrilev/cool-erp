@@ -1,7 +1,7 @@
 // frontend/src/components/hooks/useResizableColumns.ts
 import { useState, useCallback, useRef, useEffect } from "react";
 
-interface ResizableColumn<TId extends string = string> {
+export interface ResizableColumn<TId extends string = string> {
   id: TId;
   initialWidth: number;
   minWidth?: number;

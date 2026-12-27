@@ -3,13 +3,16 @@ import { getSalesOrdersSalesOrdersGet } from "@/api/generated/sales-orders/sales
 import {
     SalesOrderSortField,
     type SalesOrderResponseSchema,
-    type TablePreferenceSchema,
+    type TablePreferenceSchemaInput,
 } from "@/api/generated/coolERP.schemas";
 import {
     columnStatesToStored,
     columnStatesFromStored,
-} from "@/lib/ui-preferences/tableColumnStates_d";
+} from "@/lib/ui-preferences/tableColumnStates";
 import type { ColumnStates } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
+import type { HeaderFiltersState } from "@/lib/ui-preferences/useTableFilters";
+import type { UiTablePreference } from "@/lib/ui-preferences/types";
+import type { DateRange } from "@/lib/reusable/DateRange";
 import {
     SORT_FILTER_COLUMNS,
     buildInitialColumnStates,
@@ -29,6 +32,7 @@ export interface OrdersTableViewState {
     search: string;
     page: number;
     pageSize: number;
+    headerFilters: HeaderFiltersState;
 }
 
 export type OrdersQueryFilters = Omit<
@@ -41,22 +45,52 @@ export const ORDERS_TABLE_DEFAULT_STATE: OrdersTableViewState = {
     search: "",
     page: 1,
     pageSize: 15,
+    headerFilters: {},
 };
 
 export const toStoredOrders = (
     state: OrdersTableViewState,
-): TablePreferenceSchema => ({
+): TablePreferenceSchemaInput => ({
     column_states: columnStatesToStored(state.columnStates),
     search: state.search,
     page: state.page,
     page_size: state.pageSize,
+    header_filters: state.headerFilters as TablePreferenceSchemaInput["header_filters"],
 });
 
+/**
+ * ✅ DateRange требует from (может быть undefined, но поле обязательно).
+ * Возвращаем DateRange | undefined, а не { from?: Date; to?: Date }.
+ */
+const normalizeRange = (
+    range: DateRange | undefined,
+): DateRange | undefined =>
+    range
+        ? {
+            from: range.from
+                ? new Date(range.from as unknown as string)
+                : undefined,
+            to: range.to
+                ? new Date(range.to as unknown as string)
+                : undefined,
+        }
+        : undefined;
+
 export const fromStoredOrders = (
-    stored: TablePreferenceSchema | undefined,
+    stored: UiTablePreference | undefined,
     defaults: OrdersTableViewState,
 ): OrdersTableViewState => {
     if (stored === undefined) return defaults;
+
+    // ✅ Нормализация обоих dateRange: из JSONB приходят ISO-строки,
+    // HeaderFiltersState.dateRange / deliveryDateRange — DateRange с Date.
+    const raw = (stored.header_filters as HeaderFiltersState | undefined) ?? {};
+    const headerFilters: HeaderFiltersState = {
+        ...raw,
+        dateRange: normalizeRange(raw.dateRange),
+        deliveryDateRange: normalizeRange(raw.deliveryDateRange),
+    };
+
     return {
         columnStates: columnStatesFromStored<ColumnId>(
             stored.column_states,
@@ -65,6 +99,7 @@ export const fromStoredOrders = (
         search: stored.search ?? "",
         page: stored.page ?? 1,
         pageSize: stored.page_size ?? 15,
+        headerFilters,
     };
 };
 

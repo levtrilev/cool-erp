@@ -19,6 +19,7 @@ import { PeriodDatePicker } from "@/lib/reusable/PeriodDatePicker";
 import { DocumentHeader } from "@/lib/reusable/DocumentTable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/DocumentTable/FilterField";
 import { COMPANY_STATUS_OPTIONS } from "./schemas";
+import { SORT_FILTER_COLUMNS, type ColumnId } from "./companies.constants";
 
 // ✅ Эталон классов для Input внутри FilterField (гайд п.4)
 const FILTER_INPUT_CLASS =
@@ -42,6 +43,8 @@ interface CompaniesHeaderProps {
     activeFiltersCount?: number;
     onResetFilters?: () => void;
     onResetWidths?: () => void;
+    sortColumnId?: ColumnId | null;
+    sortDirection?: "asc" | "desc" | null;
 
     sectionIdFilter?: string;
     onSectionIdFilterChange: (value: string | undefined) => void;
@@ -67,6 +70,8 @@ export const CompaniesHeader = ({
     activeFiltersCount = 0,
     onResetFilters,
     onResetWidths,
+    sortColumnId,
+    sortDirection,
     sectionIdFilter,
     onSectionIdFilterChange,
     regionIdFilter,
@@ -79,6 +84,9 @@ export const CompaniesHeader = ({
     filtersOpen,
     onToggleFilters,
 }: CompaniesHeaderProps) => {
+    const sortLabel = sortColumnId
+        ? SORT_FILTER_COLUMNS.find((c) => c.id === sortColumnId)?.label
+        : undefined;
     return (
         <DocumentHeader
             icon={Contact}
@@ -94,6 +102,8 @@ export const CompaniesHeader = ({
             isMobile={isMobile}
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}
+            sortLabel={sortLabel}
+            sortDirection={sortDirection ?? undefined}
         >
             <FilterField
                 icon={Search}

@@ -37,6 +37,7 @@ export interface UiTablePreference {
   search: string;
   page: number;
   page_size: number;
+  header_filters: Record<string, unknown> | null;
 }
 
 export interface UiPreferences {
@@ -67,6 +68,7 @@ const normalizeTable = (
   search: raw?.search ?? "",
   page: raw?.page ?? 1,
   page_size: raw?.page_size ?? 15,
+  header_filters: raw?.header_filters ?? null,
 });
 
 export const normalizeUiPreferences = (
@@ -110,11 +112,11 @@ export const mergeNormalizedPreferences = (
   const navigation: UiPreferences["navigation"] =
     patch.navigation !== undefined && patch.navigation !== null
       ? {
-          layout: patch.navigation.layout ?? base.navigation.layout,
-          sidebar_collapsed:
-            patch.navigation.sidebar_collapsed ??
-            base.navigation.sidebar_collapsed,
-        }
+        layout: patch.navigation.layout ?? base.navigation.layout,
+        sidebar_collapsed:
+          patch.navigation.sidebar_collapsed ??
+          base.navigation.sidebar_collapsed,
+      }
       : base.navigation;
 
   let tables: Record<string, UiTablePreference> = base.tables;
@@ -124,7 +126,7 @@ export const mergeNormalizedPreferences = (
       if (value === null) {
         delete tables[key];
       } else if (value !== undefined) {
-        tables[key] = normalizeTable(value);
+        tables[key] = normalizeTable(value as unknown as TablePreference);
       }
     }
   }

@@ -17,6 +17,7 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { DOC_STATUS_LABELS } from "./schemas";
+import { SORT_FILTER_COLUMNS, type ColumnId } from "./orders.constants";
 
 // ✅ Не дублируем локально — производим от DOC_STATUS_LABELS (гайд п.9)
 const DOC_STATUS_OPTIONS = Object.entries(DOC_STATUS_LABELS).map(
@@ -45,6 +46,8 @@ interface OrdersHeaderProps {
     activeFiltersCount?: number;
     onResetFilters?: () => void;
     onResetWidths?: () => void;
+    sortColumnId?: ColumnId | null;
+    sortDirection?: "asc" | "desc" | null;
 
     customerIdFilter?: string;
     onCustomerIdFilterChange: (value: string | undefined) => void;
@@ -68,6 +71,8 @@ interface OrdersHeaderProps {
 export const OrdersHeader = ({
     searchInput, onSearchInputChange, total, isLoading, onRefresh, onCreate,
     activeFiltersCount = 0, onResetFilters, onResetWidths,
+    sortColumnId,
+    sortDirection,
     customerIdFilter, onCustomerIdFilterChange,
     supplierIdFilter, onSupplierIdFilterChange,
     managerIdFilter, onManagerIdFilterChange,
@@ -100,7 +105,9 @@ export const OrdersHeader = ({
             total: res?.data?.total ?? 0,
         };
     }, []);
-
+    const sortLabel = sortColumnId
+        ? SORT_FILTER_COLUMNS.find((c) => c.id === sortColumnId)?.label
+        : undefined;
     return (
         <DocumentHeader
             icon={ShoppingCart}
@@ -113,6 +120,8 @@ export const OrdersHeader = ({
             activeFiltersCount={activeFiltersCount}
             onResetFilters={onResetFilters}
             onResetWidths={onResetWidths}
+            sortLabel={sortLabel}
+            sortDirection={sortDirection ?? undefined}
             isMobile={isMobile}
             filtersOpen={filtersOpen}
             onToggleFilters={onToggleFilters}

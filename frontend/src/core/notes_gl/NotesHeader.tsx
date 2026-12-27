@@ -19,6 +19,7 @@ import { PeriodDatePicker } from "@/lib/reusable/PeriodDatePicker";
 import { DOC_STATUS_LABELS } from "./schemas";
 import { DocumentHeader } from "@/lib/reusable/DocumentTable/DocumentHeader";
 import { FilterField } from "@/lib/reusable/DocumentTable/FilterField";
+import { SORT_FILTER_COLUMNS, type ColumnId } from "./notes.constants";
 
 // ✅ Эталон классов для Input внутри FilterField (гайд п.4)
 const FILTER_INPUT_CLASS =
@@ -53,6 +54,8 @@ interface NotesHeaderProps {
   isMobile: boolean;
   filtersOpen: boolean;
   onToggleFilters: () => void;
+  sortColumnId?: ColumnId | null;
+  sortDirection?: "asc" | "desc" | null;
 }
 
 export const NotesHeader = ({
@@ -65,6 +68,8 @@ export const NotesHeader = ({
   activeFiltersCount = 0,
   onResetFilters,
   onResetWidths,
+  sortColumnId,
+  sortDirection,
   authorIdFilter,
   onAuthorIdFilterChange,
   sectionIdFilter,
@@ -77,6 +82,9 @@ export const NotesHeader = ({
   filtersOpen,
   onToggleFilters,
 }: NotesHeaderProps) => {
+  const sortLabel = sortColumnId
+    ? SORT_FILTER_COLUMNS.find((c) => c.id === sortColumnId)?.label
+    : undefined;
   return (
     <DocumentHeader
       icon={FileText}
@@ -92,6 +100,8 @@ export const NotesHeader = ({
       isMobile={isMobile}
       filtersOpen={filtersOpen}
       onToggleFilters={onToggleFilters}
+      sortLabel={sortLabel}
+      sortDirection={sortDirection ?? undefined}
     >
       <FilterField
         icon={Search}

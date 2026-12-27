@@ -3,13 +3,15 @@ import { listWarehousesInventoryWarehousesGet } from "@/api/generated/inventory-
 import {
   WarehouseSortField,
   type InvWarehouseResponseSchema,
-  type TablePreferenceSchema,
+  type TablePreferenceSchemaInput,
 } from "@/api/generated/coolERP.schemas";
 import {
   columnStatesToStored,
   columnStatesFromStored,
-} from "@/lib/ui-preferences/tableColumnStates_d";
+} from "@/lib/ui-preferences/tableColumnStates";
 import type { ColumnStates } from "@/lib/reusable/DocumentTable/ColumnHeaderMenu";
+import type { HeaderFiltersState } from "@/lib/ui-preferences/useTableFilters";
+import type { UiTablePreference } from "@/lib/ui-preferences/types";
 import {
   SORT_FILTER_COLUMNS,
   buildInitialColumnStates,
@@ -26,6 +28,7 @@ export interface WarehousesTableViewState {
   search: string;
   page: number;
   pageSize: number;
+  headerFilters: HeaderFiltersState;   // ← добавить
 }
 
 export type WarehousesQueryFilters = Omit<
@@ -38,22 +41,42 @@ export const WAREHOUSES_TABLE_DEFAULT_STATE: WarehousesTableViewState = {
   search: "",
   page: 1,
   pageSize: 15,
+  headerFilters: {},                   // ← добавить
 };
 
 export const toStoredWarehouses = (
   state: WarehousesTableViewState,
-): TablePreferenceSchema => ({
+): TablePreferenceSchemaInput => ({     // ← Input вместо TablePreferenceSchema
   column_states: columnStatesToStored(state.columnStates),
   search: state.search,
   page: state.page,
   page_size: state.pageSize,
+  header_filters: state.headerFilters as TablePreferenceSchemaInput["header_filters"],  // ← добавить
 });
 
 export const fromStoredWarehouses = (
-  stored: TablePreferenceSchema | undefined,
+  stored: UiTablePreference | undefined,   // ← UiTablePreference вместо TablePreferenceSchema
   defaults: WarehousesTableViewState,
 ): WarehousesTableViewState => {
   if (stored === undefined) return defaults;
+
+  // ✅ Нормализация dateRange: из JSONB приходят ISO-строки,
+  // HeaderFiltersState.dateRange — DateRange с Date.
+  const raw = (stored.header_filters as HeaderFiltersState | undefined) ?? {};
+  const headerFilters: HeaderFiltersState = {
+    ...raw,
+    dateRange: raw.dateRange
+      ? {
+        from: raw.dateRange.from
+          ? new Date(raw.dateRange.from as unknown as string)
+          : undefined,
+        to: raw.dateRange.to
+          ? new Date(raw.dateRange.to as unknown as string)
+          : undefined,
+      }
+      : undefined,
+  };
+
   return {
     columnStates: columnStatesFromStored<ColumnId>(
       stored.column_states,
@@ -62,6 +85,7 @@ export const fromStoredWarehouses = (
     search: stored.search ?? "",
     page: stored.page ?? 1,
     pageSize: stored.page_size ?? 15,
+    headerFilters,                     // ← добавить
   };
 };
 
